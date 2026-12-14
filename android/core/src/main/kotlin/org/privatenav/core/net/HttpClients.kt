@@ -64,7 +64,9 @@ fun guardedDns(allowlist: HostAllowlist, delegate: Dns = Dns.SYSTEM): Dns = Dns 
  * submission and route/tile request can be joined by the server (privacy rule 5):
  * - a private connection pool that keeps nothing idle, HTTP/1.1 only and `Connection: close`, so a
  *   connection is never reused;
- * - a fresh TLS context per client with its session cache disabled, so no TLS session is resumed.
+ * - a fresh TLS context per client, so no TLS session from another submission can be resumed. Its session
+ *   cache is set to the JSSE minimum (size 1, timeout 1 s), not disabled: 0 means "unlimited" in JSSE. The
+ *   per-client context is what prevents resumption; the small cache only limits what one client keeps.
  * The same host allowlist (DNS guard and interceptors) applies.
  */
 class SubmitHttp(private val allowlist: HostAllowlist, private val base: OkHttpClient? = null) {

@@ -60,7 +60,12 @@ class SubmitClientTest {
         assertEquals(0, speed.exchangeIndex)
     }
 
-    @Test fun everyClientHasItsOwnTlsContextWithoutSessionCache() {
+    /**
+     * Each client gets its own TLS context, so no session can be resumed across submissions. The session cache
+     * is not disabled (JSSE reads 0 as unlimited); it is set to the minimum, size 1. This checks the structure
+     * only; it does not run a TLS handshake.
+     */
+    @Test fun everyClientHasItsOwnTlsContextWithMinimalSessionCache() {
         val one = submit.newClient()
         val two = submit.newClient()
         assertNotSame(one.sslSocketFactory, two.sslSocketFactory)
