@@ -476,4 +476,22 @@
     <!-- %1$s is the download source (GitHub or a host), %2$s a pack name -->
     <string name="wws_download">%1$s sees your internet address, which map (%2$s) and when. Nothing about your trips.</string>
     <string name="wws_download_any">%1$s sees your internet address, which map and when. Nothing about your trips.</string>
+    <!-- What We Send with a map on the phone (spec §8.2) -->
+    <string name="wws_intro_pack">Your map, searches and routes stay on this phone. The app goes online only when you download or update a map.</string>
+    <string name="wws_intro_pack_hub">Your map, searches and routes stay on this phone. Reports and traffic go to %1$s.</string>
+    <string name="wws_intro_pack_full">Your map, searches and routes stay on this phone while you\'re inside your maps. Reports, traffic and trips outside your maps go to %1$s.</string>
+    <string name="wws_local">Nothing leaves this phone.</string>
+    <string name="wws_search_tap">Only a tap on \"Search %1$s instead\" sends what you typed to %1$s.</string>
+    <string name="wws_route_local">Nothing leaves this phone when the trip is inside your maps.</string>
+    <string name="wws_route_outside">Outside them, %1$s gets your start, stops and destination.</string>
+    <string name="wws_route_tap">So does a tap on \"Route with %1$s instead\".</string>
+    <string name="wws_reports_traffic_t">To show reports and traffic</string>
+    <string name="wws_reports_pack">Map squares along your route plus a few random ones nearby, so the list doesn\'t trace where you\'re going.</string>
+    <string name="wws_never_local">Your searches and routes, when they\'re inside your maps.</string>
+    <string name="wws_never_5_local">Your saved parking spot. Directions to it are handled like any trip.</string>
+    <string name="wws_see_hub_t">What the hub could see</string>
+    <string name="wws_see_hub">%1$s sees the reports you send, your votes, and map squares around your route plus random ones. It never gets your searches or routes.</string>
+    <string name="wws_see_full">%1$s sees the reports you send, your votes, and map squares around your route plus random ones. For trips outside your maps it also sees your route requests, and it sees a search only when you tap to send it.</string>
+    <string name="wws_logs_off_pack">%1$s says it\'s set to keep no logs, but whoever runs it could change that. Choose one run by people you trust.</string>
+    <string name="wws_logs_on_pack">%1$s doesn\'t say its logs are off, so it may keep what it gets from you. Choose one run by people you trust.</string>
 </resources>
