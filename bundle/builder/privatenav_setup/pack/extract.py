@@ -35,7 +35,11 @@ def buffered_area(poly_text: str, km: float) -> dict:
 
     The buffer is made in a local equirectangular projection centred on the area's centroid (metres), with round
     joins, then projected back and rounded and simplified as coverage_geojson does. Overlapping rings (several states)
-    merge into one polygon."""
+    merge into one polygon.
+
+    One projection scale serves the whole area, so `km` is exact at the centroid's latitude and drifts with the
+    cosine of latitude away from it: across Georgia (30.4–35 °N) the east–west growth is about ±3 % (24.3–25.8 km
+    for 25 km), and simplification can take up to 2 % more (review M10)."""
     rings = parse_poly(poly_text)
     if not rings:
         raise ExtractError("the boundary has no outer ring")

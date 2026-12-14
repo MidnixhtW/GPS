@@ -45,6 +45,19 @@ def test_new_refuses_inside_repo():
     assert not (keydir / "pack-signing-key.pem").exists()
 
 
+def test_new_refuses_inside_repo_without_git(tmp_path):
+    """Review M12: with no working git, a .git folder above the key folder still refuses it."""
+    (tmp_path / "repo/.git").mkdir(parents=True)
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "git").write_text("#!/bin/sh\nexit 127\n")
+    (fake / "git").chmod(0o755)
+    keydir = tmp_path / "repo/sub/key"
+    r = run(TOOLS / "pack-key.sh", "new", keydir, env={"PN_KEY_PASS": "x", "PATH": f"{fake}:{os.environ['PATH']}"})
+    assert r.returncode == 2 and "git work tree" in r.stderr
+    assert not keydir.exists()
+
+
 @needs_openssl3
 def test_sign_and_verify_round_trip(tmp_path):
     keydir = tmp_path / "key"

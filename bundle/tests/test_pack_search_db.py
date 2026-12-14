@@ -63,6 +63,15 @@ def test_alt_for_rows():
     assert "south avenue" in alt_for(address)
 
 
+def test_alt_holds_only_forms_that_differ():
+    """Review M8: the plain name is already in the name and street columns; repeating it in alt (bm25 weight 3)
+    would count every name word twice."""
+    assert alt_for(Row("Piedmont Hospital", None, None, "X", "poi", "Hospital", 0, 0, 0)) == ""
+    alt = alt_for(Row("Peachtree St NE", None, "Peachtree St NE", "X", "street", None, 0, 0, 0))
+    assert alt == "peachtree street northeast"
+    assert alt_for(Row("Gridtown Café", None, None, "X", "poi", None, 0, 0, 0)) == ""  # diacritics: the tokenizer
+
+
 def test_prefix_query_finds_poi(db):
     assert "Piedmont Hospital" in match(db, '"piedm"*')
 

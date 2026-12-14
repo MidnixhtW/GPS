@@ -44,7 +44,16 @@ json_field() {  # json_field <file> <name>: a string field of the small JSON fil
 inside_git() {  # true when the folder (or its nearest existing parent) is inside a git work tree
     local d="$1"
     while [ ! -d "$d" ]; do d="$(dirname "$d")"; done
-    git -C "$d" rev-parse --show-toplevel >/dev/null 2>&1
+    if command -v git >/dev/null 2>&1 && git -C "$d" rev-parse --show-toplevel >/dev/null 2>&1; then
+        return 0
+    fi
+    # Without git (or outside what it recognises): look for a .git folder or file in the folder or above it.
+    d="$(cd "$d" && pwd -P)"
+    while :; do
+        [ -e "$d/.git" ] && return 0
+        [ "$d" = / ] && return 1
+        d="$(dirname "$d")"
+    done
 }
 
 cmd_new() {

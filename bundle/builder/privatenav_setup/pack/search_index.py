@@ -251,7 +251,9 @@ def collect_rows(pbf: Path) -> list[Row]:
 def _boundaries_and_places(pbf: Path):
     wkb = osmium.geom.WKBFactory()
     bounds, places = [], []
-    fp = osmium.FileProcessor(str(pbf)).with_areas()  # areas need the ways read too
+    # Only boundary relations become areas (review M9): assembling every building again would be a second full
+    # area pass over a state. The nodes and ways are still read (places, and the ways the boundaries need).
+    fp = osmium.FileProcessor(str(pbf)).with_areas(osmium.filter.TagFilter(("boundary", "administrative")))
     for o in fp:
         if o.is_node():
             if o.tags.get("place") in CITY_PLACES and o.tags.get("name") and o.location.valid():
@@ -394,10 +396,22 @@ def ref_forms(ref: str | None) -> str:
     return " ".join(out)
 
 
+def _other_forms(text: str | None) -> list[str]:
+    """alt_forms without the plain form: the name and street columns already hold it (review M8), and the
+    tokenizer drops diacritics itself."""
+    if not text:
+        return []
+    plain = " ".join(_tokens(text))
+    toks = _tokens(text)
+    forms = [" ".join(ABBREVIATIONS.get(t, t) for t in toks), " ".join(_CONTRACT.get(t, t) for t in toks)]
+    return [f for f in forms if f and f != plain]
+
+
 def alt_for(row: Row) -> str:
-    parts = [alt_forms(row.name)]
+    """The row's `alt` text: only forms that differ from its name and street, plus its road number forms."""
+    parts = _other_forms(row.name)
     if row.street and row.street != row.name:
-        parts.append(alt_forms(row.street))
+        parts += _other_forms(row.street)
     parts.append(ref_forms(row.ref))
     seen, out = set(), []
     for p in parts:

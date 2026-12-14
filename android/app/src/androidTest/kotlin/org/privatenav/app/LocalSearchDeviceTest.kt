@@ -69,7 +69,8 @@ class LocalSearchDeviceTest {
             val started = System.nanoTime()
             val r = s.search("south ave", LatLng(33.75, -84.39))
             val ms = (System.nanoTime() - started) / 1_000_000
-            // The pipeline's fixture pack (tools/make-fixture-pack.sh): the street and its addresses all match.
+            // The pipeline's fixture pack (tools/make-fixture-pack.sh): the street and its two addresses come first.
+            assertEquals(setOf("South Ave", "123 South Ave", "125 South Ave"), r.take(3).map { it.name }.toSet())
             assertEquals("Street, Fixtureville", r.first { it.name == "South Ave" }.detail)
             s.search("NEAR(\"south\" -ave*", null) // operators are plain words: results or nothing, never an error
             assertEquals(emptyList<Exception>(), errors)
