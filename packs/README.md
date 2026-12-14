@@ -36,5 +36,8 @@ to sign generate their own keys at run time. The real pack signing key is made a
   files also carry `unpacked_bytes` and `unpacked_sha256`. Every release asset is under 2 GiB.
 - Segment keys round each coordinate to 5 decimals half-even on the exact binary value (Python's `%.5f`;
   Kotlin `BigDecimal(v).setScale(5, HALF_EVEN)`, not `String.format`), and write `-0.00000` as `0.00000`.
+- Duplicate keys within one build (rare loops) are taken in `edge_id` order: the lowest keeps the plain key,
+  the n-th after it gets the key of the same text with `|n` appended (`|1`, `|2`, ...), skipping any value
+  already used (`segment_index.assign_keys`).
 - `search.sql`'s `entries` table has an `alt` column. The §7.2 DDL as first written didn't, but
   `entries_fts` is an external-content table, so every FTS column must exist in `entries`.

@@ -1,12 +1,14 @@
 """Segment index and segment tiles: the identity contract between hub and app.
 
 Every directed edge a car may drive is a segment `(way_id, index)`: edges of
-one OSM way, sorted by GraphId value, numbered from 0. The hub reads
+one OSM way, sorted by GraphId value, numbered from 0. Each also has a stable
+`key` (segment_key) that survives rebuilds, which `(way_id, index)` doesn't. The hub reads
 segments.csv; the app fetches segment tiles by zoom-12 tile."""
 
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import math
 import struct
@@ -30,6 +32,55 @@ class Segment:
     tile_x: int
     tile_y: int
     shape: list[Point]
+    key: str = ""
+
+
+KEY_PREFIX = "pn-seg-v1"
+
+
+def _coord(v: float) -> str:
+    """5 decimals, half-even on the exact binary value; -0.00000 is written 0.00000 (packs/README.md)."""
+    s = f"{v:.5f}"
+    return "0.00000" if s == "-0.00000" else s
+
+
+def _key_text(way_id: int, shape: list[Point]) -> str:
+    if len(shape) < 2:
+        raise ValueError("a segment shape needs at least 2 points")
+    pts = [shape[0], shape[1], shape[-1]]
+    return "|".join([KEY_PREFIX, str(int(way_id))] + [f"{_coord(lat)},{_coord(lon)}" for lon, lat in pts])
+
+
+def _hash16(text: str) -> str:
+    return hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
+
+
+def segment_key(way_id: int, shape: list[Point]) -> str:
+    """Stable key of a directed edge (spec §7.2): the first 16 hex characters of
+    sha256("pn-seg-v1|way_id|lat0,lon0|lat1,lon1|latN,lonN") over its first, second and last shape point in travel
+    direction. It doesn't depend on Valhalla's GraphIds, so an unchanged road keeps its key across builds."""
+    return _hash16(_key_text(way_id, shape))
+
+
+def assign_keys(segments: list[Segment]) -> None:
+    """Set every segment's key. Segments with the same key (rare loops) are taken in edge_id order: the first keeps
+    the plain key, the n-th after it gets the key of the same text with "|n" appended."""
+    groups: dict[str, list[Segment]] = defaultdict(list)
+    for s in segments:
+        groups[segment_key(s.way_id, s.shape)].append(s)
+    used = set(groups)
+    for key, group in groups.items():
+        group.sort(key=lambda s: s.edge_id)
+        group[0].key = key
+        n = 0
+        for s in group[1:]:
+            while True:
+                n += 1
+                k = _hash16(f"{_key_text(s.way_id, s.shape)}|{n}")
+                if k not in used:
+                    break
+            used.add(k)
+            s.key = k
 
 
 def tile12(lat: float, lon: float) -> tuple[int, int]:
@@ -101,6 +152,7 @@ def build_segments(config: Path, batch: int = 500) -> list[Segment]:
         for index, (edge_id, cls, shape, mid) in enumerate(sorted(kept[way_id], key=lambda x: x[0])):
             tx, ty = tile12(mid[1], mid[0])
             segments.append(Segment(way_id, index, edge_id, cls, tx, ty, shape))
+    assign_keys(segments)
     return segments
 
 
@@ -109,9 +161,9 @@ def write_csv(segments: list[Segment], path: Path, version: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w") as f:
-        f.write(f"# version={version}\nway_id,index,edge_id,road_class,tile_x,tile_y\n")
+        f.write(f"# version={version}\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n")
         for s in segments:
-            f.write(f"{s.way_id},{s.index},{s.edge_id},{s.road_class},{s.tile_x},{s.tile_y}\n")
+            f.write(f"{s.way_id},{s.index},{s.edge_id},{s.road_class},{s.tile_x},{s.tile_y},{s.key}\n")
     tmp.replace(path)
 
 
@@ -136,7 +188,7 @@ def write_tiles(segments: list[Segment], www: Path, version: str) -> int:
     zoom-12 tile touched by a shape vertex or midpoint; returns the count."""
     tiles: dict[tuple[int, int], list[dict]] = defaultdict(list)
     for s in segments:
-        item = {"w": s.way_id, "i": s.index, "c": s.road_class, "g": polyline6(s.shape)}
+        item = {"w": s.way_id, "i": s.index, "k": s.key, "c": s.road_class, "g": polyline6(s.shape)}
         touched = {(s.tile_x, s.tile_y)} | {tile12(lat, lon) for lon, lat in s.shape}
         for t in touched:
             tiles[t].append(item)

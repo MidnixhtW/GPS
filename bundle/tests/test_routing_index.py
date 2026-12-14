@@ -81,7 +81,7 @@ def test_csv_and_tiles(built, tmp_path):
     segs = build_segments(cfg)
     write_csv(segs, tmp_path / "s.csv", "sample-1")
     text = (tmp_path / "s.csv").read_text()
-    assert text.startswith("# version=sample-1\nway_id,index,edge_id,road_class,tile_x,tile_y\n")
+    assert text.startswith("# version=sample-1\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n")
     assert len(text.splitlines()) == 2 + len(segs)
     n = write_tiles(segs, tmp_path / "www", "sample-1")
     assert n >= 1

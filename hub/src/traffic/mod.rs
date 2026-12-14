@@ -90,6 +90,8 @@ pub struct SegmentIndex {
 }
 
 const HEADER: &str = "way_id,index,edge_id,road_class,tile_x,tile_y";
+/// v2 builds add the stable segment key (spec §7.2) as a seventh column; it is checked for shape but not used yet.
+const HEADER_WITH_KEY: &str = "way_id,index,edge_id,road_class,tile_x,tile_y,key";
 
 impl SegmentIndex {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
@@ -107,9 +109,11 @@ impl SegmentIndex {
             .filter(|v| !v.is_empty())
             .context("first line must be \"# version=<version>\"")?
             .to_string();
-        if lines.next().map(str::trim) != Some(HEADER) {
-            bail!("second line must be the header {HEADER:?}");
-        }
+        let fields = match lines.next().map(str::trim) {
+            Some(HEADER) => 6,
+            Some(HEADER_WITH_KEY) => 7,
+            _ => bail!("second line must be the header {HEADER:?} or {HEADER_WITH_KEY:?}"),
+        };
         let mut by_segment = HashMap::new();
         let mut by_tile: HashMap<(u32, u32), Vec<SegmentId>> = HashMap::new();
         for (n, line) in lines.enumerate() {
@@ -118,8 +122,8 @@ impl SegmentIndex {
                 continue;
             }
             let f: Vec<&str> = line.split(',').map(str::trim).collect();
-            if f.len() != 6 {
-                bail!("line {line_no}: expected 6 fields");
+            if f.len() != fields {
+                bail!("line {line_no}: expected {fields} fields");
             }
             let num = |i: usize, name: &str| -> anyhow::Result<u64> {
                 f[i].parse::<u64>()
@@ -288,6 +292,21 @@ mod tests {
         let tile: &[SegmentId] = ix.in_tile(1087, 1639); // borrowed, not copied
         assert_eq!(tile.len(), 3);
         assert!(ix.in_tile(0, 0).is_empty());
+    }
+
+    #[test]
+    fn parses_index_with_key_column() {
+        // v2 builds add a stable key column (segment_index.write_csv); this hub reads the first six by position.
+        let csv = "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n\
+                   102,0,46913240506450,motorway,1087,1639,0123456789abcdef\n";
+        let ix = SegmentIndex::parse(csv).unwrap();
+        assert_eq!(ix.len(), 1);
+        for bad in [
+            "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n102,0,46913240506450,motorway,1087,1639\n",
+            "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y\n102,0,46913240506450,motorway,1087,1639,0123456789abcdef\n",
+        ] {
+            assert!(SegmentIndex::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
