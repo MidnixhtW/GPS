@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.privatenav.app.AppGraph
 import org.privatenav.app.R
+import org.privatenav.app.location.LocationAccess
 import org.privatenav.app.location.LocationPermission
 import org.privatenav.core.geo.BBox
 import org.privatenav.core.geo.LatLng
@@ -37,6 +38,8 @@ data class MapUiState(
     val insideCoverage: Boolean,
     val tripEnded: Boolean,
     val toast: String?,
+    /** Only approximate location is granted: say precise location is needed (audit R5). */
+    val approximateOnly: Boolean = false,
 )
 
 class MapViewModel(
@@ -61,6 +64,7 @@ class MapViewModel(
         val selected: Report? = null,
         val toast: String? = null,
         val permission: Boolean = false,
+        val approximate: Boolean = false,
         val position: LatLng? = null,
     )
 
@@ -101,6 +105,7 @@ class MapViewModel(
             insideCoverage = l.position?.let { i.registry.covers(it) } ?: (i.registry.primary != null),
             tripEnded = i.ended,
             toast = l.toast,
+            approximateOnly = l.approximate,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
 
@@ -115,9 +120,9 @@ class MapViewModel(
     private var toastJob: Job? = null
 
     /** Records whether location permission is granted. Called by the screen. */
-    fun onPermission(granted: Boolean = LocationPermission.granted(graph.app)) {
+    fun onPermission(access: LocationAccess = LocationPermission.access(graph.app)) {
         graph.gps.refreshEnabled()
-        local.value = local.value.copy(permission = granted)
+        local.value = local.value.copy(permission = access == LocationAccess.PRECISE, approximate = access == LocationAccess.APPROXIMATE)
     }
 
     /**

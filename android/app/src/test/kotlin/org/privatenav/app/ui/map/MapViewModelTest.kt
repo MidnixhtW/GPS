@@ -7,6 +7,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.privatenav.app.location.LocationAccess
+import org.privatenav.app.location.LocationPermission
 import org.privatenav.app.testing.FakeHub
 import org.privatenav.app.testing.awaitTrue
 import org.privatenav.app.testing.pass
@@ -33,6 +35,26 @@ class MapViewModelTest {
     }
 
     @After fun close() = hub.close()
+
+    /** Owner audit R5: Android 12+ lets the user grant only approximate location; the map tells them so. */
+    @Test fun approximateOnlyIsNotLocation() {
+        val vm = vm()
+        vm.onPermission(LocationAccess.APPROXIMATE)
+        awaitTrue { vm.state.value.approximateOnly }
+        assertEquals(false, vm.state.value.hasLocation)
+        vm.onPermission(LocationAccess.PRECISE)
+        awaitTrue { !vm.state.value.approximateOnly }
+        vm.onPermission(LocationAccess.NONE)
+        awaitTrue { !vm.state.value.approximateOnly && !vm.state.value.hasLocation }
+    }
+
+    @Test fun permissionReadAsApproximateWhenOnlyCoarseGranted() {
+        val app = graph.app
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        assertEquals(LocationAccess.APPROXIMATE, LocationPermission.access(app))
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        assertEquals(LocationAccess.PRECISE, LocationPermission.access(app))
+    }
 
     @Test fun voteGoneSendsOnceAndThanks() {
         hub.answer = { reply(204) }

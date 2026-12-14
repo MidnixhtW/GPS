@@ -139,6 +139,18 @@ class RoutePreviewTest {
         compose.onNodeWithText("Avoid tolls").assertDoesNotExist()
     }
 
+    /** Owner audit R5: with approximate location only, preview says precise location is needed. */
+    @Test fun approximateOnlyPreviewAsksForPreciseLocation() {
+        vm()
+        org.robolectric.Shadows.shadowOf(graph.app).grantPermissions(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        val vm = RoutePreviewViewModel(graph, fake, dest, onGo = { _, _ -> }, here = { null })
+        vm.loadAndWait()
+        assertEquals(PreviewError.NO_LOCATION, vm.state.value.error)
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("Precise location is off. Turn it on in settings to get directions.").assertIsDisplayed()
+        compose.onNodeWithText("Location is off. Turn it on to get directions.").assertDoesNotExist()
+    }
+
     @Test fun outsideBanner() {
         // Coverage covering only the southern half of the route.
         val half = """{"type":"Polygon","coordinates":[[[-85.0,33.0],[-84.0,33.0],[-84.0,33.76],[-85.0,33.76],[-85.0,33.0]]]}"""

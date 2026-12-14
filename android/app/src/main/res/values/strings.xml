@@ -36,6 +36,7 @@
     <string name="see_what_we_send">See exactly what we send</string>
     <string name="location_allow">Allow location</string>
     <string name="not_now">Not now</string>
+    <string name="location_approximate">Precise location is off. Private Nav needs it to show where you are and guide you. Turn it on in settings.</string>
     <string name="location_off">Location is off. Turn it on to see where you are and get directions.</string>
     <string name="open_settings">Open settings</string>
 
@@ -114,6 +115,7 @@
     <string name="add_another_server">Add another server</string>
     <string name="route_error_server">Couldn\'t find a route. %1$s didn\'t answer.</string>
     <string name="route_error_none">No route found to this place by car.</string>
+    <string name="route_error_approximate">Precise location is off. Turn it on in settings to get directions.</string>
     <string name="route_error_location">Location is off. Turn it on to get directions.</string>
     <string name="route_options">Route options</string>
     <string name="avoid_tolls">Avoid tolls</string>

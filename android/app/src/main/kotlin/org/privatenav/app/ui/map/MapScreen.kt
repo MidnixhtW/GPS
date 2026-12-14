@@ -90,6 +90,11 @@ fun MapScreen(
         onOpenLocation = {
             if (!state.gpsOn) {
                 context.startActivity(Intent(AndroidSettings.ACTION_LOCATION_SOURCE_SETTINGS))
+            } else if (state.approximateOnly) {
+                // Precise is a per-app switch; the app's settings page is where the user turns it on.
+                context.startActivity(
+                    Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)),
+                )
             } else {
                 launcher.launch(LocationPermission.requestSet)
             }
@@ -143,7 +148,8 @@ fun MapContent(
                 )
             }
             if (!state.hasLocation) {
-                Banner(body = stringResource(R.string.location_off), action = stringResource(R.string.open_settings), onAction = onOpenLocation)
+                val body = if (state.approximateOnly && state.gpsOn) R.string.location_approximate else R.string.location_off
+                Banner(body = stringResource(body), action = stringResource(R.string.open_settings), onAction = onOpenLocation)
             }
         }
 

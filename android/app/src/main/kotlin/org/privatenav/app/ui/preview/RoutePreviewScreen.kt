@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,6 +45,8 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.privatenav.app.R
+import org.privatenav.app.location.LocationAccess
+import org.privatenav.app.location.LocationPermission
 import org.privatenav.app.ui.components.Banner
 import org.privatenav.app.ui.components.RouteCard
 import org.privatenav.app.ui.map.MapSlot
@@ -114,7 +117,12 @@ fun RoutePreviewScreen(
                         val text = when (e) {
                             PreviewError.SERVER_DIDNT_ANSWER -> stringResource(R.string.route_error_server, name)
                             PreviewError.NO_ROUTE -> stringResource(R.string.route_error_none)
-                            PreviewError.NO_LOCATION -> stringResource(R.string.route_error_location)
+                            PreviewError.NO_LOCATION ->
+                                if (LocationPermission.access(LocalContext.current) == LocationAccess.APPROXIMATE) {
+                                    stringResource(R.string.route_error_approximate)
+                                } else {
+                                    stringResource(R.string.route_error_location)
+                                }
                         }
                         Banner(body = text, action = if (e == PreviewError.NO_ROUTE) null else stringResource(R.string.try_again), onAction = vm::load)
                     }

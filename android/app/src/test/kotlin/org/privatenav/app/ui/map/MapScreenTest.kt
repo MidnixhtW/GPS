@@ -68,6 +68,15 @@ class MapScreenTest {
         compose.onNodeWithText("Open settings").assertHasClickAction()
     }
 
+    /** Owner audit R5: approximate-only location says precise location is needed, not "Location is off". */
+    @Test fun approximateOnlyAsksForPreciseLocation() {
+        show(base.copy(hasLocation = false, approximateOnly = true))
+        compose.onNodeWithText("Precise location is off. Private Nav needs it to show where you are and guide you. Turn it on in settings.")
+            .assertIsDisplayed()
+        compose.onNodeWithText("Location is off. Turn it on to see where you are and get directions.").assertDoesNotExist()
+        compose.onNodeWithText("Open settings").assertHasClickAction()
+    }
+
     @Test fun reportHiddenOutsideCoverage() {
         show(base.copy(insideCoverage = false))
         compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
