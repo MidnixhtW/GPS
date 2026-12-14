@@ -113,7 +113,9 @@ class FakePlayer : org.privatenav.app.voice.ControllableClipPlayer {
     val played = mutableListOf<List<String>>()
     private val _muted = kotlinx.coroutines.flow.MutableStateFlow(false)
     override val muted: kotlinx.coroutines.flow.StateFlow<Boolean> = _muted
+    val alerts = mutableListOf<List<String>>()
     override fun play(clips: List<String>) { played += clips }
+    override fun playAlert(clips: List<String>) { alerts += clips; played += clips }
     override fun stop() {}
     override fun setMuted(m: Boolean) { _muted.value = m }
 }

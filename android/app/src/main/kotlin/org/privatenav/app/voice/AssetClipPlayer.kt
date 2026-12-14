@@ -6,15 +6,13 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.util.Log
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Plays bundled clips from `assets/<voiceDir>/<id>.wav`, back to back, as navigation speech. Ducks other
- * audio for the whole phrase. A new phrase replaces one that is playing. Nothing is ever downloaded.
+ * audio for the whole phrase. A new phrase replaces one that is playing; which phrase may cut off which is
+ * decided by [SpeechArbiter]. Nothing is ever downloaded.
  */
-class AssetClipPlayer(context: Context, private val voiceDir: String = "voice/placeholder") : ControllableClipPlayer {
+class AssetClipPlayer(context: Context, private val voiceDir: String = "voice/placeholder") : PhraseOutput {
     private val appContext = context.applicationContext
     private val audio = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder()
@@ -28,30 +26,28 @@ class AssetClipPlayer(context: Context, private val voiceDir: String = "voice/pl
         appContext.assets.list(voiceDir)?.map { it.removeSuffix(".wav") }?.toSet() ?: emptySet()
     }
 
-    private val _muted = MutableStateFlow(false)
-    override val muted: StateFlow<Boolean> = _muted.asStateFlow()
-
     private var current: MediaPlayer? = null
     private var queue: ArrayDeque<String> = ArrayDeque()
+    private var onDone: (() -> Unit)? = null
 
-    override fun setMuted(m: Boolean) {
-        _muted.value = m
-        if (m) stop()
-    }
-
-    @Synchronized override fun play(clips: List<String>) {
-        if (_muted.value) return
+    @Synchronized override fun play(clips: List<String>, onDone: () -> Unit) {
         stopPlayer()
         queue = ArrayDeque(clips.filter { id ->
             (id in known).also { if (!it) Log.w(TAG, "unknown clip id skipped: $id") }
         })
-        if (queue.isEmpty()) return
+        if (queue.isEmpty()) {
+            this.onDone = null
+            onDone()
+            return
+        }
+        this.onDone = onDone
         audio.requestAudioFocus(focus)
         playNext()
     }
 
     @Synchronized override fun stop() {
         queue.clear()
+        onDone = null
         stopPlayer()
         audio.abandonAudioFocusRequest(focus)
     }
@@ -62,6 +58,9 @@ class AssetClipPlayer(context: Context, private val voiceDir: String = "voice/pl
             current?.release()
             current = null
             audio.abandonAudioFocusRequest(focus)
+            val done = onDone
+            onDone = null
+            done?.invoke()
             return
         }
         val player = MediaPlayer()

@@ -25,6 +25,7 @@ import org.privatenav.app.routing.DriveSource
 import org.privatenav.app.routing.EngineDriveSource
 import org.privatenav.app.routing.NavigationEngine
 import org.privatenav.app.voice.AssetClipPlayer
+import org.privatenav.app.voice.SpeechArbiter
 import org.privatenav.core.geo.LatLng
 import org.privatenav.core.hub.HubClient
 import org.privatenav.core.net.HostAllowlist
@@ -187,7 +188,8 @@ class AppGraph(
     /** Set while route preview waits for search to pick an extra stop. */
     val stopPicker = MutableStateFlow<((Place) -> Unit)?>(null)
 
-    val clipPlayer = AssetClipPlayer(app)
+    /** All speech goes through the arbiter, so alerts never cut off a turn instruction (audit R6). */
+    val clipPlayer = SpeechArbiter(AssetClipPlayer(app))
 
     /** The Ferrostar trip as the navigation screen sees it (one for the app's lifetime). */
     val driveSource: DriveSource by lazy { EngineDriveSource(this, scope) }

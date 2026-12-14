@@ -174,6 +174,8 @@ class NavigationViewModelTest {
         repeat(6) { vm.fix(inside, 75.0) }
         assertTrue(vm.state.value.overspeed)
         assertEquals(1, player.played.count { it == listOf("overspeed_tone") })
+        // Audit R6: the tone goes out as an alert, which waits for any turn instruction.
+        assertEquals(listOf(listOf("overspeed_tone")), player.alerts)
     }
 
     @Test fun alertsOnlyModeKeepsAlerts() {

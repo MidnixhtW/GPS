@@ -415,7 +415,8 @@ class NavigationViewModel(
         val mode = graph.settings.value.voiceMode
         if (mode == VoiceMode.OFF || player.muted.value) return
         if (!alert && mode != VoiceMode.ALL) return
-        player.play(clips)
+        // Every phrase from here is an alert or prompt: it waits for a turn instruction that is playing.
+        player.playAlert(clips)
     }
 
     private fun toast(text: String) {
