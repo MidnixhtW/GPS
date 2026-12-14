@@ -44,6 +44,7 @@ fun NavigationScreen(
     onOverview: () -> Unit,
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
+    onScrim: (() -> Unit)? = null,
 ) {
     val s by vm.state.collectAsState()
     KeepScreenOnDisposableEffect()
@@ -73,6 +74,7 @@ fun NavigationScreen(
         onDone = vm::done,
         reportOverlay = reportOverlay,
         reportHidden = reportHidden,
+        onScrim = onScrim,
     )
 }
 
@@ -100,6 +102,7 @@ fun NavContent(
     reducedMotion: Boolean = false,
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
+    onScrim: (() -> Unit)? = null,
 ) {
     val p = LocalPnPalette.current
     val name = s.serverName ?: ""
@@ -123,6 +126,7 @@ fun NavContent(
             }
             return@Box
         }
+        onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }
         // Bottom: speed, Report, trip bar. Drawn before the top so the turn sign stays above any sheet.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             reportOverlay()

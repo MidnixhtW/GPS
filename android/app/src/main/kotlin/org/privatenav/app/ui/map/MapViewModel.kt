@@ -41,7 +41,17 @@ class MapViewModel(
     private val graph: AppGraph,
     private val debounceMs: Long = 1_000,
     private val toastMs: Long = 3_000,
+    private val player: org.privatenav.app.voice.ClipPlayer = graph.clipPlayer,
 ) : ViewModel() {
+    /** One-tap reporting at the last fix; the tone is skipped when voice is off. */
+    val report = org.privatenav.app.ui.report.ReportController(
+        graph, viewModelScope,
+        position = { graph.gps.lastFix },
+        tone = {
+            if (graph.settings.value.voiceMode != org.privatenav.core.voice.VoiceMode.OFF) player.play(listOf("report_sent_tone"))
+        },
+    )
+
     private val local = MutableStateFlow(Local())
 
     private data class Local(

@@ -45,7 +45,7 @@ class GpsLocationProvider(context: Context) : NavigationLocationProviding {
 
     /** The newest fix from [locationUpdates], kept in memory only. */
     @Volatile var lastFix: LatLng? = null
-        private set
+        internal set // tests stand in for a fix
 
     fun refreshEnabled() {
         _gpsEnabled.value = isEnabled()

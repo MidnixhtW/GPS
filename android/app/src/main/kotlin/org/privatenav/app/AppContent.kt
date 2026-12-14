@@ -1,5 +1,8 @@
 package org.privatenav.app
 
+import org.privatenav.app.ui.report.ReportSheet
+import org.privatenav.app.ui.report.hidesReportButton
+import org.privatenav.core.reports.ReportFlowState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ private fun MapRoute(graph: AppGraph, router: AppRouter) {
     val mapState = rememberNavigationMapState()
     val state by vm.state.collectAsState()
     val location by vm.location.collectAsState()
+    val reportState by vm.report.state.collectAsState()
     MapScreen(
         vm = vm,
         map = { m ->
@@ -74,11 +78,14 @@ private fun MapRoute(graph: AppGraph, router: AppRouter) {
         onSearch = { router.go(Screen.Search) },
         onSettings = { router.go(Screen.Settings) },
         onWhatWeSend = { router.go(Screen.WhatWeSend) },
-        onReport = {},
+        onReport = { vm.report.open() },
         onLocate = { mapState.recenter(isNavigating = false) },
         onResume = {
             graph.endedTrip.value?.lastOrNull()?.let { router.go(Screen.Preview(it)) }
         },
+        overlay = { ReportSheet(reportState, vm.report::choose, vm.report::cancel, vm.report::undo, driving = false) },
+        reportHidden = reportState.hidesReportButton(),
+        onScrim = if (reportState is ReportFlowState.Choosing) vm.report::cancel else null,
     )
 }
 
@@ -141,11 +148,15 @@ private fun NavRoute(graph: AppGraph, router: AppRouter) {
     val ui by engine.viewModel.navigationUiState.collectAsState()
     val reports by graph.reportRepository.reports.collectAsState()
     val line by graph.driveSource.routeLine.collectAsState()
+    val reportState by vm.report.state.collectAsState()
     NavigationScreen(
         vm = vm,
         map = { m -> LiveMap(graph, mapState, uiState = ui, modifier = m, reports = reports) },
         nowMs = graph.nowMs,
-        onReport = {},
+        onReport = { vm.report.open() },
+        reportOverlay = { ReportSheet(reportState, vm.report::choose, vm.report::cancel, vm.report::undo, driving = true) },
+        reportHidden = reportState.hidesReportButton(),
+        onScrim = if (reportState is ReportFlowState.Choosing) vm.report::cancel else null,
         onOverview = {
             if (mapState.isTrackingUser) mapState.showWhole(line) else mapState.recenter(isNavigating = true)
         },

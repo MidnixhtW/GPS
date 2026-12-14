@@ -65,6 +65,7 @@ fun MapScreen(
     onResume: () -> Unit,
     overlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
+    onScrim: (() -> Unit)? = null,
 ) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
@@ -93,6 +94,7 @@ fun MapScreen(
         onDismissEnded = vm::dismissTripEnded,
         overlay = overlay,
         reportHidden = reportHidden,
+        onScrim = onScrim,
     )
 }
 
@@ -114,6 +116,7 @@ fun MapContent(
     onDismissEnded: () -> Unit = {},
     overlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
+    onScrim: (() -> Unit)? = null,
 ) {
     val p = LocalPnPalette.current
     Box(Modifier.fillMaxSize()) {
@@ -145,6 +148,7 @@ fun MapContent(
             }
         }
 
+        onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             state.toast?.let { Toast(it) }
             overlay()

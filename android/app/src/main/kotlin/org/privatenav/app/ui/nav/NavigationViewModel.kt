@@ -106,6 +106,13 @@ class NavigationViewModel(
 
     private var started = false
 
+    /** One-tap reporting at the driver's position; the tone respects voice mode and mute. */
+    val report = org.privatenav.app.ui.report.ReportController(
+        graph, this.scope,
+        position = { drive.drive.value.position ?: position },
+        tone = { speak(listOf("report_sent_tone"), alert = true) },
+    )
+
     /** Speeds go out only with sharing on, inside a server's area, while navigating. */
     fun speedSharingAllowed(): Boolean =
         graph.settings.value.shareSpeeds && tracker.inside && drive.drive.value.navigating && !ended

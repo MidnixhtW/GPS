@@ -111,6 +111,19 @@ class NavigationScreenTest {
         compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()
     }
 
+    @Test fun reportButtonHiddenWhileCardShows() {
+        var canceled = false
+        compose.setContent {
+            PrivateNavTheme(false) {
+                NavContent(base, map = { Box(it) }, nowMs = 0L, reportHidden = true, onScrim = { canceled = true })
+            }
+        }
+        compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Next turn: in 500 feet, turn right onto Ponce de Leon Ave").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        assertTrue(canceled)
+    }
+
     @Test fun arrivedCopy() {
         show(base.copy(arrived = true))
         compose.onNodeWithText("You've arrived").assertIsDisplayed()
