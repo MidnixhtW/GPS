@@ -421,6 +421,7 @@ class AppGraph(
 
         // A data.sqlite that can't be opened right now throws, so LiveTraffic doesn't remember the key as missing.
         val live = org.privatenav.core.traffic.LiveTraffic({ tar() }, { key ->
+            onSegmentLookup(key)
             (packData(pack) ?: throw java.io.IOException("data.sqlite unavailable")).segment(key)?.edgeId
         }, nowMs)
     }
@@ -451,8 +452,15 @@ class AppGraph(
             if (trafficMode(pack) == org.privatenav.app.traffic.TrafficMode.OFF) return@trafficWork
             onTrafficWork()
             val live = liveTraffic(pack)
-            live.update(speeds)
-            live.expire()
+            // Best effort: a bug in the lookup or the write drops this tile's speeds and is counted (never logged with
+            // keys or places). Map, preview and driving all reach here, and none of them may crash on traffic.
+            try {
+                live.update(speeds)
+                live.expire()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                liveTrafficErrors.incrementAndGet()
+            }
         }
     }
 
@@ -467,6 +475,12 @@ class AppGraph(
     private val trafficMutex = kotlinx.coroutines.sync.Mutex()
 
     private suspend fun <T> trafficWork(block: suspend () -> T): T = withContext(trafficIo) { trafficMutex.withLock { block() } }
+
+    /** Test seam: called before each live-traffic segment lookup in data.sqlite. */
+    internal var onSegmentLookup: (String) -> Unit = {}
+
+    /** Live-traffic writes that failed unexpectedly (a bug, not an unreadable file); their tile's speeds were dropped. */
+    val liveTrafficErrors = java.util.concurrent.atomic.AtomicInteger()
 
     /** Test seam: called where live-traffic work runs (on [trafficIo]). */
     internal var onTrafficWork: () -> Unit = {}
