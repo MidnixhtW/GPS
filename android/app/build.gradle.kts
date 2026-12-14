@@ -115,8 +115,9 @@ android {
         // Native libraries stay uncompressed and 16 KB aligned in the APK and are mapped from it, not extracted.
         jniLibs {
             useLegacyPackaging = false
-            // x86 (32-bit) isn't one of the split ABIs, so the universal APK doesn't carry its libraries either (8 MB).
-            excludes += "lib/x86/**"
+            // x86 (32-bit) isn't one of the split ABIs: the universal APK drops only its routing engine (8.4 MB). Such a
+            // phone keeps the map and search and is told directions from its maps don't work there (EngineCache).
+            excludes += "lib/x86/libvalhalla-wrapper.so"
         }
     }
 
