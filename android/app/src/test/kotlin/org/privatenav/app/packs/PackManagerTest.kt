@@ -358,6 +358,54 @@ class PackManagerTest {
         assertFalse(manager.store.probeInterrupted(manager.store.current("georgia")!!))
     }
 
+    // P2 re-review 2, I2: stopping the install worker during "Checking the new map" (Cancel, lost Wi-Fi, the system)
+    // is not a failed check. Nothing is rolled back or marked routing-broken; the version stays unchecked for next start.
+    @Test fun cancellingTheProbeOnAnUpdateNeitherRollsBackNorConfirms() = runBlocking {
+        val root = File(context.filesDir, "$name-packs")
+        org.privatenav.app.testing.installFixturePack(root, fx, fx.pack())
+        manager.store.confirm("georgia")
+        val v2 = org.privatenav.app.testing.installFixturePack(root, fx, fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1)))
+        probe = { throw kotlinx.coroutines.CancellationException("worker stopped") }
+        assertCancelled { manager.checkAndConfirm(v2) }
+        assertEquals("2027-02-02", manager.store.current("georgia")!!.version)
+        assertFalse(manager.store.current("georgia")!!.routingBroken)
+        assertEquals(listOf("2027-02-02"), manager.store.unconfirmed().map { it.version })
+        assertFalse(manager.store.probeInterrupted(v2))
+        // The next start checks it again.
+        probe = { PackProbe.Result.OK }
+        manager.startUp()
+        assertEquals("2027-02-02", manager.store.current("georgia")!!.version)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+    }
+
+    @Test fun cancellingTheProbeOnAFirstInstallNeverMarksItRoutingBroken() = runBlocking {
+        val p = org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, fx.pack())
+        probe = { throw kotlinx.coroutines.CancellationException("worker stopped") }
+        assertCancelled { manager.checkAndConfirm(p) }
+        assertFalse(manager.store.current("georgia")!!.routingBroken)
+        assertEquals(listOf("2027-01-02"), manager.store.unconfirmed().map { it.version })
+        assertFalse(manager.store.probeInterrupted(p))
+    }
+
+    @Test fun cancellingTheBasicCheckNeitherRollsBackNorConfirms() = runBlocking {
+        val root = File(context.filesDir, "$name-packs")
+        org.privatenav.app.testing.installFixturePack(root, fx, fx.pack())
+        manager.store.confirm("georgia")
+        val v2 = org.privatenav.app.testing.installFixturePack(root, fx, fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1)))
+        check = { throw kotlinx.coroutines.CancellationException("worker stopped") }
+        assertCancelled { manager.checkAndConfirm(v2) }
+        assertEquals("2027-02-02", manager.store.current("georgia")!!.version)
+        assertEquals(listOf("2027-02-02"), manager.store.unconfirmed().map { it.version })
+    }
+
+    private suspend fun assertCancelled(block: suspend () -> Unit) {
+        try {
+            block()
+            fail("expected the cancellation to be rethrown")
+        } catch (_: kotlinx.coroutines.CancellationException) {
+        }
+    }
+
     @Test fun backupRulesExcludePacks() {
         for (res in listOf(R.xml.backup_rules, R.xml.data_extraction_rules)) {
             val p: XmlResourceParser = context.resources.getXml(res)

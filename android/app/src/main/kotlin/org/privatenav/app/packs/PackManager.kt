@@ -10,6 +10,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -214,7 +215,15 @@ class PackManager(
      * confirms the new version (the previous one is deleted); failing rolls back to it.
      */
     suspend fun checkAndConfirm(pack: InstalledPack): Boolean = withContext(Dispatchers.IO) {
-        val basic = try { check(pack) } catch (_: Exception) { false }
+        // A stopped worker (Cancel, lost Wi-Fi, the system) is not a failed check: the cancellation is rethrown before
+        // anything is confirmed or rolled back, so the version stays unchecked and the next start checks it again.
+        val basic = try {
+            check(pack)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
         val routed = when {
             !basic -> PackProbe.Result.FAILED
             // The last process died inside this probe (a native crash): running it again would crash again.
@@ -223,6 +232,8 @@ class PackManager(
                 store.beginProbe(pack)
                 try {
                     probe(pack)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     PackProbe.Result.FAILED
                 } finally {
