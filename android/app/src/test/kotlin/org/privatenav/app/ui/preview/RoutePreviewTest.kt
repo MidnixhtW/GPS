@@ -247,7 +247,7 @@ class RoutePreviewTest {
         assertEquals(null, graph.routeProvider.serverForTrip)
         compose.onNodeWithText("Route with Georgia Community instead").performClick()
         // The disclosure first; nothing has changed yet.
-        compose.onNodeWithText("Georgia Community sees this trip's route requests when you make them: where you are, your stops and where you're going. Only for this trip.").assertIsDisplayed()
+        compose.onNodeWithText("Georgia Community sees where you are, your stops and where you're going. While you drive, it gets your spot again if you leave the route or when the app checks for a faster way. Only for this trip.").assertIsDisplayed()
         assertEquals(null, graph.routeProvider.serverForTrip)
         assertEquals(before, fake.calls)
         compose.onNodeWithText("Cancel").performClick()

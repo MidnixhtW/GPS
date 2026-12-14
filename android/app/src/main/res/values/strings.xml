@@ -123,7 +123,7 @@
     <string name="route_error_local_unnamed">Couldn\'t get directions from your map. Try again.</string>
     <string name="route_server_instead">Route with %1$s instead</string>
     <string name="route_server_title">Route with %1$s?</string>
-    <string name="route_server_sees">%1$s sees this trip\'s route requests when you make them: where you are, your stops and where you\'re going. Only for this trip.</string>
+    <string name="route_server_sees">%1$s sees where you are, your stops and where you\'re going. While you drive, it gets your spot again if you leave the route or when the app checks for a faster way. Only for this trip.</string>
     <string name="route_server_confirm">Route with %1$s</string>
     <string name="route_error_none">No route found to this place by car.</string>
     <string name="route_error_approximate">Precise location is off. Turn it on in settings to get directions.</string>
