@@ -249,6 +249,33 @@ class PackManagerTest {
         Unit
     }
 
+    @Test fun startUpChecksEvenWhileADownloadOfThatPackWaitsForWifi() = runBlocking {
+        org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, fx.pack())
+        server.publish(fx, listOf(fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1))), updated = "2027-02-02T05:00:00Z")
+        accept()
+        manager.download(manager.availablePacks().single(), overMobileData = false) // queued, waiting for Wi-Fi
+        assertEquals(WorkInfo.State.ENQUEUED, workInfo("georgia").state)
+        val checked = mutableListOf<String>()
+        check = { checked += it.version; true }
+        manager.startUp()
+        assertEquals(listOf("2027-01-02"), checked)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+        manager.cancel("georgia")
+    }
+
+    @Test fun aFailedUpdateOverANeverCheckedInstallChecksTheRestoredVersion() = runBlocking {
+        val root = File(context.filesDir, "$name-packs")
+        // A first install whose check was cut short, then an update committed on top of it.
+        org.privatenav.app.testing.installFixturePack(root, fx, fx.pack())
+        org.privatenav.app.testing.installFixturePack(root, fx, fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1)))
+        val checked = mutableListOf<String>()
+        check = { checked += it.version; it.version != "2027-02-02" }
+        manager.startUp()
+        assertEquals(listOf("2027-02-02", "2027-01-02"), checked)
+        assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+    }
+
     @Test fun backupRulesExcludePacks() {
         for (res in listOf(R.xml.backup_rules, R.xml.data_extraction_rules)) {
             val p: XmlResourceParser = context.resources.getXml(res)

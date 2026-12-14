@@ -218,6 +218,10 @@ class PackManager(
             settingsStore.update { it.copy(lastPackId = pack.id) }
         } else {
             store.rollback(pack.id)
+            // The version rolled back to may never have been checked itself (a first install whose check was cut
+            // short): it is checked now, so an unchecked pack never stays in use.
+            store.current(pack.id)?.takeIf { restored -> store.unconfirmed().any { it.id == restored.id && it.version == restored.version } }
+                ?.let { restored -> refresh(); checkAndConfirm(restored) }
         }
         refresh()
         ok
@@ -239,7 +243,9 @@ class PackManager(
         try {
             val wm = workManager()
             for (p in store.unconfirmed()) {
-                val running = wm.getWorkInfosForUniqueWork(workName(p.id)).get().any { !it.state.isFinished }
+                // Only a download actually running for this pack may hold the check back (it will check its own
+                // version). One queued for Wi-Fi could wait for days, so it doesn't.
+                val running = wm.getWorkInfosForUniqueWork(workName(p.id)).get().any { it.state == WorkInfo.State.RUNNING }
                 if (!running) checkAndConfirm(p)
             }
             cleanUp()

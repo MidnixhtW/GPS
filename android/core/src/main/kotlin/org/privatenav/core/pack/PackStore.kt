@@ -119,6 +119,18 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
             val prev = pointer(id, PREVIOUS)?.takeIf { File(packDir(id), it).isDirectory }
             val fallback = prev ?: old
             if (fallback != null) writePointer(id, PREVIOUS, fallback) else File(packDir(id), PREVIOUS).delete()
+            // Whether the fallback itself was never checked (a first install whose check was cut short), so a
+            // rollback to it leaves it unconfirmed and it is checked later. A kept previous keeps its own state.
+            val fallbackUnchecked = when {
+                prev != null -> File(packDir(id), PREVIOUS_UNCHECKED).isFile
+                old != null -> File(packDir(id), UNCHECKED).isFile
+                else -> false
+            }
+            if (fallbackUnchecked) {
+                ops.write(fallback!!.encodeToByteArray().inputStream(), File(packDir(id), PREVIOUS_UNCHECKED))
+            } else {
+                File(packDir(id), PREVIOUS_UNCHECKED).delete()
+            }
             ops.write(version.encodeToByteArray().inputStream(), File(packDir(id), UNCHECKED))
             writePointer(id, CURRENT, version)
             if (prev != null && old != null && old != prev && old != version) File(packDir(id), old).deleteRecursively()
@@ -134,19 +146,26 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
     @Synchronized
     fun confirm(id: String) {
         File(packDir(id), UNCHECKED).delete()
+        File(packDir(id), PREVIOUS_UNCHECKED).delete()
         val prev = pointer(id, PREVIOUS) ?: return
         File(packDir(id), PREVIOUS).delete()
         if (prev != pointer(id, CURRENT)) File(packDir(id), prev).deleteRecursively()
     }
 
-    /** The new version failed: the pointer goes back to the previous one, and the failed version is deleted. */
+    /**
+     * The new version failed: the pointer goes back to the previous one, and the failed version is deleted. When the
+     * restored version was itself never checked, it stays unconfirmed (listed by [unconfirmed]) so it gets its check.
+     */
     @Synchronized
     fun rollback(id: String) {
         val failed = pointer(id, CURRENT)
         val prev = pointer(id, PREVIOUS)
-        if (prev != null && File(packDir(id), prev).isDirectory) writePointer(id, CURRENT, prev) else File(packDir(id), CURRENT).delete()
+        val restored = prev != null && File(packDir(id), prev).isDirectory
+        val restoredUnchecked = restored && File(packDir(id), PREVIOUS_UNCHECKED).isFile
+        if (restored) writePointer(id, CURRENT, prev!!) else File(packDir(id), CURRENT).delete()
         File(packDir(id), PREVIOUS).delete()
-        File(packDir(id), UNCHECKED).delete()
+        File(packDir(id), PREVIOUS_UNCHECKED).delete()
+        if (restoredUnchecked) ops.write(prev!!.encodeToByteArray().inputStream(), File(packDir(id), UNCHECKED)) else File(packDir(id), UNCHECKED).delete()
         if (failed != null && failed != prev) File(packDir(id), failed).deleteRecursively()
     }
 
@@ -231,6 +250,8 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         private const val STAGING = ".staging"
         /** Present from commit until confirm or rollback. */
         private const val UNCHECKED = "unchecked"
+        /** Present while [PREVIOUS] names a version that was itself never checked. */
+        private const val PREVIOUS_UNCHECKED = "previous-unchecked"
         private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 3600 * 1000
         private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
         private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")

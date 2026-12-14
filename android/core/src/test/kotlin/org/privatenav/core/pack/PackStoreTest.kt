@@ -80,6 +80,31 @@ class PackStoreTest {
         assertEquals("2027-01-02", s.current("georgia")!!.version)
     }
 
+    @Test fun rollbackToAFallbackThatWasNeverCheckedKeepsItUnconfirmed() {
+        val s = store()
+        // A first install, never checked (the app was killed during its check).
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        // An update lands on top of it and fails its check.
+        s.commit("georgia", "2027-02-02", stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2))), sig)
+        assertEquals("2027-01-02", s.previous("georgia")!!.version)
+        s.rollback("georgia")
+        assertEquals("2027-01-02", s.current("georgia")!!.version)
+        assertEquals("the restored version still needs its check", listOf("2027-01-02"), s.unconfirmed().map { it.version })
+        s.confirm("georgia")
+        assertTrue(s.unconfirmed().isEmpty())
+    }
+
+    @Test fun rollbackToAConfirmedFallbackLeavesNothingUnconfirmed() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        s.confirm("georgia")
+        s.commit("georgia", "2027-02-02", stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2))), sig)
+        s.commit("georgia", "2027-03-02", stage(s, "2027-03-02", mapOf("tiles.pmtiles" to byteArrayOf(3))), sig)
+        s.rollback("georgia")
+        assertEquals("2027-01-02", s.current("georgia")!!.version)
+        assertTrue(s.unconfirmed().isEmpty())
+    }
+
     @Test fun unconfirmedListsCommittedButUncheckedPacks() {
         val s = store()
         s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
