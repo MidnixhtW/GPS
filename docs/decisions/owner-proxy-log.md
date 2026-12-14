@@ -34,3 +34,4 @@ Each line is a decision the stand-in skill made for the owner. Reverse any of th
 - 2026-12-14 — Builder check of the server bundle design: gaps found (style/fonts source, service URLs, map version in server info, traffic config, PMTiles support in the app) → settled in the doc as designer's calls — none needed the owner
 - 2026-12-14 — Approve docs/superpowers/specs/2026-12-14-server-bundle-design.md → approved — follows the spec and recorded decisions, privacy rules unchanged
 - 2026-12-14 — Approve docs/superpowers/plans/2026-12-14-server-bundle.md (10 tasks) → approved; execution subagent-driven as already decided — follows the approved design; build method recorded above
+- 2026-12-14 — Plan 2: merge feat/server-bundle (10 tasks, suites green, one final-review fix) into main → approved — finished, reviewed (self-review, see notes), green work; real-host checks stay listed in bundle/VERIFY.md for the owner
