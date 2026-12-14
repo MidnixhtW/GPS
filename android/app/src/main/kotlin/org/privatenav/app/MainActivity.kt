@@ -65,9 +65,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && keys.onKeyDown(event.keyCode, event.repeatCount)) return true
-        return super.dispatchKeyEvent(event)
+    // onKeyDown, not dispatchKeyEvent: androidx's ComponentActivity marks dispatchKeyEvent restricted (lint RestrictedApi).
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (keys.onKeyDown(keyCode, event.repeatCount)) return true
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
