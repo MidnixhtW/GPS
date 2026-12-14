@@ -3,6 +3,7 @@ package org.privatenav.core.settings
 import kotlinx.serialization.Serializable
 import org.privatenav.core.hub.ReportType
 import org.privatenav.core.nav.OverspeedMode
+import org.privatenav.core.pack.TrustedKey
 import org.privatenav.core.routing.RouteOptions
 import org.privatenav.core.voice.VoiceMode
 
@@ -30,6 +31,22 @@ data class Settings(
     val handsFreeType: ReportType = ReportType.HAZARD,
     /** Simplified junction view before maneuvers with lane data. */
     val junctionView: Boolean = true,
+    // v2 offline-first (spec §7.7, §7.8). Every field has a default so v1/v1.1 settings decode.
+    /** The pack catalog URL the user chose; null means GitHub. */
+    val packSourceUrl: String? = null,
+    val wifiOnly: Boolean = true,
+    val autoUpdateChecks: Boolean = false,
+    val trustedKeys: List<TrustedKey> = emptyList(),
+    /** Catalog URLs whose download disclosure sheet the user accepted. */
+    val disclosedSources: List<String> = emptyList(),
+    /** Newest catalog `updated` seen per catalog URL (anti-rollback). */
+    val catalogSeen: Map<String, String> = emptyMap(),
+    val lastPackId: String? = null,
+    /** Key "<id>@<version>"; values live, reopen or off. */
+    val trafficModes: Map<String, String> = emptyMap(),
+    val migrationCardShown: Boolean = false,
+    /** "<id>@<version>" the 60-day stale notice was last shown for. */
+    val staleNoticeShownFor: String? = null,
 )
 
 /** Countries that sign roads in miles. */

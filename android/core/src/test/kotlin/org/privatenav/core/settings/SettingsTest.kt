@@ -32,4 +32,32 @@ class SettingsTest {
         assertTrue(s.onboarded); assertFalse(s.shareSpeeds)
         assertFalse(s.cameraAlerts); assertFalse(s.handsFreeReport); assertTrue(s.junctionView)
     }
+
+    @Test fun v11JsonDecodesWithV2Defaults() {
+        val v11 = """{"onboarded":true,"serverAddresses":["https://a.example"],"voiceMode":"ALL","units":"MILES","theme":"AUTO",
+            |"shareSpeeds":true,"rememberRecents":false,"overspeed":"VISUAL_AND_TONE","cameraAlerts":true,
+            |"handsFreeReport":false,"handsFreeType":"hazard","junctionView":true}""".trimMargin()
+        val s = ServerJson.decodeFromString(Settings.serializer(), v11)
+        assertTrue(s.onboarded); assertTrue(s.cameraAlerts)
+        assertEquals(null, s.packSourceUrl)
+        assertTrue(s.wifiOnly)
+        assertFalse(s.autoUpdateChecks)
+        assertEquals(emptyList<org.privatenav.core.pack.TrustedKey>(), s.trustedKeys)
+        assertEquals(emptyList<String>(), s.disclosedSources)
+        assertEquals(emptyMap<String, String>(), s.catalogSeen)
+        assertEquals(null, s.lastPackId)
+        assertEquals(emptyMap<String, String>(), s.trafficModes)
+        assertFalse(s.migrationCardShown)
+        assertEquals(null, s.staleNoticeShownFor)
+    }
+
+    @Test fun v2FieldsRoundTrip() {
+        val s = Settings(
+            units = Units.MILES, packSourceUrl = "https://mirror.example/packs/catalog.json", wifiOnly = false, autoUpdateChecks = true,
+            trustedKeys = listOf(org.privatenav.core.pack.TrustedKey("k", "AAAA", "Mine")), disclosedSources = listOf("https://x.example/c.json"),
+            catalogSeen = mapOf("u" to "2027-01-02T05:00:00Z"), lastPackId = "georgia", trafficModes = mapOf("georgia@2027-01-02" to "live"),
+            migrationCardShown = true, staleNoticeShownFor = "georgia@2027-01-02",
+        )
+        assertEquals(s, ServerJson.decodeFromString(Settings.serializer(), ServerJson.encodeToString(Settings.serializer(), s)))
+    }
 }

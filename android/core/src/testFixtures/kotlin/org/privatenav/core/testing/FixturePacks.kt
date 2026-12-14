@@ -83,11 +83,15 @@ class FixturePacks(val keyId: String = "fixture") {
         seeds: Map<String, Int> = emptyMap(),
         valhallaVersion: String = "3.9.3",
         bbox: List<Double> = listOf(-86.0, 30.1, -80.6, 35.2),
+        /** The routing area's box (coverage plus the buffer); the coverage box when not given. */
+        routingBbox: List<Double> = bbox,
         style: ByteArray = styleTar(),
         size: Int = 4_000,
     ): Built {
-        val (w, s, e, n) = bbox
-        val poly = """{"type":"Polygon","coordinates":[[[$w,$s],[$e,$s],[$e,$n],[$w,$n],[$w,$s]]]}"""
+        fun poly(b: List<Double>): String {
+            val (w, s, e, n) = b
+            return """{"type":"Polygon","coordinates":[[[$w,$s],[$e,$s],[$e,$n],[$w,$n],[$w,$s]]]}"""
+        }
         val roles = listOf(
             Triple("tiles", "tiles.pmtiles", false), Triple("routing", "valhalla/tiles.tar", true),
             Triple("traffic", "valhalla/traffic.tar", true), Triple("admins", "valhalla/admins.sqlite", true),
@@ -112,7 +116,7 @@ class FixturePacks(val keyId: String = "fixture") {
         }
         val manifestBytes = """{"format":1,"id":"$id","name":"$name","version":"$version","built_at":"$builtAt",
             |"osm_timestamp":"$builtAt","pipeline_commit":"fixture","valhalla_version":"$valhallaVersion",
-            |"coverage":$poly,"routing_area":$poly,"features":{"camera_alerts":true},
+            |"coverage":${poly(bbox)},"routing_area":${poly(routingBbox)},"features":{"camera_alerts":true},
             |"probe":{"from":[33.7,-84.4],"to":[33.71,-84.38],"segments":["9f2c4e6a8b0d1f35"]},
             |"attribution":"© OpenStreetMap contributors (ODbL).","files":[$files]}""".trimMargin().encodeToByteArray()
         val manifest = PackFormat.parseManifest(manifestBytes)
