@@ -82,7 +82,7 @@ class PackManager(
     private val _job = MutableStateFlow<PackJob>(PackJob.Idle)
     val job: StateFlow<PackJob> = _job.asStateFlow()
 
-    val catalogSeen: CatalogSeen = SettingsCatalogSeen(settings, settingsStore, scope)
+    val catalogSeen: CatalogSeen = SettingsCatalogSeen(settings, settingsStore::update, scope)
 
     val installer = PackInstaller(
         store = store,
@@ -238,12 +238,17 @@ class PackManager(
         mobile.remove(id)
         _job.value = PackJob.Idle
         scope.launch(Dispatchers.IO) {
-            runCatching { op.result.get() }
-            withTimeoutOrNull(10_000) {
-                while (workManager().getWorkInfosForUniqueWork(workName(id)).get().any { !it.state.isFinished }) delay(50)
+            // Best effort: WorkManager or the file system failing here leaves the files for cleanUp at the next start.
+            try {
+                runCatching { op.result.get() }
+                withTimeoutOrNull(10_000) {
+                    while (workManager().getWorkInfosForUniqueWork(workName(id)).get().any { !it.state.isFinished }) delay(50)
+                }
+                entry?.let { store.discardStaging(it.id, it.version) }
+                if (!busy()) deleteParts()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
             }
-            entry?.let { store.discardStaging(it.id, it.version) }
-            if (!busy()) deleteParts()
         }
     }
 
@@ -440,7 +445,7 @@ class PackManager(
 /** [CatalogSeen] kept in settings: memory first (so a put is seen at once), saved in the background. */
 class SettingsCatalogSeen(
     private val settings: StateFlow<Settings>,
-    private val store: SettingsStore,
+    private val update: suspend ((Settings) -> Settings) -> Unit,
     private val scope: CoroutineScope,
 ) : CatalogSeen {
     private val pending = ConcurrentHashMap<String, String>()
@@ -449,7 +454,15 @@ class SettingsCatalogSeen(
 
     override fun put(url: String, updated: String) {
         pending[url] = updated
-        scope.launch { store.update { it.copy(catalogSeen = it.catalogSeen + (url to updated)) } }
+        scope.launch {
+            // Runs at the start of every download, when space is tightest. A write that fails (a full disk) is
+            // dropped: the value stays in memory for this process, and the next catalog read saves it again.
+            try {
+                update { it.copy(catalogSeen = it.catalogSeen + (url to updated)) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            }
+        }
     }
 }
 
