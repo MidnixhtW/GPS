@@ -15,6 +15,8 @@ import kotlin.math.ln
  * `bm25 + KIND_WEIGHT + DISTANCE_WEIGHT · ln(1 + km) − WEIGHT_FACTOR · weight`, lower is better (plus
  * [HOUSE_NUMBER_WEIGHT] for an address whose typed house number matched). `weight` (0 to 1) is the pipeline's place
  * weight from type and population, so a large city can outrank a nearer hamlet of the same name (P3 review M8).
+ * With no house number typed, address rows rank after all other rows (P4 fix round 2), so a street's houses never
+ * outrank or crowd out the street.
  */
 class LocalSearch(
     private val dbs: () -> List<PackDb>,
@@ -27,7 +29,8 @@ class LocalSearch(
 ) {
     private val abbreviations: MutableMap<PackDb, Map<String, String>> = Collections.synchronizedMap(WeakHashMap())
 
-    private class Candidate(val result: SearchResult, val score: Double, val weight: Double)
+    /** [tier] 1: an address row when no house number was typed; it sorts after everything else. */
+    private class Candidate(val result: SearchResult, val score: Double, val weight: Double, val tier: Int = 0)
 
     /**
      * The best [limit] results for [raw]. [cancelled] is checked before each pack: a superseded search (the user typed
@@ -43,7 +46,7 @@ class LocalSearch(
         }
         if (cancelled()) return emptyList()
         val all = found
-            .sortedWith(compareBy<Candidate> { it.score }.thenByDescending { it.weight })
+            .sortedWith(compareBy<Candidate> { it.tier }.thenBy { it.score }.thenByDescending { it.weight })
         // Packs overlap along their borders: the same place from two packs is shown once.
         val out = ArrayList<SearchResult>(limit)
         for (c in all) {
@@ -65,12 +68,16 @@ class LocalSearch(
         } else {
             " AND (e.kind != 'address' OR lower(e.housenumber) IN (${numbers.joinToString(",") { "?" }}))"
         }
+        // With no house number typed, address rows come after every other row, both in the candidate cut and in the
+        // result: a long street's hundreds of houses can't outrank or crowd out the street itself (controller ruling,
+        // P4 fix round 2). They still fill the list after it, and a named building is still found by its name.
+        val order = if (numbers.isEmpty()) "(e.kind = 'address'), rank" else "rank"
         db.query(
             "SELECT e.name, e.housenumber, e.street, e.city, e.kind, e.category, e.lat, e.lon, e.weight, " +
                 "bm25(entries_fts, 10, 4, 2, 3) AS rank " +
                 "FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid " +
                 "WHERE entries_fts MATCH ?$numberFilter AND e.lat IS NOT NULL AND e.lon IS NOT NULL " +
-                "ORDER BY rank LIMIT $CANDIDATES",
+                "ORDER BY $order LIMIT $CANDIDATES",
             listOf<Any?>(match) + numbers,
         ) { st ->
             fun text(i: Int) = if (st.isNull(i)) null else st.getText(i).takeIf { it.isNotBlank() }
@@ -89,7 +96,8 @@ class LocalSearch(
                 val weight = if (st.isNull(8)) 0.0 else st.getDouble(8).coerceIn(0.0, 1.0)
                 val score = st.getDouble(9) + (KIND_WEIGHT[kind] ?: 0.0) + house + DISTANCE_WEIGHT * ln(1 + km) -
                     WEIGHT_FACTOR * weight
-                Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight)
+                val tier = if (numbers.isEmpty() && kind == "address") 1 else 0
+                Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight, tier)
             }
         }.filterNotNull()
     } catch (e: PackDbException) {

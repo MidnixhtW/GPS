@@ -69,11 +69,10 @@ class PipelineFixtureTest {
             val near = LatLng(33.75, -84.39)
             val poi = s.search("piedmont hosp", near).first()
             assertEquals("Piedmont Hospital", poi.name)
-            // The street and its two addresses, in either order: with no number typed, KIND_WEIGHT ranks an address
-            // (-0.5) a little above a street (0), as the plan set it.
-            val streetHits = s.search("south ave", near)
-            assertEquals(setOf("South Ave", "123 South Ave", "125 South Ave"), streetHits.take(3).map { it.name }.toSet())
-            assertEquals("Street, Fixtureville", streetHits.first { it.name == "South Ave" }.detail)
+            // With no number typed, the street comes before its addresses (P4 fix round 2).
+            val street = s.search("south ave", near).first()
+            assertEquals("South Ave", street.name)
+            assertEquals("Street, Fixtureville", street.detail)
             assertEquals("123 South Ave", s.search("123 south avenue", near).first().name)
             for (q in listOf("i 75", "I-75", "interstate 75")) assertEquals(q, "I-75", s.search(q, near).first().name)
             assertEquals("Ponce Ave", s.search("highway 78", near).first().name)

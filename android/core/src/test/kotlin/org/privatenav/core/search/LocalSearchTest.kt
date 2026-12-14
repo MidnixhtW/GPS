@@ -35,6 +35,40 @@ class LocalSearchTest {
         if (!errorsExpected) assertEquals("no SQL error may be swallowed", emptyList<Exception>(), errors)
     }
 
+    /**
+     * Controller ruling (P4 fix round 2): a long street with hundreds of plain addresses, as Georgia's are. With no
+     * house number typed, the addresses never outrank the street nor crowd it out of the candidates; with one, that
+     * house comes first.
+     */
+    private fun longStreet(): PackDb {
+        val street = Row("South Ave", "street", 33.7500, -84.3850, city = "Atlanta", category = "Street", street = "South Ave",
+            alt = "south avenue s ave")
+        // 300 houses along it, many nearer the phone than the street's middle point.
+        val houses = (1..300).map { i ->
+            val n = 100 + 2 * i
+            Row("$n South Ave", "address", 33.7500, -84.3990 + i * 0.00005, city = "Atlanta", housenumber = "$n",
+                street = "South Ave", alt = "south avenue s ave")
+        }
+        val house123 = Row("123 South Ave", "address", 33.7501, -84.3875, city = "Atlanta", housenumber = "123",
+            street = "South Ave", alt = "south avenue s ave")
+        val building = Row("South Tower", "address", 33.7502, -84.3860, city = "Atlanta", housenumber = "500",
+            street = "South Ave")
+        return db(houses + house123 + building + street + SearchFixtures.GEORGIA, "long.sqlite")
+    }
+
+    @Test fun streetBeatsItsAddressesWithoutANumber() {
+        val near = LatLng(33.7500, -84.3990) // at the first houses, 1.3 km from the street's middle
+        val r = search(longStreet()).search("south ave", near)
+        assertEquals(r.map { it.name }.toString(), "South Ave", r.first().name)
+        // A named building with an address is still found by its name.
+        assertEquals("South Tower", search(opened.last()).search("south tower", near).first().name)
+    }
+
+    @Test fun typedHouseNumberFindsThatHouse() {
+        val r = search(longStreet()).search("123 south ave", LatLng(33.7500, -84.3990))
+        assertEquals("123 South Ave", r.first().name)
+    }
+
     @Test fun findsPoiByName() {
         val r = search(db()).search("piedmont hosp", ATLANTA)
         assertEquals("Piedmont Hospital", r.first().name)
