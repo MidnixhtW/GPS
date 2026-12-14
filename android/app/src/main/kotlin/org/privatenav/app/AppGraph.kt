@@ -392,7 +392,10 @@ class AppGraph(
             open = null
         }
 
-        val live = org.privatenav.core.traffic.LiveTraffic({ tar() }, { key -> packData(pack)?.segment(key)?.edgeId }, nowMs)
+        // A data.sqlite that can't be opened right now throws, so LiveTraffic doesn't remember the key as missing.
+        val live = org.privatenav.core.traffic.LiveTraffic({ tar() }, { key ->
+            (packData(pack) ?: throw java.io.IOException("data.sqlite unavailable")).segment(key)?.edgeId
+        }, nowMs)
     }
 
     private val packTraffic = HashMap<String, PackTraffic>()
@@ -415,8 +418,10 @@ class AppGraph(
         val pack = packFor(tile) ?: return
         // This phone's router never sees the file for this version (spec §7.4 "off"): nothing to write.
         if (trafficMode(pack) == org.privatenav.app.traffic.TrafficMode.OFF) return
-        // data.sqlite lookups, file writes and an fsync: never on the caller's (often the main) thread, one at a time.
-        withContext(trafficIo) {
+        // data.sqlite lookups, file writes and an fsync: never on the caller's (often the main) thread, one at a time,
+        // and never while the probe runs (it would overwrite or zero the probe's 5 km/h).
+        trafficWork {
+            if (trafficMode(pack) == org.privatenav.app.traffic.TrafficMode.OFF) return@trafficWork
             onTrafficWork()
             val live = liveTraffic(pack)
             live.update(speeds)
@@ -424,18 +429,41 @@ class AppGraph(
         }
     }
 
-    /**
-     * Where every live-traffic write runs: off the main thread, one at a time, so concurrent tile updates, the expiry
-     * timer and the probe never interleave on a traffic file.
-     */
+    /** Where every live-traffic write runs: off the main thread, one at a time. */
     private val trafficIo = Dispatchers.IO.limitedParallelism(1)
+
+    /**
+     * Held for the whole of each live-traffic write and of the probe. [trafficIo] alone serializes only running code:
+     * the probe suspends in the engine, and a tile update, the expiry timer or the no-hub clear could otherwise run
+     * between its steps (P5 re-review 1).
+     */
+    private val trafficMutex = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun <T> trafficWork(block: suspend () -> T): T = withContext(trafficIo) { trafficMutex.withLock { block() } }
 
     /** Test seam: called where live-traffic work runs (on [trafficIo]). */
     internal var onTrafficWork: () -> Unit = {}
 
-    /** The traffic mode found for [p]'s version on this phone (spec §7.4); null until the probe ran. */
-    fun trafficMode(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.traffic.TrafficMode? =
-        org.privatenav.app.traffic.TrafficMode.of(settings.value.trafficModes["${p.id}@${p.version}"])
+    /** Test seam: called as the traffic probe starts, inside its lock. */
+    internal var onProbeRun: suspend () -> Unit = {}
+
+    /**
+     * Modes the probe found in this process, by "id@version", and versions being probed right now. Read before
+     * [settings], whose copy of a stored mode arrives a moment after the write (P5 re-review 2).
+     */
+    private val probedModes = java.util.concurrent.ConcurrentHashMap<String, org.privatenav.app.traffic.TrafficMode>()
+    private val probing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * The traffic mode found for [p]'s version on this phone (spec §7.4); null until the probe ran, and while it runs
+     * (the "off" stored meanwhile only guards against a crash inside the probe).
+     */
+    fun trafficMode(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.traffic.TrafficMode? {
+        val key = "${p.id}@${p.version}"
+        probedModes[key]?.let { return it }
+        if (key in probing) return null
+        return org.privatenav.app.traffic.TrafficMode.of(settings.value.trafficModes[key])
+    }
 
     private val trafficProbe by lazy {
         org.privatenav.app.traffic.TrafficProbe(
@@ -456,15 +484,23 @@ class AppGraph(
     private suspend fun trafficStep(p: org.privatenav.core.pack.InstalledPack) {
         if (serverRepository.registry.value.servers.isEmpty()) return
         val key = "${p.id}@${p.version}"
-        // One probe at a time (a preview and a reroute can start together); the second sees the first's mode.
+        // One probe at a time (a preview and a reroute can start together); the second sees the first's mode, from
+        // memory, since the settings copy may not have caught up yet. Live-traffic writes wait for the probe.
         val mode = trafficMode(p) ?: probeLock.withLock {
-            trafficMode(p) ?: withContext(trafficIo) {
-                val off = org.privatenav.app.traffic.TrafficMode.OFF.key
-                settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off)) }
-                val found = trafficProbe.run(p)
-                settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to found.key)) }
-                lastReopen[key] = nowMs()
-                found
+            probedModes[key] ?: trafficMode(p) ?: trafficWork {
+                probing += key
+                try {
+                    val off = org.privatenav.app.traffic.TrafficMode.OFF.key
+                    settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off)) }
+                    onProbeRun()
+                    val found = trafficProbe.run(p)
+                    settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to found.key)) }
+                    probedModes[key] = found
+                    lastReopen[key] = nowMs()
+                    found
+                } finally {
+                    probing -= key
+                }
             }
         }
         val now = nowMs()
@@ -629,15 +665,15 @@ class AppGraph(
         scope.launch {
             serverRepository.registry.collect { reg ->
                 if (reg.servers.isEmpty()) {
-                    withContext(trafficIo) { synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.clear() } }
+                    trafficWork { synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.clear() } }
                 }
             }
         }
         // Speeds not read again for 15 minutes are zeroed even while no tile is fetched (spec §8.3 rule 2).
-        scope.launch(trafficIo) {
+        scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(60_000)
-                synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.expire() }
+                trafficWork { synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.expire() } }
             }
         }
     }

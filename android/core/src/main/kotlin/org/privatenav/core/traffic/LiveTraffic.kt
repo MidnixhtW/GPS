@@ -8,7 +8,8 @@ import org.privatenav.core.speeds.SegmentKey
  * reads from a hub for a tile of the pack (the same route-tile-plus-decoy reads as before; nothing extra is asked) is
  * written to its edge, and a speed not seen again for [EXPIRY_MS] goes back to zero, so routes never use speeds nobody
  * updates. Only key rows
- * count: a row with no key, or a key the pack doesn't hold ([edgeFor] null), is skipped.
+ * count: a row with no key, or a key the pack doesn't hold ([edgeFor] null), is skipped. [edgeFor] throws when the
+ * pack's data can't be read right now; such keys are skipped this time but not remembered as missing.
  *
  * [tar] gives the open working copy (null: nothing is written, for example with no copy yet or traffic off).
  * Thread-safe.
@@ -35,13 +36,24 @@ class LiveTraffic(
         val t = tar() ?: return@synchronized
         val now = nowMs()
         var changed = false
+        var unreadable = false
         for (s in speeds) {
             val key = s.segment?.takeIf(SegmentKey::isValid) ?: continue
             if (key in missing) continue
-            val edge = entries[key]?.edge ?: edgeFor(key) ?: run {
-                if (missing.size >= MAX_MISSING) missing.clear()
-                missing += key
-                null
+            val edge = entries[key]?.edge ?: run {
+                if (unreadable) return@run null
+                val found = try {
+                    edgeFor(key)
+                } catch (_: Exception) {
+                    // data.sqlite couldn't be read just now: not a miss, so the key is looked up again next time.
+                    unreadable = true
+                    return@run null
+                }
+                if (found == null) {
+                    if (missing.size >= MAX_MISSING) missing.clear()
+                    missing += key
+                }
+                found
             } ?: continue
             if (!t.hasEdge(edge)) continue
             val old = entries.put(key, Entry(edge, s.speedKmh, now))

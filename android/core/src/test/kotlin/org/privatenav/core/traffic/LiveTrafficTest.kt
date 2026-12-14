@@ -133,4 +133,24 @@ class LiveTrafficTest {
         repeat(3) { l.update(listOf(TileSpeed(segment = "0123456789abcdef", speedKmh = 50))) }
         assertEquals(listOf("0123456789abcdef"), asked)
     }
+
+    /** A lookup that fails (data.sqlite couldn't be opened for a moment) is not a miss: the key is asked again later. */
+    @Test fun failedLookupsAreNotCachedAsMisses() {
+        file = tmp.newFile().also { it.writeBytes(golden("golden-zeroed.tar")) }
+        tar = TrafficTar(file)
+        var readable = false
+        val asked = mutableListOf<String>()
+        val l = LiveTraffic({ tar }, { key ->
+            asked += key
+            if (!readable) throw java.io.IOException("data.sqlite unavailable")
+            edges[key]
+        }, { now })
+        val (key, edge, kmh) = speeds[0]
+        l.update(listOf(TileSpeed(segment = key, speedKmh = kmh)))
+        assertEquals(0L, read(edge))
+        readable = true
+        l.update(listOf(TileSpeed(segment = key, speedKmh = kmh)))
+        assertEquals(TrafficTar.encodeSpeed(kmh), read(edge))
+        assertEquals(listOf(key, key), asked)
+    }
 }
