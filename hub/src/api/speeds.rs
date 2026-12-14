@@ -9,13 +9,18 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 
+/// `(way_id, index)` of a published row with no bundle numbers: way 0 never exists in OSM.
+pub const LEGACY_SENTINEL: (u64, u32) = (0, 0);
+
 #[derive(Deserialize)]
 pub struct TileQuery {
     tile: Option<String>,
 }
 
 /// One published speed (spec §7.1): the key, plus `way_id`/`index` when the segment is from the bundle's own build
-/// (for old apps). A row of an old build without keys has only `way_id`/`index`.
+/// (for old apps). A row of an old build without keys has only `way_id`/`index`. A pack-only segment (no bundle
+/// numbers) carries the sentinel `way_id` 0 / `index` 0: v1.1 apps require both fields to decode the list, and no
+/// OSM way has id 0, so they match nothing; v2 apps match by key and skip the sentinel (final review I2).
 #[derive(Serialize, PartialEq, Debug)]
 pub struct TileSpeed {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -99,13 +104,19 @@ pub async fn list(
         .into_iter()
         .map(|(s, v)| {
             let legacy = index.get(s).and_then(|i| i.legacy);
+            let segment = match s {
+                SegRef::Key(k) => Some(k.hex()),
+                SegRef::Legacy(_) => None,
+            };
+            // Every row has `way_id`/`index` (v1.1 apps need both): a key-only row gets the sentinel 0 / 0.
+            let (way_id, idx) = match legacy {
+                Some(l) => (l.way_id, l.index),
+                None => (LEGACY_SENTINEL.0, LEGACY_SENTINEL.1),
+            };
             TileSpeed {
-                segment: match s {
-                    SegRef::Key(k) => Some(k.hex()),
-                    SegRef::Legacy(_) => None,
-                },
-                way_id: legacy.map(|l| l.way_id),
-                index: legacy.map(|l| l.index),
+                segment,
+                way_id: Some(way_id),
+                index: Some(idx),
                 speed_kmh: v.round() as i64,
             }
         })

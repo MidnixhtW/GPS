@@ -709,7 +709,7 @@ async fn union_of_two_versions_merges_same_key() {
     assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000b1", 190.0)).await.status(), 204);
     assert_eq!(
         body_json(get(&app, "/v1/speeds?tile=12/1087/1639").await).await,
-        serde_json::json!([{"segment": "00000000000000c1", "speed_kmh": 40}])
+        serde_json::json!([{"segment": "00000000000000c1", "way_id": 0, "index": 0, "speed_kmh": 40}])
     );
     let index = SegmentIndex::parse_many(None, &[PACK_V1, PACK_V2]).unwrap();
     assert_eq!(index.len(), 3, "c1 is listed once");
@@ -723,13 +723,44 @@ async fn list_returns_segment_and_legacy_fields() {
         send(&app, "POST", "/v1/speeds", &key_speed("00000000000000c1", 60.0)).await;
         send(&app, "POST", "/v1/speeds", &key_speed("00000000000000a0", 30.0)).await;
     }
-    // The bundle's own segment also carries its way_id/index (for old apps); a pack-only one has its key alone.
+    // The bundle's own segment also carries its way_id/index (for old apps); a pack-only one has its key and the
+    // sentinel way 0 / index 0, which no OSM way has, so v1.1 apps (which need both fields) decode it and match nothing.
     assert_eq!(
         body_json(get(&app, "/v1/speeds?tile=12/1087/1639").await).await,
         serde_json::json!([
             {"segment": "00000000000000a0", "way_id": 100, "index": 0, "speed_kmh": 30},
-            {"segment": "00000000000000c1", "speed_kmh": 60}
+            {"segment": "00000000000000c1", "way_id": 0, "index": 0, "speed_kmh": 60}
         ])
+    );
+}
+
+/// v1.1's `TileSpeed` exactly (android/core `HubModels.kt` at v1.1): `way_id` and `index` are required, with no
+/// defaults, and unknown fields are ignored (`ServerJson { ignoreUnknownKeys = true }`).
+#[derive(serde::Deserialize, Debug, PartialEq)]
+struct V11TileSpeed {
+    way_id: i64,
+    index: i32,
+    speed_kmh: i32,
+}
+
+#[tokio::test]
+async fn v1_1_apps_decode_a_list_with_pack_only_rows() {
+    // Final review I2: a v2 full bundle with pack lists loaded publishes pack-only segments. A v1.1 phone reading the
+    // tile must still get every speed (one undecodable row would lose the whole tile).
+    let app = app_with(Some(OWN_KEYS), &[PACK_V1]);
+    for _ in 0..3 {
+        send(&app, "POST", "/v1/speeds", &key_speed("00000000000000c1", 60.0)).await;
+        send(&app, "POST", "/v1/speeds", &key_speed("00000000000000a0", 30.0)).await;
+    }
+    let body = get(&app, "/v1/speeds?tile=12/1087/1639").await;
+    let bytes = axum::body::to_bytes(body.into_body(), usize::MAX).await.unwrap();
+    let rows: Vec<V11TileSpeed> = serde_json::from_slice(&bytes).expect("v1.1 decodes the list");
+    assert_eq!(
+        rows,
+        vec![
+            V11TileSpeed { way_id: 100, index: 0, speed_kmh: 30 },
+            V11TileSpeed { way_id: 0, index: 0, speed_kmh: 60 },
+        ]
     );
 }
 

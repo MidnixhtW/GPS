@@ -48,6 +48,14 @@ class TrafficTest {
         assertEquals(emptyList<TrafficLine>(), trafficLines(segs, listOf(TileSpeed(wayId = 2, index = 0, speedKmh = 5))))
     }
 
+    @Test fun sentinelRowsNeverMatchByWayIndex() {
+        // Final review I2: a v2 hub gives a pack-only row way 0 / index 0 (for v1.1 apps). Even an old server's keyless
+        // segment numbered (0, 0) never takes it; its key still matches a keyed segment.
+        val segs = listOf(Segment(SegmentId(0, 0), "residential", a), Segment(SegmentId(5, 0), "residential", b, key = "bbbbbbbbbbbbbbbb"))
+        val lines = trafficLines(segs, listOf(TileSpeed("cccccccccccccccc", 0, 0, 5), TileSpeed("bbbbbbbbbbbbbbbb", 0, 0, 5)))
+        assertEquals(listOf(b), lines.map { it.line })
+    }
+
     @Test fun segmentTileReadsKey() {
         val json = """{"version":"v","segments":[{"w":1,"i":0,"k":"aaaaaaaaaaaaaaaa","c":"primary","g":"o_{j_A~hs}_D?_|B"},""" +
             """{"w":2,"i":0,"c":"primary","g":"o_{j_A~hs}_D?_|B"}]}"""

@@ -145,7 +145,7 @@ Shared schema files, the single source of truth for Python and Kotlin: `packs/sc
 **Hub (`hub/`, Rust)**
 
 - `SpeedItem` accepts `{"segment": "<16 hex>", "speed_kmh": n}`; legacy `{"way_id","index"}` still accepted when a bundle segment index is loaded (old apps against full servers).
-- Segment index loads one or more `segments.csv` files with a new `key` column, keyed by key; road class cap and tile lists as today. `GET /v1/speeds?tile=` returns `[{"segment","speed_kmh"}]`, plus `way_id`/`index` when the entry came from the bundle's own build.
+- Segment index loads one or more `segments.csv` files with a new `key` column, keyed by key; road class cap and tile lists as today. `GET /v1/speeds?tile=` returns `[{"segment","way_id","index","speed_kmh"}]`: `way_id`/`index` are the bundle build's when the entry came from it, and the sentinel `0`/`0` for a pack-only entry, because v1.1 apps need both fields to decode the list and no OSM way has id 0 (amended in the final review, I2). v2 apps match by key and ignore the sentinel.
 - New optional `[packs]` config: `catalog` URL, `public_keys`, `ids = ["georgia"]`, `refresh_hours = 24`, `keep = 2`, `dir`. The hub fetches the signed catalog, verifies it (`ed25519-dalek`), downloads each listed pack's `segments.csv.gz` (verified by the manifest's hash) for the newest `keep` versions, and loads their union. A hub operator's choice; never affects phones.
 - Server info: `services.routing/tiles/search` become optional; new optional `services.packs` (catalog URL on the hub's own host); `features.speeds` and `features.reports` (both true for any hub).
 - Traffic writer (`[traffic]`) stays for the full bundle only.
