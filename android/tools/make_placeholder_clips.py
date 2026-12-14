@@ -4,7 +4,8 @@
 
 Usage: tools/make_placeholder_clips.py <clip-ids.txt> <out-dir>
 
-The voice plan later adds assets/voice/<voice-id>/ with the same ids, recorded once and bundled.
+The shipping voice is recorded (see voice/README.md). This script still makes the two tones,
+overspeed_tone and report_sent_tone, and stand-in clips for a voice folder that has no recordings yet.
 """
 import math
 import os

@@ -40,7 +40,9 @@ was published or uploaded.
 ## Audit rounds
 
 Round 1 (branch `fix/android-review`): three independent reports (privacy, build, owner audit). All Critical and
-Important findings were fixed with tests, except owner-audit I9 (real voice clips), which stays with the real owner.
+Important findings were fixed with tests, except owner-audit I9 (real voice clips), which stayed with the real owner.
+I9 is now done: the owner approved recording the clips with ElevenLabs, and they ship in
+`app/src/main/assets/voice/en-us/` (branch `feat/voice-clips`).
 The verdicts are marked on each ruling below. Details: the fix report for round 1.
 
 There were no independent audit rounds. This session had no subagent tool, so each task was reviewed only by me,
@@ -151,7 +153,9 @@ with fresh routes) is now written into design section 6.
 - Publishing (GitHub release, F-Droid, any store) was not done and needs the owner's decision. F-Droid signs with its
   own key unless reproducible builds are set up.
 - ~~Choose What We Send copy for a logs-on primary server and for multiple servers.~~ Decided in the owner audit.
-- Real voice clips (audit I9): generating them costs ElevenLabs credits and needs license acceptance. Placeholders stay.
+- ~~Real voice clips (audit I9): generating them costs ElevenLabs credits and needs license acceptance.~~ Done
+  2026-12-14: the owner approved spending the credits; recorded with the library voice Odette under the owner's
+  paid ElevenLabs plan. See `android/voice/README.md`.
 
 ## Real-device checks still needed (no emulator acceleration here)
 

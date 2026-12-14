@@ -114,6 +114,7 @@ The app assembles prompts from clips: maneuvers ("turn left", "keep right", "tak
 **No street names in v1 (decided by the user).** Prompts are maneuver + distance only ("Turn left in 500 feet"), all in the ElevenLabs voice. Reading street names with the phone's offline text-to-speech is a possible later setting.
 
 **License check needed:** before shipping clips, confirm ElevenLabs' terms allow redistributing generated audio inside an open-source app (this normally requires a paid plan, and the free plan requires attribution).
+Done 2026-12-14: the owner recorded the v1 clips under a paid ElevenLabs plan (Creator), which grants commercial use. The audio is not under the code license; see `android/voice/README.md`.
 
 ## Anti-abuse (without identity)
 
