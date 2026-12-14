@@ -88,9 +88,12 @@ class PackFormatException(msg: String) : IOException(msg)
 object PackFormat {
     const val FORMAT = 1
 
-    /** Orders pack versions "YYYY-MM-DD[-N]": by date, then by build number (none sorts first). Not as strings. */
+    /**
+     * Orders pack versions "YYYY-MM-DD[-N]": by date, then by build number, a plain date being build 1 (so `D` and
+     * `D-1` are equal, `D-2` is newer), as the pipeline orders them (packs/schema/order-vectors.json). Not as strings.
+     */
     fun compareVersions(a: String, b: String): Int {
-        fun split(v: String): Pair<String, Int> = v.take(10) to (v.drop(11).toIntOrNull() ?: 0).let { if (v.length > 10) it + 1 else 0 }
+        fun split(v: String): Pair<String, Int> = v.take(10) to (if (v.length > 10) v.drop(11).toIntOrNull() ?: 1 else 1)
         val (da, na) = split(a)
         val (db, nb) = split(b)
         return compareValuesBy(da to na, db to nb, { it.first }, { it.second })
@@ -106,12 +109,19 @@ object PackFormat {
     // Inner spaces (font stacks: "Noto Sans Regular") and an inner @ (MapLibre's "sprite@2x.json") are allowed in archive entries.
     private val ENTRY_SEGMENT = Regex("^[A-Za-z0-9_](?:[A-Za-z0-9._ @-]{0,98}[A-Za-z0-9._-])?$")
     private val KEY = Regex("^[0-9a-f]{16}$")
+    private val UTC_TIME = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+
+    /**
+     * The only time form catalogs and manifests use (`YYYY-MM-DDTHH:MM:SSZ`, the schema's), so the app's instant
+     * comparison and the hub's string comparison agree (packs/schema/order-vectors.json).
+     */
+    fun isUtcTime(s: String): Boolean = UTC_TIME.matches(s) && runCatching { java.time.Instant.parse(s) }.isSuccess
     private val RESERVED = setOf("manifest.json", "manifest.json.sig", "current", "style")
 
     fun parseCatalog(bytes: ByteArray): Catalog {
         val c = decode(Catalog.serializer(), bytes)
         check(c.format == FORMAT) { "catalog format ${c.format}" }
-        check(c.updated.isNotBlank()) { "catalog updated" }
+        check(isUtcTime(c.updated)) { "catalog updated" }
         c.packs.forEach { e ->
             checkId(e.id, e.version)
             check(e.name.isNotBlank()) { "pack name" }
@@ -126,7 +136,7 @@ object PackFormat {
         val m = decode(Manifest.serializer(), bytes)
         check(m.format == FORMAT) { "manifest format ${m.format}" }
         checkId(m.id, m.version)
-        check(m.name.isNotBlank() && m.builtAt.isNotBlank() && m.attribution.isNotBlank()) { "manifest fields" }
+        check(m.name.isNotBlank() && isUtcTime(m.builtAt) && m.attribution.isNotBlank()) { "manifest fields" }
         check(m.files.isNotEmpty()) { "no files" }
         m.files.forEach(::checkFile)
         check(m.files.map { it.name }.toSet().size == m.files.size) { "duplicate file name" }

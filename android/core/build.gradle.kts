@@ -37,7 +37,7 @@ dependencies {
 // tests read them from the classpath under /pack/, copied here rather than duplicated in the module.
 tasks.named<ProcessResources>("processTestResources") {
     from(rootProject.file("../packs/schema")) {
-        include("signature-vector.json", "segment-key-vectors.json", "data.sql", "search.sql")
+        include("signature-vector.json", "segment-key-vectors.json", "order-vectors.json", "data.sql", "search.sql")
         into("pack")
     }
     from(rootProject.file("../packs/schema/examples")) {

@@ -142,8 +142,42 @@ class PackModelsTest {
 
     @Test fun versionsCompareByDateThenBuildNumber() {
         assertTrue(PackFormat.compareVersions("2027-01-02-10", "2027-01-02-9") > 0)
-        assertTrue(PackFormat.compareVersions("2027-01-02-1", "2027-01-02") > 0)
+        // A plain date is build 1, as in the pipeline (final review Minor 2).
+        assertEquals(0, PackFormat.compareVersions("2027-01-02-1", "2027-01-02"))
         assertTrue(PackFormat.compareVersions("2027-02-01", "2027-01-31-99") > 0)
         assertEquals(0, PackFormat.compareVersions("2027-01-02", "2027-01-02"))
+    }
+
+    private val order = kotlinx.serialization.json.Json.parseToJsonElement(
+        PackModelsTest::class.java.getResourceAsStream("/pack/order-vectors.json")!!.readBytes().decodeToString(),
+    ).let { it as kotlinx.serialization.json.JsonObject }
+
+    private fun strings(key: String) = (order[key] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+
+    /** The shared vectors in packs/schema/order-vectors.json, which the pipeline and the hub also test. */
+    @Test fun versionOrderVectors() {
+        for (v in order["versions"] as kotlinx.serialization.json.JsonArray) {
+            val o = v as kotlinx.serialization.json.JsonObject
+            val a = (o["a"] as kotlinx.serialization.json.JsonPrimitive).content
+            val b = (o["b"] as kotlinx.serialization.json.JsonPrimitive).content
+            val cmp = (o["cmp"] as kotlinx.serialization.json.JsonPrimitive).content.toInt()
+            assertEquals("$a vs $b", cmp, Integer.signum(PackFormat.compareVersions(a, b)))
+            assertEquals("$b vs $a", -cmp, Integer.signum(PackFormat.compareVersions(b, a)))
+        }
+    }
+
+    @Test fun timeVectors() {
+        strings("times_valid").forEach { assertTrue(it, PackFormat.isUtcTime(it)) }
+        strings("times_invalid").forEach { assertFalse(it, PackFormat.isUtcTime(it)) }
+    }
+
+    @Test fun catalogAndManifestRefuseOtherTimeForms() {
+        val catalog = """{"format":1,"updated":"2027-01-02T05:00:00+00:00","packs":[]}""".encodeToByteArray()
+        assertThrows(PackFormatException::class.java) { PackFormat.parseCatalog(catalog) }
+        val fx = org.privatenav.core.testing.FixturePacks()
+        val good = fx.pack().manifestBytes.decodeToString()
+        val bad = good.replace(Regex("\"built_at\":\"[^\"]+\""), "\"built_at\":\"2027-01-02 04:40:00Z\"")
+        assertTrue(bad != good)
+        assertThrows(PackFormatException::class.java) { PackFormat.parseManifest(bad.encodeToByteArray()) }
     }
 }

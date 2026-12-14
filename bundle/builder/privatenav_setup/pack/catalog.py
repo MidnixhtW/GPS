@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 _STEP = Decimal("0.0001")
+_UTC_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
+def is_utc_time(s: str) -> bool:
+    """The only time form catalogs and manifests use (YYYY-MM-DDTHH:MM:SSZ), so the hub's string comparison and the
+    app's instant comparison agree (packs/schema/order-vectors.json)."""
+    return isinstance(s, str) and _UTC_TIME.fullmatch(s) is not None
 
 
 def _out(v: float, rounding: str) -> float:
@@ -13,7 +21,8 @@ def _out(v: float, rounding: str) -> float:
 
 
 def _version_key(v: str) -> tuple[str, int]:
-    """YYYY-MM-DD[-n]: a same-day rebuild (-2, -3, ...) is newer than the plain date."""
+    """YYYY-MM-DD[-n]: a same-day rebuild (-2, -3, ...) is newer than the plain date, and -1 equals it (the app and
+    the hub follow the same rule, packs/schema/order-vectors.json)."""
     date, n = v[:10], v[11:]
     return date, int(n) if n else 1
 
@@ -45,6 +54,8 @@ def update_catalog(catalog: dict | None, manifest: dict, manifest_ref: str, upda
         raise ValueError(f"catalog format {catalog.get('format')!r} is not 1")
     if manifest.get("format") != 1:
         raise ValueError(f"manifest format {manifest.get('format')!r} is not 1")
+    if not is_utc_time(updated):
+        raise ValueError(f"updated {updated!r} is not YYYY-MM-DDTHH:MM:SSZ")
     if catalog is not None and not force:
         old = next((p for p in catalog.get("packs", []) if p.get("id") == manifest["id"]), None)
         if old is not None and _version_key(manifest["version"]) < _version_key(old["version"]):

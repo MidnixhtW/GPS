@@ -858,4 +858,23 @@ mod tests {
         assert!(is_utc_time("2027-01-02T05:00:00Z"));
         assert!(!is_utc_time("2027-01-02 05:00:00Z") && !is_utc_time("2027-01-02T05:00:00+00:00"));
     }
+
+    /// The ordering vectors shared with the app and the pipeline (final review Minor 2). The hub orders kept versions
+    /// by `built_at` and catalogs by `updated`, both as strings, which is right only for the one time form.
+    #[test]
+    fn shared_order_vectors() {
+        let raw = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../packs/schema/order-vectors.json"));
+        let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+        for t in v["times_valid"].as_array().unwrap() {
+            assert!(is_utc_time(t.as_str().unwrap()), "{t}");
+        }
+        for t in v["times_invalid"].as_array().unwrap() {
+            assert!(!is_utc_time(t.as_str().unwrap()), "{t}");
+        }
+        for pair in v["versions"].as_array().unwrap() {
+            for side in ["a", "b"] {
+                assert!(is_version(pair[side].as_str().unwrap()), "{pair}");
+            }
+        }
+    }
 }

@@ -1,0 +1,23 @@
+{
+  "comment": "Shared ordering rules (final review Minor 2). Pack versions are YYYY-MM-DD[-n]: by date, then by build number, a plain date being build 1 (so D and D-1 are equal, D-2 is newer). Times (catalog 'updated', manifest 'built_at') have exactly the form YYYY-MM-DDTHH:MM:SSZ, so comparing them as strings and as instants agree. Tested by the app (PackModelsTest), the pipeline (test_pack_order.py) and the hub (packs.rs).",
+  "versions": [
+    {"a": "2027-01-02", "b": "2027-01-02", "cmp": 0},
+    {"a": "2027-01-02", "b": "2027-01-02-1", "cmp": 0},
+    {"a": "2027-01-02-1", "b": "2027-01-02-2", "cmp": -1},
+    {"a": "2027-01-02", "b": "2027-01-02-2", "cmp": -1},
+    {"a": "2027-01-02-9", "b": "2027-01-02-10", "cmp": -1},
+    {"a": "2027-01-31-99", "b": "2027-02-01", "cmp": -1},
+    {"a": "2026-12-31-3", "b": "2027-01-01", "cmp": -1}
+  ],
+  "times_valid": ["2027-01-02T05:00:00Z", "2026-12-31T23:59:59Z", "2027-02-02T00:00:00Z"],
+  "times_invalid": [
+    "2027-01-02T05:00:00+00:00",
+    "2027-01-02T05:00:00.5Z",
+    "2027-01-02 05:00:00Z",
+    "2027-01-02T05:00Z",
+    "2027-1-02T05:00:00Z",
+    "2027-01-02t05:00:00z",
+    "2027-01-02T05:00:00",
+    ""
+  ]
+}

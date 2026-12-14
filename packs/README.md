@@ -14,6 +14,7 @@ here breaks whichever side wasn't updated:
 | `schema/manifest.schema.json` | JSON Schema (draft 2020-12) for a pack manifest or a catalog. | `test_pack_schema.py`; the pipeline's manifest tests |
 | `schema/examples/manifest.json`, `schema/examples/catalog.json` | The §7.2 examples with every array filled in. | `test_pack_schema.py`; copied into the core test resources by Gradle (`PackModelsTest`) |
 | `schema/segment-key-vectors.json` | Stable segment keys (`pn-seg-v1`) for tricky shapes. | `test_pack_schema.py` (reference function); the app's `SegmentKey` tests; the pipeline's `segment_key` |
+| `schema/order-vectors.json` | Version order (`YYYY-MM-DD[-n]`, a plain date is build 1) and the one time form. | `bundle/tests/test_pack_order.py`; `PackModelsTest`; the hub's `packs.rs` tests |
 | `schema/signature-vector.json` | One Ed25519 public key, a message and its signature file. | `test_pack_schema.py` (`cryptography`); `SignatureVerifierTest` (BouncyCastle) |
 | `schema/make_vectors.py` | Writes both vector files (`--write`) and holds `reference_key`, the reference segment key. | — |
 
@@ -27,6 +28,10 @@ to sign generate their own keys at run time. The real pack signing key is made a
 ## Rules both sides follow
 
 - `format` is 1. A manifest or catalog with any other format is refused.
+- A version is `YYYY-MM-DD` or `YYYY-MM-DD-n`, ordered by date and then by build number, a plain date being build 1
+  (so `2027-01-02` and `2027-01-02-1` are equal and `2027-01-02-2` is newer). A time (`updated`, `built_at`) is
+  exactly `YYYY-MM-DDTHH:MM:SSZ` and is refused otherwise, so comparing times as strings (the hub) and as instants
+  (the app) agree.
 - A file's `name` (where it is installed) and `url` (the release asset, relative to the manifest) are
   relative paths: no leading `/`, no `\`, no `.` or `..` segment.
 - Entries inside `style.tar` and a `.pnpack` follow the same rules, except a path segment may hold inner
