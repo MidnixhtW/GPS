@@ -150,7 +150,21 @@ Only Caddy publishes ports. Router, Photon and the hub are reachable only
 through Caddy, and only these paths: `/.well-known/private-nav`, `/v1/*`,
 `/status`, `/status.json` (hub); `/routing/route` (Valhalla's route action,
 nothing else); `/search/api` and `/search/reverse` (Photon); static
-`/tiles/*`, `/segments/*` and `/places/*`. Everything else is a 404.
+`/tiles/*`, `/segments/*` and `/places/*`, and `/packs/*` (the pack mirror,
+empty unless `pack_mirror = true`). Everything else is a 404.
+
+Pack mirror (`pack_mirror = true`, off by default): every `./setup.sh` run
+copies the signed map pack catalog and every pack it lists from GitHub into
+`./pack-mirror` with `tools/mirror-packs.sh` (each file checked against its
+manifest; a failed copy keeps the previous one), Caddy serves it under
+`/packs/` with the same logging rules, and server info advertises
+`services.packs`. Phones verify every pack's signature themselves. While the
+setup machine copies, GitHub sees this server's address (not any phone's).
+The hub's `[packs]` block (segment lists of the state's pack, so v2 apps'
+speed items are known) is written only once the owner's real public key
+replaces the placeholder `hub-only/pack-public-key.json`; it then makes the
+hub fetch the catalog from GitHub daily. For a server with no map services
+at all, see `hub-only/README.md`.
 
 ## Contract for the app (Plan 3)
 

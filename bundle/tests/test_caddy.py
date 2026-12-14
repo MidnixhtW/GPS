@@ -77,11 +77,11 @@ class Resp:
 
 
 class Caddy:
-    def __init__(self, tmp: Path, env: dict):
+    def __init__(self, tmp: Path, env: dict, config: Path = BUNDLE / "caddy/Caddyfile"):
         self.out = tmp / "caddy.out"
-        self.port = env["PORT"]
+        self.port = int(env["PORT"])
         self.proc = subprocess.Popen(
-            [str(fetch("caddy")), "run", "--config", str(BUNDLE / "caddy/Caddyfile"), "--adapter", "caddyfile"],
+            [str(fetch("caddy")), "run", "--config", str(config), "--adapter", "caddyfile"],
             env=env, stdout=open(self.out, "w"), stderr=subprocess.STDOUT,
         )
         end = time.time() + 15
@@ -124,6 +124,9 @@ def caddy(tmp_path):
     (places / "1639.json").write_text('{"places": "plain"}')
     (places / "1639.json.gz").write_bytes(gzip.compress(b'{"places": "gzipped"}'))
     (tmp_path / "secret.txt").write_text("outside the web root")
+    mirror = tmp_path / "pack-mirror/packs"
+    mirror.mkdir(parents=True)
+    (mirror / "catalog.json").write_text('{"format": 1}')
     port = free_port()
     env = {
         "PATH": os.environ["PATH"],
@@ -135,6 +138,7 @@ def caddy(tmp_path):
         "ROUTER_UPSTREAM": f"127.0.0.1:{ups['router'].server_port}",
         "PHOTON_UPSTREAM": f"127.0.0.1:{ups['photon'].server_port}",
         "WWW_ROOT": str(www),
+        "PACKS_ROOT": str(tmp_path / "pack-mirror"),
         "PORT": port,
     }
     env = {k: str(v) for k, v in env.items()}
@@ -169,6 +173,14 @@ def test_routes(caddy):
     rr = get("/tiles/sample.pmtiles", headers={"Range": "bytes=0-99"})
     assert rr.status == 206 and len(rr.body) == 100
     assert json.loads(get("/tiles/style.json").body) == {"version": 8}
+
+
+def test_pack_mirror_served(caddy):
+    """The optional pack mirror (spec §7.1) is static files under /packs/; nothing outside it is reachable."""
+    assert json.loads(caddy.get("/packs/packs/catalog.json").body) == {"format": 1}
+    assert caddy.get("/packs/../secret.txt").status == 404
+    assert caddy.get("/packs/%2e%2e/secret.txt").status == 404
+    assert caddy.get("/packs/nope.json").status == 404
 
 
 def test_places_served_precompressed(caddy):

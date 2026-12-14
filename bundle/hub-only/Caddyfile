@@ -1,0 +1,31 @@
+# Private Nav hub-only server: the only public service.
+# Logging as in the full bundle (../caddy/Caddyfile): no `log` directive, so no
+# access log; the loggers whose entries carry the client address or the
+# request URI are excluded:
+#   http.log.error  per-request error log
+#   http.handlers   handler logs (reverse_proxy aborts name the client)
+#   http.stdlib     Go's HTTP server log (TLS handshake errors)
+{
+	admin off
+	{$CADDY_EMAIL_OPTION}
+	log default {
+		exclude http.log.error http.handlers http.stdlib
+	}
+}
+
+{$SITE_ADDRESS} {
+	@hub path /.well-known/private-nav /v1/* /status /status.json
+	handle @hub {
+		reverse_proxy {$HUB_UPSTREAM:hub:8080}
+	}
+
+	# The pack mirror (mirror = true in hub-only.toml): static files only.
+	handle_path /packs/* {
+		root * {$PACKS_ROOT:/srv/packs}
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}

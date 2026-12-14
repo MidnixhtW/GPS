@@ -2,7 +2,7 @@ import tomllib
 
 import pytest
 
-from conftest import FIX
+from conftest import BUNDLE, FIX
 from privatenav_setup.config import ConfigError, extract_urls, load_bundle_config
 from privatenav_setup.states import US_STATES
 
@@ -169,3 +169,20 @@ def test_camera_alerts_must_be_bool(tmp_path, value, ok):
             load_bundle_config(p)
     else:
         assert load_bundle_config(p).camera_alerts is ok
+
+
+def test_pack_mirror_default_false(tmp_path):
+    cfg = load_bundle_config(FIX / "private-nav.toml")
+    assert cfg.pack_mirror is False
+    p = tmp_path / "c.toml"
+    p.write_text((FIX / "private-nav.toml").read_text().replace('acme_email', 'pack_mirror = true\nacme_email'))
+    assert load_bundle_config(p).pack_mirror is True
+    p.write_text((FIX / "private-nav.toml").read_text().replace('acme_email', 'pack_mirror = "yes"\nacme_email'))
+    with pytest.raises(ConfigError, match="pack_mirror"):
+        load_bundle_config(p)
+
+
+def test_example_mentions_pack_mirror():
+    text = (BUNDLE / "private-nav.example.toml").read_text()
+    assert "# pack_mirror = false" in text
+

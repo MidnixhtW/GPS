@@ -1,0 +1,59 @@
+# Private Nav hub-only server: Caddy + hub (reports and speeds; no routing, map or search). Spec §7.1.
+# Run ./setup.sh once, then: docker compose up -d
+# Only Caddy publishes ports. The same hardening as the full bundle (../docker-compose.yml).
+name: private-nav-hub
+
+# Services that log keep at most 3 x 10 MB of logs. Neither logs requests (see Caddyfile).
+x-logs: &logs
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-runtime: &runtime
+  restart: unless-stopped
+  networks: [internal]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+
+services:
+  caddy:
+    <<: [*runtime, *logs]
+    image: caddy:2.11.9
+    cap_add: [NET_BIND_SERVICE]  # ports 80 and 443
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?run ./setup.sh first}
+      CADDY_EMAIL_OPTION: ${ACME_EMAIL:+email ${ACME_EMAIL}}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The optional pack mirror (mirror = true); empty otherwise.
+      - ./pack-mirror:/srv/packs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  hub:
+    <<: [*runtime, *logs]
+    build: ../../hub
+    image: private-nav/hub:local
+    user: "10001:10001"
+    # Target: a 256 MB, 1 vCPU server (spec §7.1).
+    mem_limit: 256m
+    volumes:
+      - ./data/hub/hub.toml:/etc/private-nav/hub.toml:ro
+      # Reports database and the downloaded segment lists ([packs] dir).
+      - hub_db:/var/lib/private-nav
+
+networks:
+  internal: {}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  hub_db: {}

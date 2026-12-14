@@ -46,7 +46,8 @@ if "builder" in args:
         touch("www/tiles/style.json")
     elif stage == "finalize":
         touch("build.json", "{}"); touch("hub/hub.toml")
-        touch("bundle.env", "SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE=georgia\n")
+        heaps = os.environ.get("FAKE_HEAPS", "")
+        touch("bundle.env", f"SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE=georgia\n{heaps}")
     elif stage == "swap":
         # The real swap, as the builder container runs it (as root).
         from privatenav_setup import swap as swap_mod
@@ -348,6 +349,53 @@ def test_state_change_needs_refresh(tmp_bundle):
     clear_log(tmp_bundle)
     run_setup(tmp_bundle, "--refresh", extra_env={"FAKE_STATE": "alabama"})
     assert stages_run(tmp_bundle) == ["prepare", "download", "routing", "tiles", "www", "search", "finalize"]
+
+
+FAKE_MIRROR = r'''#!/usr/bin/env bash
+# Fake tools/mirror-packs.sh: logs its arguments and writes the default catalog layout.
+set -euo pipefail
+echo "$*" >> "$FAKE_MIRROR_LOG"
+[ -z "${FAKE_MIRROR_FAIL:-}" ] || exit 1
+mkdir -p "$2/packs"
+echo '{"format": 1}' > "$2/packs/catalog.json"
+'''
+
+
+def fake_mirror_tool(b):
+    tools = b.parent / "tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "mirror-packs.sh").write_text(FAKE_MIRROR)
+    (tools / "mirror-packs.sh").chmod(0o755)
+    return b / "mirror.log"
+
+
+def test_pack_mirror_off_by_default(tmp_bundle):
+    log = fake_mirror_tool(tmp_bundle)
+    run_setup(tmp_bundle, extra_env={"FAKE_MIRROR_LOG": str(log)})
+    assert not log.exists()
+    assert (tmp_bundle / "pack-mirror").is_dir() and not any((tmp_bundle / "pack-mirror").iterdir())
+
+
+def test_pack_mirror_runs_when_on(tmp_bundle):
+    log = fake_mirror_tool(tmp_bundle)
+    env = {"FAKE_MIRROR_LOG": str(log), "FAKE_HEAPS": "PACK_MIRROR=1\n"}
+    r = run_setup(tmp_bundle, extra_env=env)
+    assert "pack mirror" in r.stdout
+    assert log.read_text().split() == ["https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.json", "pack-mirror.new"]
+    assert (tmp_bundle / "pack-mirror/packs/catalog.json").exists()
+    assert not (tmp_bundle / "pack-mirror.new").exists()
+    # Every run copies it again (finished stages are skipped, the mirror is not), so a cron job keeps it current.
+    run_setup(tmp_bundle, extra_env=env)
+    assert len(log.read_text().splitlines()) == 2
+    # A failed copy keeps the old mirror.
+    r = run_setup(tmp_bundle, check=False, extra_env=env | {"FAKE_MIRROR_FAIL": "1"})
+    assert r.returncode != 0 and "mirror" in r.stderr
+    assert (tmp_bundle / "pack-mirror/packs/catalog.json").exists()
+    # Turned off again (a config edit, so the config stages run again): the copy is removed, nothing stale is served.
+    with open(tmp_bundle / "private-nav.toml", "a") as f:
+        f.write("# pack_mirror turned off\n")
+    run_setup(tmp_bundle, extra_env={"FAKE_MIRROR_LOG": str(log)})
+    assert not any((tmp_bundle / "pack-mirror").iterdir())
 
 
 def test_shellcheck_clean():

@@ -132,6 +132,15 @@ def _bounds_rings(pbf: Path) -> list:
 
 
 HUB_UID = 10001  # the hub container's user (hub/Dockerfile)
+# The pack signing key's public half, mounted by docker-compose.yml (bundle/hub-only/pack-public-key.json).
+PACK_KEY = Path("/pack-public-key.json")
+
+
+def _pack_key(path: Path = PACK_KEY) -> dict | None:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def stage_finalize(cfg, data: Path) -> None:
@@ -140,7 +149,7 @@ def stage_finalize(cfg, data: Path) -> None:
     rings = parse_poly(poly.read_text()) if poly.exists() else _bounds_rings(data / "extract.osm.pbf")
     coverage = coverage_geojson(rings)
     # hub.toml holds the feed API key: root and the hub's group only.
-    _write_private(data / "hub" / "hub.toml", hub_toml(cfg, coverage, bi["version"], bi.get("cameras", False)), HUB_UID)
+    _write_private(data / "hub" / "hub.toml", hub_toml(cfg, coverage, bi["version"], bi.get("cameras", False), _pack_key()), HUB_UID)
     if cfg.camera_alerts and not bi.get("cameras", False):
         print("camera_alerts is on, but this map was built without cameras: run ./setup.sh --refresh")
     _write(data / "bundle.env", caddy_env(cfg))

@@ -1,0 +1,1 @@
+{"key_id": "placeholder", "public_key": "", "note": "Placeholder until the owner's pack signing key exists (spec §9). It verifies nothing, so setup.sh refuses every catalog until the real public key (pack-signing-key.pub.json from tools/pack-key.sh new) replaces this file."}

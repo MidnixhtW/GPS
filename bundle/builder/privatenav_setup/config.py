@@ -32,6 +32,8 @@ class BundleConfig:
     # Speed and red-light cameras in the place tiles. Off unless the host says
     # warning of cameras is legal where the server covers.
     camera_alerts: bool = False
+    # Serve a copy of the pack catalog and its packs under /packs/ (spec §7.1); setup.sh copies them.
+    pack_mirror: bool = False
 
 
 MEMORY_KEYS = ("tiles_heap", "photon_heap", "photon_import_heap")
@@ -149,8 +151,12 @@ def load_bundle_config(path: Path) -> BundleConfig:
     camera_alerts = data.get("camera_alerts", False)
     if not isinstance(camera_alerts, bool):
         raise ConfigError("camera_alerts: must be true or false")
+    pack_mirror = data.get("pack_mirror", False)
+    if not isinstance(pack_mirror, bool):
+        raise ConfigError("pack_mirror: must be true or false")
     return BundleConfig(
         camera_alerts=camera_alerts,
+        pack_mirror=pack_mirror,
         state=state,
         domain=domain,
         name=name,

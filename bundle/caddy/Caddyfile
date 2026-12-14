@@ -43,6 +43,12 @@
 		}
 	}
 
+	# The pack mirror (pack_mirror = true in private-nav.toml): static files only.
+	handle_path /packs/* {
+		root * {$PACKS_ROOT:/srv/packs}
+		file_server
+	}
+
 	handle {
 		respond 404
 	}

@@ -33,6 +33,13 @@ name = "Georgia Private Nav"
 # doesn't offer camera alerts. Changing it needs ./setup.sh --refresh.
 camera_alerts = false
 
+# Optional: also serve a copy of the signed map pack catalog and every pack
+# it lists under https://<domain>/packs/, so phones can download offline maps
+# from this server instead of GitHub (spec §7.1). Needs disk space for every
+# pack. Every ./setup.sh run copies them again (finished stages are skipped),
+# so running it daily from cron keeps the copy current.
+# pack_mirror = false
+
 # Official incident feeds. Georgia's 511GA needs a free developer key from
 # https://511ga.org (you accept their developer terms when you register).
 # Replace the api_key text with your key (setup refuses the example text),

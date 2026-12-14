@@ -1,0 +1,26 @@
+# Private Nav hub-only server: the one file a host edits.
+# Copy it to hub-only.toml, edit, then run ./setup.sh
+# A hub-only server takes hazard reports and shared speeds for phones that
+# carry an offline map pack. It never routes, serves map tiles or searches.
+
+# Name shown in the app and on the status page.
+name = "Georgia Hub"
+
+# The domain name pointing at this server (no https://, no slashes).
+domain = "hub.example.org"
+
+# The map pack whose area this hub covers, as the pack catalog names it.
+# setup.sh takes the hub's coverage from that pack's signed manifest.
+pack = "georgia"
+
+# Optional: email for Let's Encrypt certificate notices.
+# acme_email = "you@example.org"
+
+# Optional: also serve a copy of the pack catalog and every pack it lists
+# under https://<domain>/packs/, so phones can download maps from this server
+# instead of GitHub. Needs disk space for every pack the catalog lists. Re-run
+# ./setup.sh (for example from cron, daily) to keep the copy current.
+# mirror = false
+
+# Optional: another signed pack catalog (https only). Rarely needed.
+# catalog = "https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.json"

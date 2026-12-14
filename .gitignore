@@ -9,6 +9,15 @@ bundle/tests/.cache/
 bundle/tests/.venv/
 bundle/private-nav.toml
 bundle/.env
+bundle/pack-mirror/
+bundle/pack-mirror.new/
+bundle/pack-mirror.old/
+bundle/hub-only/data/
+bundle/hub-only/hub-only.toml
+bundle/hub-only/.env
+bundle/hub-only/pack-mirror/
+bundle/hub-only/pack-mirror.new/
+bundle/hub-only/pack-mirror.old/
 __pycache__/
 *.egg-info/
 .pytest_cache/

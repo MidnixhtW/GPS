@@ -148,6 +148,32 @@ swap_in_next() {
     env SETUP_DATA=./data docker compose --profile setup run --rm builder swap --config /config.toml --data /data
 }
 
+PACK_CATALOG=https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.json
+
+# The optional pack mirror (pack_mirror = true): a full copy of the catalog and its packs in ./pack-mirror, which
+# Caddy serves under /packs/. Copied again on every run; a failed copy keeps the previous one. Phones verify every
+# pack's signature themselves, whoever serves it.
+pack_mirror() {
+    mkdir -p pack-mirror
+    if [ "$(sed -n 's/^PACK_MIRROR=//p' data/bundle.env | tail -n 1)" != 1 ]; then
+        if [ -n "$(ls -A pack-mirror)" ]; then
+            rm -rf pack-mirror
+            mkdir pack-mirror
+        fi
+        return
+    fi
+    echo "==> pack mirror"
+    rm -rf pack-mirror.new
+    ../tools/mirror-packs.sh "$PACK_CATALOG" pack-mirror.new \
+        || { rm -rf pack-mirror.new; die "copying the packs for the mirror failed; the previous mirror is kept"; }
+    [ -f pack-mirror.new/packs/catalog.json ] \
+        || { rm -rf pack-mirror.new; die "the mirrored catalog is not at packs/catalog.json, where the hub says it is"; }
+    rm -rf pack-mirror.old
+    mv pack-mirror pack-mirror.old
+    mv pack-mirror.new pack-mirror
+    rm -rf pack-mirror.old
+}
+
 finish() {
     domain=$(sed -n 's/^SITE_ADDRESS=//p' data/bundle.env | tail -n 1)
     echo
@@ -205,4 +231,5 @@ if [ "$refresh" = 1 ]; then
     SETUP_DATA=./data
 fi
 write_env
+pack_mirror
 finish

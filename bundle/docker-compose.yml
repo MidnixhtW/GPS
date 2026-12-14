@@ -37,6 +37,8 @@ services:
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./data/www:/srv/www:ro
+      # The optional pack mirror (pack_mirror = true); empty otherwise.
+      - ./pack-mirror:/srv/packs:ro
       - caddy_data:/data
       - caddy_config:/config
 
@@ -82,6 +84,8 @@ services:
       - ${SETUP_DATA:-./data}:/data
       - ${CONFIG_FILE:-./private-nav.toml}:/config.toml:ro
       - ./www-template:/www-template:ro
+      # The pack signing key's public half, for the hub's [packs] block (none while it is the placeholder).
+      - ./hub-only/pack-public-key.json:/pack-public-key.json:ro
 
   tiles:
     <<: *logs
