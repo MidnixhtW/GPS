@@ -1,10 +1,11 @@
-//! Segment index: maps the `(way_id, index)` segments phones report speeds on
-//! to Valhalla directed edges, their road class and their zoom-12 tile.
+//! Segment index: maps the segments phones report speeds on (by stable key, or by an old app's `(way_id, index)`)
+//! to their road class, zoom-12 tile and, for the bundle's own build, the Valhalla directed edge.
 
 pub mod file;
 pub mod writer;
 
 use crate::config::TrafficConfig;
+pub use crate::speeds::{SegRef, SegmentKey};
 use crate::speeds::SegmentId;
 use anyhow::{bail, Context};
 use std::collections::HashMap;
@@ -75,32 +76,83 @@ pub fn edge_ref(graph_id: u64) -> EdgeRef {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegmentInfo {
-    pub edge: EdgeRef,
+    /// The Valhalla edge in the hub's own `traffic.tar`: set only for segments of the bundle's own build. A pack's
+    /// edge ids belong to the pack's tiles, which this hub's router doesn't use.
+    pub edge: Option<EdgeRef>,
     pub class: RoadClass,
     pub tile_x: u32,
     pub tile_y: u32,
+    /// `(way_id, index)` in the bundle's own build, for old apps; None for segments known only from pack lists.
+    pub legacy: Option<SegmentId>,
 }
 
-/// The setup-built index (`segments.csv`) of every drivable directed edge.
+/// The segment index: the bundle's own `segments.csv` (with its `(way_id, index)` legacy map) and/or the segment
+/// lists of one or more pack versions, keyed by stable segment key (spec §6.4). The same key in several files is one
+/// segment, so reports from phones on different pack versions count together.
 #[derive(Debug)]
 pub struct SegmentIndex {
+    /// The bundle's own build version, else the first file's.
     pub version: String,
-    by_segment: HashMap<SegmentId, SegmentInfo>,
-    by_tile: HashMap<(u32, u32), Vec<SegmentId>>,
+    versions: Vec<String>,
+    by_ref: HashMap<SegRef, SegmentInfo>,
+    legacy: HashMap<SegmentId, SegRef>,
+    by_tile: HashMap<(u32, u32), Vec<SegRef>>,
 }
 
 const HEADER: &str = "way_id,index,edge_id,road_class,tile_x,tile_y";
-/// v2 builds add the stable segment key (spec §7.2) as a seventh column; it is checked for shape but not used yet.
+/// v2 builds add the stable segment key (spec §7.2) as a seventh column.
 const HEADER_WITH_KEY: &str = "way_id,index,edge_id,road_class,tile_x,tile_y,key";
 
 impl SegmentIndex {
+    /// The bundle's own index only.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("reading segment index {}", path.display()))?;
-        Self::parse(&text).with_context(|| format!("parsing segment index {}", path.display()))
+        Self::load_many(Some(path), &[])
     }
 
+    /// The bundle's own index (`own`: legacy map, edges for the writer) and pack segment lists (keys only), loaded
+    /// as their union. At least one file is needed.
+    pub fn load_many(own: Option<&Path>, packs: &[std::path::PathBuf]) -> anyhow::Result<Self> {
+        let read = |p: &Path| {
+            std::fs::read_to_string(p).with_context(|| format!("reading segment index {}", p.display()))
+        };
+        let own_text = own.map(read).transpose()?;
+        let pack_texts = packs.iter().map(|p| read(p)).collect::<anyhow::Result<Vec<_>>>()?;
+        let pack_refs: Vec<&str> = pack_texts.iter().map(String::as_str).collect();
+        Self::parse_many(own_text.as_deref(), &pack_refs).with_context(|| {
+            let names: Vec<String> = own.into_iter().map(|p| p.display().to_string())
+                .chain(packs.iter().map(|p| p.display().to_string())).collect();
+            format!("parsing segment index {}", names.join(", "))
+        })
+    }
+
+    /// The bundle's own index from text.
     pub fn parse(text: &str) -> anyhow::Result<Self> {
+        Self::parse_many(Some(text), &[])
+    }
+
+    /// See [`Self::load_many`]. The own file is read first, so its edges and legacy ids win for a shared key.
+    pub fn parse_many(own: Option<&str>, packs: &[&str]) -> anyhow::Result<Self> {
+        let mut ix = Self {
+            version: String::new(),
+            versions: Vec::new(),
+            by_ref: HashMap::new(),
+            legacy: HashMap::new(),
+            by_tile: HashMap::new(),
+        };
+        if own.is_none() && packs.is_empty() {
+            bail!("no segment index file");
+        }
+        if let Some(text) = own {
+            ix.add(text, true).context("bundle segment index")?;
+        }
+        for (i, text) in packs.iter().enumerate() {
+            ix.add(text, false).with_context(|| format!("pack segment list {}", i + 1))?;
+        }
+        ix.version = ix.versions[0].clone();
+        Ok(ix)
+    }
+
+    fn add(&mut self, text: &str, own: bool) -> anyhow::Result<()> {
         let mut lines = text.lines();
         let version = lines
             .next()
@@ -110,12 +162,13 @@ impl SegmentIndex {
             .context("first line must be \"# version=<version>\"")?
             .to_string();
         let fields = match lines.next().map(str::trim) {
-            Some(HEADER) => 6,
+            Some(HEADER) if own => 6,
+            Some(HEADER) => bail!("a pack segment list needs the key column ({HEADER_WITH_KEY:?})"),
             Some(HEADER_WITH_KEY) => 7,
             _ => bail!("second line must be the header {HEADER:?} or {HEADER_WITH_KEY:?}"),
         };
-        let mut by_segment = HashMap::new();
-        let mut by_tile: HashMap<(u32, u32), Vec<SegmentId>> = HashMap::new();
+        let mut seen_keys = std::collections::HashSet::new();
+        let mut seen_ids = std::collections::HashSet::new();
         for (n, line) in lines.enumerate() {
             let line_no = n + 3;
             if line.trim().is_empty() {
@@ -141,48 +194,104 @@ impl SegmentIndex {
             let class = RoadClass::from_valhalla(f[3])
                 .with_context(|| format!("line {line_no}: unknown road class {:?}", f[3]))?;
             let (tile_x, tile_y) = (small(4, "tile_x")?, small(5, "tile_y")?);
-            let info = SegmentInfo {
-                edge,
-                class,
-                tile_x,
-                tile_y,
+            let key = if fields == 7 {
+                Some(
+                    SegmentKey::parse(f[6])
+                        .with_context(|| format!("line {line_no}: bad key {:?}", f[6]))?,
+                )
+            } else {
+                None
             };
-            if by_segment.insert(seg, info).is_some() {
+            if let Some(k) = key {
+                if !seen_keys.insert(k) {
+                    bail!("line {line_no}: duplicate key {}", k.hex());
+                }
+            }
+            if own && !seen_ids.insert(seg) {
                 bail!(
                     "line {line_no}: duplicate segment {}/{}",
                     seg.way_id,
                     seg.index
                 );
             }
-            by_tile.entry((tile_x, tile_y)).or_default().push(seg);
+            // A row without a key (an old bundle build) is known only by its (way_id, index).
+            let r = key.map_or(SegRef::Legacy(seg), SegRef::Key);
+            let info = SegmentInfo {
+                edge: own.then_some(edge),
+                class,
+                tile_x,
+                tile_y,
+                legacy: own.then_some(seg),
+            };
+            if own {
+                self.legacy.insert(seg, r);
+            }
+            // The same key from an earlier file (the own build, or another pack version) stays as it was.
+            if let std::collections::hash_map::Entry::Vacant(e) = self.by_ref.entry(r) {
+                e.insert(info);
+                self.by_tile.entry((tile_x, tile_y)).or_default().push(r);
+            }
         }
-        Ok(Self {
-            version,
-            by_segment,
-            by_tile,
-        })
+        self.versions.push(version);
+        Ok(())
     }
 
-    pub fn get(&self, s: SegmentId) -> Option<&SegmentInfo> {
-        self.by_segment.get(&s)
+    /// Every file's version, the bundle's own first, then the packs' in the order given.
+    pub fn versions(&self) -> &[String] {
+        &self.versions
+    }
+
+    pub fn get(&self, r: SegRef) -> Option<&SegmentInfo> {
+        self.by_ref.get(&r)
+    }
+
+    /// The segment a v2 item names by key.
+    pub fn by_key(&self, k: SegmentKey) -> Option<(SegRef, &SegmentInfo)> {
+        let r = SegRef::Key(k);
+        self.by_ref.get(&r).map(|i| (r, i))
+    }
+
+    /// The segment an old app names by `(way_id, index)`: only the bundle's own build has these.
+    pub fn by_legacy(&self, id: SegmentId) -> Option<(SegRef, &SegmentInfo)> {
+        let r = *self.legacy.get(&id)?;
+        self.by_ref.get(&r).map(|i| (r, i))
     }
 
     pub fn len(&self) -> usize {
-        self.by_segment.len()
+        self.by_ref.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_segment.is_empty()
+        self.by_ref.is_empty()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&SegmentId, &SegmentInfo)> {
-        self.by_segment.iter()
+    pub fn iter(&self) -> impl Iterator<Item = (&SegRef, &SegmentInfo)> {
+        self.by_ref.iter()
     }
 
     /// Segments whose midpoint lies in zoom-12 tile `x/y` (borrowed from the
     /// per-tile index, never copied).
-    pub fn in_tile(&self, x: u32, y: u32) -> &[SegmentId] {
+    pub fn in_tile(&self, x: u32, y: u32) -> &[SegRef] {
         self.by_tile.get(&(x, y)).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The segment index the API reads, swapped whole when the hub refreshes its pack segment lists (Task 39): a request
+/// takes the current `Arc` and keeps using it, so a swap never shows half an index.
+#[derive(Debug, Default)]
+pub struct SharedIndex(std::sync::RwLock<Option<Arc<SegmentIndex>>>);
+
+impl SharedIndex {
+    pub fn new(index: Option<Arc<SegmentIndex>>) -> Self {
+        Self(std::sync::RwLock::new(index))
+    }
+
+    pub fn current(&self) -> Option<Arc<SegmentIndex>> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn set(&self, index: Option<Arc<SegmentIndex>>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = index;
     }
 }
 
@@ -280,33 +389,82 @@ mod tests {
         let ix = SegmentIndex::parse(CSV).unwrap();
         assert_eq!(ix.version, "sample-202612140600");
         assert_eq!(ix.len(), 3);
-        let s = ix
-            .get(SegmentId {
+        let (_, s) = ix
+            .by_legacy(SegmentId {
                 way_id: 102,
                 index: 0,
             })
             .unwrap();
         assert_eq!(s.class, RoadClass::Motorway);
-        assert_eq!(s.edge.local, 11);
+        assert_eq!(s.edge.unwrap().local, 11);
         assert_eq!(ix.in_tile(1087, 1639).len(), 3);
-        let tile: &[SegmentId] = ix.in_tile(1087, 1639); // borrowed, not copied
+        let tile: &[SegRef] = ix.in_tile(1087, 1639); // borrowed, not copied
         assert_eq!(tile.len(), 3);
         assert!(ix.in_tile(0, 0).is_empty());
     }
 
     #[test]
     fn parses_index_with_key_column() {
-        // v2 builds add a stable key column (segment_index.write_csv); this hub reads the first six by position.
         let csv = "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n\
                    102,0,46913240506450,motorway,1087,1639,0123456789abcdef\n";
         let ix = SegmentIndex::parse(csv).unwrap();
         assert_eq!(ix.len(), 1);
+        let k = SegmentKey::parse("0123456789abcdef").unwrap();
+        let (r, info) = ix.by_key(k).unwrap();
+        assert_eq!(r, SegRef::Key(k));
+        assert_eq!(info.legacy, Some(SegmentId { way_id: 102, index: 0 }));
+        assert_eq!(ix.by_legacy(SegmentId { way_id: 102, index: 0 }).unwrap().0, r);
         for bad in [
             "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n102,0,46913240506450,motorway,1087,1639\n",
             "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y\n102,0,46913240506450,motorway,1087,1639,0123456789abcdef\n",
+            "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n102,0,1,motorway,1,1,0123456789ABCDEF\n",
+            "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n102,0,1,motorway,1,1,0123\n",
+            "# version=v2\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n1,0,1,motorway,1,1,0123456789abcdef\n2,0,2,motorway,1,1,0123456789abcdef\n",
         ] {
             assert!(SegmentIndex::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    /// Old bundle builds (no key column) still load: their rows are legacy-only, known by `(way_id, index)`.
+    #[test]
+    fn csv_without_key_column_still_loads_legacy() {
+        let ix = SegmentIndex::parse(CSV).unwrap();
+        let id = SegmentId { way_id: 100, index: 1 };
+        let (r, info) = ix.by_legacy(id).unwrap();
+        assert_eq!(r, SegRef::Legacy(id));
+        assert_eq!(info.legacy, Some(id));
+        assert!(ix.iter().all(|(r, _)| matches!(r, SegRef::Legacy(_))));
+        // A pack list must have keys.
+        assert!(SegmentIndex::parse_many(None, &[CSV]).is_err());
+    }
+
+    #[test]
+    fn pack_lists_have_no_legacy_map_and_no_edges() {
+        let own = "# version=own\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n1,0,33576216,primary,1087,1639,00000000000000aa\n";
+        let pack = "# version=p1\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n\
+                    9,0,5,residential,7,7,00000000000000aa\n9,1,6,residential,7,7,00000000000000bb\n";
+        let ix = SegmentIndex::parse_many(Some(own), &[pack]).unwrap();
+        assert_eq!(ix.version, "own");
+        assert_eq!(ix.versions(), ["own", "p1"]);
+        // The shared key keeps the own build's row: its edge, class, tile and legacy id.
+        let (_, aa) = ix.by_key(SegmentKey::parse("00000000000000aa").unwrap()).unwrap();
+        assert_eq!((aa.class, aa.tile_x, aa.edge.map(|e| e.local)), (RoadClass::Primary, 1087, Some(1)));
+        let (_, bb) = ix.by_key(SegmentKey::parse("00000000000000bb").unwrap()).unwrap();
+        assert_eq!((bb.edge, bb.legacy), (None, None));
+        assert!(ix.by_legacy(SegmentId { way_id: 9, index: 1 }).is_none());
+        assert_eq!(ix.in_tile(7, 7).len(), 1);
+        assert_eq!(ix.in_tile(1087, 1639).len(), 1);
+        assert!(SegmentIndex::parse_many(None, &[]).is_err());
+    }
+
+    #[test]
+    fn load_many_reads_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.csv");
+        std::fs::write(&a, "# version=p1\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n9,0,5,residential,7,7,00000000000000bb\n").unwrap();
+        let ix = SegmentIndex::load_many(None, &[a.clone()]).unwrap();
+        assert_eq!(ix.len(), 1);
+        assert!(SegmentIndex::load_many(None, &[dir.path().join("missing.csv")]).is_err());
     }
 
     #[test]

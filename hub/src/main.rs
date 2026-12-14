@@ -177,7 +177,7 @@ async fn run() -> anyhow::Result<()> {
         speeds,
         limiter: Arc::new(RateLimiter::new()),
         clock,
-        segments,
+        segments: Arc::new(hub::traffic::SharedIndex::new(segments)),
         status,
     };
     let app = hub::build_app(state);

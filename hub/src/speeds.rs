@@ -10,10 +10,35 @@ pub const MAX_SPEED_KMH: f64 = 200.0;
 pub const WINDOW_MIN: i64 = 15;
 pub const MIN_REPORTS: u32 = 3;
 
-#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SegmentId {
     pub way_id: u64,
     pub index: u32,
+}
+
+/// A stable segment key (`pn-seg-v1`, spec §6.4): 16 lowercase hex characters on the wire.
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug, PartialOrd, Ord)]
+pub struct SegmentKey(pub u64);
+
+impl SegmentKey {
+    /// Exactly 16 lowercase hex characters; anything else is not a key.
+    pub fn parse(s: &str) -> Option<Self> {
+        (s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+            .then(|| u64::from_str_radix(s, 16).ok().map(Self))
+            .flatten()
+    }
+
+    pub fn hex(self) -> String {
+        format!("{:016x}", self.0)
+    }
+}
+
+/// How the hub names a segment it keeps speeds for: its key, or for a row of an old bundle build without keys, its
+/// `(way_id, index)`.
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug, PartialOrd, Ord)]
+pub enum SegRef {
+    Key(SegmentKey),
+    Legacy(SegmentId),
 }
 
 /// The reported speed is NaN, infinite, negative, or above `MAX_SPEED_KMH`.
@@ -24,18 +49,18 @@ type Bucket = (i64, u32, f64); // (minute, count, sum)
 
 #[derive(Default)]
 pub struct SpeedAggregator {
-    segments: Mutex<HashMap<SegmentId, VecDeque<Bucket>>>,
+    segments: Mutex<HashMap<SegRef, VecDeque<Bucket>>>,
 }
 
 impl SpeedAggregator {
-    pub fn add(&self, seg: SegmentId, speed_kmh: f64, now: i64) -> Result<(), SpeedRejected> {
+    pub fn add(&self, seg: SegRef, speed_kmh: f64, now: i64) -> Result<(), SpeedRejected> {
         self.add_capped(seg, speed_kmh, MAX_SPEED_KMH, now)
     }
 
     /// Like `add`, with a per-segment cap (the road class limit).
     pub fn add_capped(
         &self,
-        seg: SegmentId,
+        seg: SegRef,
         speed_kmh: f64,
         max_kmh: f64,
         now: i64,
@@ -67,7 +92,7 @@ impl SpeedAggregator {
 
     /// Segments with at least `MIN_REPORTS` reports in minutes `now - WINDOW_MIN`
     /// through `now` inclusive, with their mean speed.
-    pub fn published(&self, now: i64) -> Vec<(SegmentId, f64)> {
+    pub fn published(&self, now: i64) -> Vec<(SegRef, f64)> {
         let map = self.segments.lock().unwrap();
         map.iter()
             .filter_map(|(seg, buckets)| mean_if_published(buckets, now).map(|v| (*seg, v)))
@@ -80,10 +105,10 @@ impl SpeedAggregator {
     /// (usually few), so the cost under the lock stays small.
     pub fn published_among(
         &self,
-        candidates: &[SegmentId],
-        is_candidate: impl Fn(&SegmentId) -> bool,
+        candidates: &[SegRef],
+        is_candidate: impl Fn(&SegRef) -> bool,
         now: i64,
-    ) -> Vec<(SegmentId, f64)> {
+    ) -> Vec<(SegRef, f64)> {
         let map = self.segments.lock().unwrap();
         if map.len() < candidates.len() {
             map.iter()
@@ -131,10 +156,16 @@ fn mean_if_published(buckets: &VecDeque<Bucket>, now: i64) -> Option<f64> {
 mod tests {
     use super::*;
 
-    const S: SegmentId = SegmentId {
-        way_id: 1,
-        index: 0,
-    };
+    const S: SegRef = SegRef::Key(SegmentKey(1));
+
+    #[test]
+    fn keys_parse_strictly() {
+        assert_eq!(SegmentKey::parse("00000000000000ff"), Some(SegmentKey(255)));
+        assert_eq!(SegmentKey(255).hex(), "00000000000000ff");
+        for bad in ["00000000000000FF", "ff", "00000000000000fff", "+0000000000000ff", "g000000000000000", ""] {
+            assert_eq!(SegmentKey::parse(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn needs_three_reports() {
@@ -189,34 +220,25 @@ mod tests {
     #[test]
     fn capped_add_and_published_for() {
         let a = SpeedAggregator::default();
-        let t = SegmentId {
+        let t = SegRef::Legacy(SegmentId {
             way_id: 2,
             index: 0,
-        };
+        });
         assert!(a.add_capped(S, 81.0, 80.0, 0).is_err());
         assert!(a.add_capped(S, 250.0, 300.0, 0).is_err()); // global cap still applies
         for v in [30.0, 40.0, 50.0] {
             a.add_capped(S, v, 80.0, 0).unwrap();
             a.add(t, v, 0).unwrap();
         }
-        let nine = SegmentId {
-            way_id: 9,
-            index: 0,
-        };
-        let only_s = |x: &SegmentId| *x == S;
+        let nine = SegRef::Key(SegmentKey(9));
+        let only_s = |x: &SegRef| *x == S;
         assert_eq!(a.published_among(&[S], only_s, 0), vec![(S, 40.0)]);
         assert!(a.published_among(&[nine], |x| *x == nine, 0).is_empty());
         assert!(a.published_among(&[S], only_s, 16).is_empty());
         // More candidates than stored segments: the stored side is walked
         // and filtered by membership instead.
-        let many: Vec<SegmentId> = (0..50)
-            .map(|i| SegmentId {
-                way_id: 1000 + i,
-                index: 0,
-            })
-            .chain([S])
-            .collect();
-        let in_many = |x: &SegmentId| many.contains(x);
+        let many: Vec<SegRef> = (0..50).map(|i| SegRef::Key(SegmentKey(1000 + i))).chain([S]).collect();
+        let in_many = |x: &SegRef| many.contains(x);
         assert_eq!(a.published_among(&many, in_many, 0), vec![(S, 40.0)]);
     }
 }

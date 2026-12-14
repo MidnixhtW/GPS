@@ -127,18 +127,31 @@ totals only: nothing about any user, no locations, no IP addresses.
   (2 hours, 4 hours for closures and construction, counted from the last
   confirmation), "gone" votes remove them, and rate limits cap how many
   reports and votes one IP address can send, which limits the damage.
-- `POST /v1/speeds` takes one `{"way_id", "index", "speed_kmh"}` item. When a
-  segment index is configured (`[traffic]`), a segment not in the index is
-  rejected with `400 {"error":"unknown segment"}` and a speed above its road
-  class limit with `400 {"error":"speed rejected"}`. Limits in km/h: motorway
-  200, trunk 180, primary 160, secondary 140, tertiary 120, unclassified 100,
-  residential 80, service/other 60. Without an index, any segment is accepted
-  up to 200 km/h.
-- `GET /v1/speeds?tile=12/x/y` returns `[{"way_id", "index", "speed_kmh"}]`
-  (whole km/h) for published segments (at least 3 reports in the last 15
-  minutes) whose midpoint lies in that zoom-12 tile, for drawing traffic
-  colors. Without a segment index it returns `[]`. Same tile rules as
-  `GET /v1/reports`; not rate limited.
+- `POST /v1/speeds` takes one item. A v2 app sends `{"segment", "speed_kmh"}`,
+  where `segment` is the stable segment key (`pn-seg-v1`, 16 lowercase hex
+  characters; packs/README.md). An old app sends `{"way_id", "index",
+  "speed_kmh"}`, which is accepted only where the bundle's own segment index
+  (`[traffic] segments`) is loaded: `(way_id, index)` means nothing across map
+  builds. A key that isn't 16 lowercase hex characters is rejected with
+  `400 {"error":"bad segment"}`; a segment not in the index (or any item when
+  no index is loaded) with `400 {"error":"unknown segment"}`; a speed above
+  its road class limit with `400 {"error":"speed rejected"}`. Limits in km/h:
+  motorway 200, trunk 180, primary 160, secondary 140, tertiary 120,
+  unclassified 100, residential 80, service/other 60. The same key in the
+  bundle's index and in pack segment lists (and in several pack versions) is
+  one segment, so old and new apps' reports count together.
+- The index is the union of the bundle's `segments.csv` and, with `[packs]`,
+  the segment lists of the newest pack versions. A `segments.csv` from an old
+  bundle build has no `key` column: its rows are legacy-only, known by
+  `(way_id, index)`, listed without `segment`, and never match a v2 app's key
+  (run `./setup.sh --refresh` to rebuild the index with keys). Pack segment
+  lists must have the key column.
+- `GET /v1/speeds?tile=12/x/y` returns `[{"segment", "speed_kmh"}]` (whole
+  km/h) for published segments (at least 3 reports in the last 15 minutes)
+  whose midpoint lies in that zoom-12 tile, for drawing traffic colors. An
+  entry from the bundle's own build also has `way_id` and `index` (for old
+  apps); a legacy-only row has only those. Without a segment index it returns
+  `[]`. Same tile rules as `GET /v1/reports`; not rate limited.
 
 ## What this server can see
 

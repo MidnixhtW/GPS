@@ -116,21 +116,22 @@ impl TrafficFile {
         Ok(tiles)
     }
 
-    /// Check that every edge in the segment index exists in this file.
+    /// Check that every edge of the bundle's own build in the segment index exists in this file (pack segments have
+    /// no edge here).
     pub fn validate(&self, index: &SegmentIndex) -> anyhow::Result<()> {
         for (seg, info) in index.iter() {
-            let e = info.edge;
-            let tile = self.tiles.get(&e.tile_id).with_context(|| {
-                format!(
-                    "segment {}/{}: tile {} missing",
-                    seg.way_id, seg.index, e.tile_id
-                )
-            })?;
+            let Some(e) = info.edge else { continue };
+            let name = match info.legacy {
+                Some(l) => format!("{}/{}", l.way_id, l.index),
+                None => format!("{seg:?}"),
+            };
+            let tile = self
+                .tiles
+                .get(&e.tile_id)
+                .with_context(|| format!("segment {name}: tile {} missing", e.tile_id))?;
             ensure!(
                 e.local < tile.edges,
-                "segment {}/{}: edge {} out of range for tile {} ({} edges)",
-                seg.way_id,
-                seg.index,
+                "segment {name}: edge {} out of range for tile {} ({} edges)",
                 e.local,
                 e.tile_id,
                 tile.edges

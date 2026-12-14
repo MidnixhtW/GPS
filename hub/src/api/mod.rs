@@ -9,7 +9,7 @@ use crate::ratelimit::RateLimiter;
 use crate::reports::store::ReportStore;
 use crate::speeds::SpeedAggregator;
 use crate::status::StatusState;
-use crate::traffic::SegmentIndex;
+use crate::traffic::SharedIndex;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -24,8 +24,9 @@ pub struct AppState {
     pub speeds: Arc<SpeedAggregator>,
     pub limiter: Arc<RateLimiter>,
     pub clock: Arc<dyn Clock>,
-    /// Segment index from setup; enables road-class limits and traffic by tile.
-    pub segments: Option<Arc<SegmentIndex>>,
+    /// Segment index (the bundle's own and/or pack segment lists); enables speed items, road-class limits and traffic
+    /// by tile. Without one, every speed item is refused.
+    pub segments: Arc<SharedIndex>,
     pub status: Arc<StatusState>,
 }
 

@@ -1,7 +1,7 @@
 use super::{client_ip, ApiError, AppState};
 use crate::geo::parse_tile12;
 use crate::ratelimit::Action;
-use crate::speeds::{SegmentId, MAX_SPEED_KMH};
+use crate::speeds::{SegRef, SegmentId, SegmentKey};
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -14,18 +14,26 @@ pub struct TileQuery {
     tile: Option<String>,
 }
 
+/// One published speed (spec §7.1): the key, plus `way_id`/`index` when the segment is from the bundle's own build
+/// (for old apps). A row of an old build without keys has only `way_id`/`index`.
 #[derive(Serialize, PartialEq, Debug)]
 pub struct TileSpeed {
-    way_id: u64,
-    index: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    segment: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    way_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<u32>,
     speed_kmh: i64,
 }
 
+/// One speed report: a v2 app names the segment by key; an old app by the bundle build's `(way_id, index)`, which
+/// is accepted only where the bundle's own index is loaded.
 #[derive(Deserialize)]
-pub struct SpeedItem {
-    way_id: u64,
-    index: u32,
-    speed_kmh: f64,
+#[serde(untagged)]
+pub enum SpeedItem {
+    Key { segment: String, speed_kmh: f64 },
+    Legacy { way_id: u64, index: u32, speed_kmh: f64 },
 }
 
 pub async fn submit(
@@ -42,22 +50,23 @@ pub async fn submit(
     {
         return Err(ApiError::TooManyRequests);
     }
-    let seg = SegmentId {
-        way_id: item.way_id,
-        index: item.index,
+    let index = state.segments.current();
+    let (found, speed_kmh) = match &item {
+        SpeedItem::Key { segment, speed_kmh } => {
+            let key = SegmentKey::parse(segment).ok_or(ApiError::BadRequest("bad segment"))?;
+            (index.as_deref().and_then(|ix| ix.by_key(key).map(|(r, i)| (r, i.class))), *speed_kmh)
+        }
+        SpeedItem::Legacy { way_id, index: idx, speed_kmh } => {
+            let id = SegmentId { way_id: *way_id, index: *idx };
+            (index.as_deref().and_then(|ix| ix.by_legacy(id).map(|(r, i)| (r, i.class))), *speed_kmh)
+        }
     };
-    let max_kmh = match &state.segments {
-        Some(index) => index
-            .get(seg)
-            .ok_or(ApiError::BadRequest("unknown segment"))?
-            .class
-            .max_kmh(),
-        None => MAX_SPEED_KMH,
-    };
+    // No index, or not in it: the hub could never publish it (spec §7.1, §10).
+    let (seg, class) = found.ok_or(ApiError::BadRequest("unknown segment"))?;
     // In-memory only and cheap: no need for spawn_blocking.
     state
         .speeds
-        .add_capped(seg, item.speed_kmh, max_kmh, now)
+        .add_capped(seg, speed_kmh, class.max_kmh(), now)
         .map_err(|_| ApiError::BadRequest("speed rejected"))?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -74,11 +83,11 @@ pub async fn list(
         .as_deref()
         .and_then(parse_tile12)
         .ok_or(ApiError::BadRequest("tile must be 12/x/y"))?;
-    let Some(index) = &state.segments else {
+    let Some(index) = state.segments.current() else {
         return Ok(Json(Vec::new()));
     };
     let segs = index.in_tile(tile.x, tile.y);
-    let in_tile = |s: &SegmentId| {
+    let in_tile = |s: &SegRef| {
         index
             .get(*s)
             .is_some_and(|i| (i.tile_x, i.tile_y) == (tile.x, tile.y))
@@ -88,12 +97,19 @@ pub async fn list(
         .speeds
         .published_among(segs, in_tile, now)
         .into_iter()
-        .map(|(s, v)| TileSpeed {
-            way_id: s.way_id,
-            index: s.index,
-            speed_kmh: v.round() as i64,
+        .map(|(s, v)| {
+            let legacy = index.get(s).and_then(|i| i.legacy);
+            TileSpeed {
+                segment: match s {
+                    SegRef::Key(k) => Some(k.hex()),
+                    SegRef::Legacy(_) => None,
+                },
+                way_id: legacy.map(|l| l.way_id),
+                index: legacy.map(|l| l.index),
+                speed_kmh: v.round() as i64,
+            }
         })
         .collect();
-    out.sort_by_key(|t| (t.way_id, t.index));
+    out.sort_by(|a, b| (&a.segment, a.way_id, a.index).cmp(&(&b.segment, b.way_id, b.index)));
     Ok(Json(out))
 }

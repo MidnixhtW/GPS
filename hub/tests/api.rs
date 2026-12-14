@@ -72,7 +72,7 @@ fn test_app_full(
         speeds: Arc::new(SpeedAggregator::default()),
         limiter: Arc::new(RateLimiter::new()),
         clock: clock.clone(),
-        segments,
+        segments: Arc::new(hub::traffic::SharedIndex::new(segments)),
         status,
     };
     let peer: SocketAddr = "203.0.113.7:4000".parse().unwrap();
@@ -534,47 +534,25 @@ async fn forwarded_for_last_entry_used_when_trusted() {
 
 #[tokio::test]
 async fn speeds_accept_single_item_only() {
-    let (app, _) = test_app();
+    let (app, _) = test_app_with_index(CSV);
     assert_eq!(
         post(
             &app,
             "/v1/speeds",
-            r#"{"way_id":5,"index":0,"speed_kmh":42}"#
+            r#"{"way_id":100,"index":0,"speed_kmh":42}"#
         )
         .await
         .status(),
         204
     );
-    assert_eq!(
-        post(
-            &app,
-            "/v1/speeds",
-            r#"[{"way_id":5,"index":0,"speed_kmh":42}]"#
-        )
-        .await
-        .status(),
-        400
-    );
-    assert_eq!(
-        post(
-            &app,
-            "/v1/speeds",
-            r#"{"way_id":5,"index":0,"speed_kmh":250}"#
-        )
-        .await
-        .status(),
-        400
-    );
-    assert_eq!(
-        post(
-            &app,
-            "/v1/speeds",
-            r#"{"way_id":5,"index":0,"speed_kmh":-1}"#
-        )
-        .await
-        .status(),
-        400
-    );
+    for body in [
+        r#"[{"way_id":100,"index":0,"speed_kmh":42}]"#,
+        r#"{"way_id":100,"index":0,"speed_kmh":250}"#,
+        r#"{"way_id":100,"index":0,"speed_kmh":-1}"#,
+        r#"{"speed_kmh":42}"#,
+    ] {
+        assert_eq!(post(&app, "/v1/speeds", body).await.status(), 400, "{body}");
+    }
 }
 
 fn speed(way_id: u64, index: u32, kmh: f64) -> String {
@@ -609,20 +587,127 @@ async fn unknown_segment_rejected_with_index() {
     assert_eq!(body_json(res).await["error"], "speed rejected");
 }
 
+/// v2 (Task 38): with no segment index a hub can't check or publish a segment, so it takes no speed item at all.
 #[tokio::test]
-async fn without_index_global_cap_only() {
+async fn without_index_every_speed_item_rejected() {
     let (app, _) = test_app();
+    for body in [speed(999, 0, 150.0), key_speed("00000000000000a0", 30.0)] {
+        let res = send(&app, "POST", "/v1/speeds", &body).await;
+        assert_eq!(res.status(), 400, "{body}");
+        assert_eq!(body_json(res).await["error"], "unknown segment");
+    }
+}
+
+// --- Task 38: stable segment keys ------------------------------------------------------------------------------
+
+/// The bundle's own build, with keys (v2 `segment_index.write_csv`).
+const OWN_KEYS: &str = "# version=own-1\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n\
+    100,0,33576216,primary,1087,1639,00000000000000a0\n\
+    7,0,100685080,residential,1087,1639,00000000000000b7\n";
+/// Two pack versions' segment lists (the hub's catalog refresh): c1 is in both; their way ids and edges are the
+/// packs' own and mean nothing here.
+const PACK_V1: &str = "# version=2026-12-02\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n\
+    500,0,1,primary,1087,1639,00000000000000c1\n\
+    501,0,2,primary,1087,1639,00000000000000a1\n";
+const PACK_V2: &str = "# version=2027-01-02\nway_id,index,edge_id,road_class,tile_x,tile_y,key\n\
+    500,3,9,primary,1087,1639,00000000000000c1\n\
+    502,0,3,motorway,1087,1639,00000000000000b1\n";
+
+fn key_speed(key: &str, kmh: f64) -> String {
+    format!(r#"{{"segment":"{key}","speed_kmh":{kmh}}}"#)
+}
+
+fn app_with(own: Option<&str>, packs: &[&str]) -> Router {
+    let index = SegmentIndex::parse_many(own, packs).unwrap();
+    test_app_full(sample_config(), Some(Arc::new(index)), None).0
+}
+
+#[tokio::test]
+async fn key_item_accepted_and_capped_by_class() {
+    let app = app_with(Some(OWN_KEYS), &[]);
+    let res = send(&app, "POST", "/v1/speeds", &key_speed("00000000000000b7", 85.0)).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(body_json(res).await["error"], "speed rejected");
+    assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000b7", 79.0)).await.status(), 204);
+}
+
+#[tokio::test]
+async fn legacy_item_accepted_with_bundle_index() {
+    // An old app (way_id/index) and a v2 app (key) report the same road: their reports count together.
+    let app = app_with(Some(OWN_KEYS), &[PACK_V1]);
+    assert_eq!(send(&app, "POST", "/v1/speeds", &speed(100, 0, 30.0)).await.status(), 204);
+    assert_eq!(send(&app, "POST", "/v1/speeds", &speed(100, 0, 40.0)).await.status(), 204);
+    assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000a0", 50.0)).await.status(), 204);
     assert_eq!(
-        send(&app, "POST", "/v1/speeds", &speed(999, 0, 150.0))
-            .await
-            .status(),
-        204
+        body_json(get(&app, "/v1/speeds?tile=12/1087/1639").await).await,
+        serde_json::json!([{"segment": "00000000000000a0", "way_id": 100, "index": 0, "speed_kmh": 40}])
     );
+}
+
+#[tokio::test]
+async fn legacy_item_rejected_without_legacy_map() {
+    // A hub that has only pack segment lists: (way_id, index) means nothing across builds (spec §6.4).
+    let app = app_with(None, &[PACK_V1]);
+    let res = send(&app, "POST", "/v1/speeds", &speed(500, 0, 30.0)).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(body_json(res).await["error"], "unknown segment");
+    assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000c1", 30.0)).await.status(), 204);
+}
+
+#[tokio::test]
+async fn unknown_key_rejected_400() {
+    let app = app_with(Some(OWN_KEYS), &[PACK_V1]);
+    let res = send(&app, "POST", "/v1/speeds", &key_speed("ffffffffffffffff", 30.0)).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(body_json(res).await["error"], "unknown segment");
+}
+
+#[tokio::test]
+async fn bad_hex_rejected_400() {
+    let app = app_with(Some(OWN_KEYS), &[]);
+    for key in ["00000000000000A0", "00000000000000a", "00000000000000a00", "0x000000000000a0", "zzzzzzzzzzzzzzzz", ""] {
+        let res = send(&app, "POST", "/v1/speeds", &key_speed(key, 30.0)).await;
+        assert_eq!(res.status(), 400, "{key}");
+        assert_eq!(body_json(res).await["error"], "bad segment", "{key}");
+    }
+    for body in [r#"{"segment":7,"speed_kmh":30}"#, r#"{"segment":null,"speed_kmh":30}"#] {
+        assert_eq!(post(&app, "/v1/speeds", body).await.status(), 400, "{body}");
+    }
+}
+
+#[tokio::test]
+async fn union_of_two_versions_merges_same_key() {
+    // Phones on two pack versions report the road both share: three reports, split across versions, publish.
+    let app = app_with(None, &[PACK_V1, PACK_V2]);
+    for v in [30.0, 40.0, 50.0] {
+        assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000c1", v)).await.status(), 204);
+    }
+    // Each version's own roads are accepted too.
+    assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000a1", 30.0)).await.status(), 204);
+    assert_eq!(send(&app, "POST", "/v1/speeds", &key_speed("00000000000000b1", 190.0)).await.status(), 204);
     assert_eq!(
-        send(&app, "POST", "/v1/speeds", &speed(999, 0, 250.0))
-            .await
-            .status(),
-        400
+        body_json(get(&app, "/v1/speeds?tile=12/1087/1639").await).await,
+        serde_json::json!([{"segment": "00000000000000c1", "speed_kmh": 40}])
+    );
+    let index = SegmentIndex::parse_many(None, &[PACK_V1, PACK_V2]).unwrap();
+    assert_eq!(index.len(), 3, "c1 is listed once");
+    assert_eq!(index.versions(), ["2026-12-02", "2027-01-02"]);
+}
+
+#[tokio::test]
+async fn list_returns_segment_and_legacy_fields() {
+    let app = app_with(Some(OWN_KEYS), &[PACK_V1]);
+    for _ in 0..3 {
+        send(&app, "POST", "/v1/speeds", &key_speed("00000000000000c1", 60.0)).await;
+        send(&app, "POST", "/v1/speeds", &key_speed("00000000000000a0", 30.0)).await;
+    }
+    // The bundle's own segment also carries its way_id/index (for old apps); a pack-only one has its key alone.
+    assert_eq!(
+        body_json(get(&app, "/v1/speeds?tile=12/1087/1639").await).await,
+        serde_json::json!([
+            {"segment": "00000000000000a0", "way_id": 100, "index": 0, "speed_kmh": 30},
+            {"segment": "00000000000000c1", "speed_kmh": 60}
+        ])
     );
 }
 
@@ -733,9 +818,6 @@ async fn traffic_by_tile_lists_every_published_segment_sorted() {
 #[tokio::test]
 async fn traffic_by_tile_without_index_is_empty() {
     let (app, _) = test_app();
-    for v in [30.0, 40.0, 50.0] {
-        send(&app, "POST", "/v1/speeds", &speed(100, 0, v)).await;
-    }
     let res = get(&app, "/v1/speeds?tile=12/1087/1639").await;
     assert_eq!(res.status(), 200);
     assert_eq!(body_json(res).await, serde_json::json!([]));

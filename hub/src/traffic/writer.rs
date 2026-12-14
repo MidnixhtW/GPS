@@ -4,7 +4,7 @@
 use super::file::{clear_file, encode_speed, TrafficFile};
 use super::{EdgeRef, SegmentIndex};
 use crate::clock::Clock;
-use crate::speeds::{SegmentId, SpeedAggregator};
+use crate::speeds::{SegRef, SpeedAggregator};
 use crate::status::StatusState;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -32,13 +32,13 @@ impl TrafficWriter {
         }
     }
 
-    /// Write `published` speeds (segments not in the index are skipped),
+    /// Write `published` speeds (segments not in the bundle's own index, which has the edges, are skipped),
     /// reset edges written last cycle but not published now, stamp touched
     /// tiles and flush. Returns the number of edges currently set.
-    pub fn apply(&mut self, published: &[(SegmentId, f64)], unix_secs: u64) -> usize {
+    pub fn apply(&mut self, published: &[(SegRef, f64)], unix_secs: u64) -> usize {
         let now: HashMap<EdgeRef, u64> = published
             .iter()
-            .filter_map(|(seg, kmh)| self.index.get(*seg).map(|i| (i.edge, encode_speed(*kmh))))
+            .filter_map(|(seg, kmh)| self.index.get(*seg).and_then(|i| i.edge).map(|e| (e, encode_speed(*kmh))))
             .collect();
         let mut touched = HashSet::new();
         for (&edge, &word) in &now {
@@ -167,10 +167,10 @@ mod tests {
     use crate::status::StatusState;
     use std::time::Duration;
 
-    const A: SegmentId = SegmentId {
+    const A: SegRef = SegRef::Legacy(crate::speeds::SegmentId {
         way_id: 100,
         index: 0,
-    };
+    });
     const A_EDGE: EdgeRef = EdgeRef {
         tile_id: 21784,
         local: 1,
@@ -280,18 +280,8 @@ mod tests {
         let f = synthetic_tar(&[(21784, 12)]);
         let ix = Arc::new(SegmentIndex::parse(CSV).unwrap());
         let mut w = TrafficWriter::new(TrafficFile::open(f.path()).unwrap(), ix);
-        let a = SegmentId {
-            way_id: 100,
-            index: 0,
-        };
-        let b = SegmentId {
-            way_id: 102,
-            index: 0,
-        };
-        let unknown = SegmentId {
-            way_id: 999,
-            index: 0,
-        };
+        let legacy = |way_id| SegRef::Legacy(crate::speeds::SegmentId { way_id, index: 0 });
+        let (a, b, unknown) = (legacy(100), legacy(102), legacy(999));
         assert_eq!(
             w.apply(&[(a, 40.0), (b, 1.0), (unknown, 50.0)], 1_797_000_000),
             2
