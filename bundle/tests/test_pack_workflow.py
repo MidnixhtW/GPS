@@ -1,9 +1,12 @@
 """The pack workflow (plan Task 34): lints clean, only drafts releases, pins every action, and uses no secret but
 GITHUB_TOKEN. It never signs and never publishes; the owner does both offline (tools/README.md)."""
 import hashlib
+import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -165,3 +168,65 @@ def test_planetiler_heap_fits_the_runner():
     build = "\n".join(s.get("run", "") for _, s in _steps())
     heaps = re.findall(r"--tiles-heap (\d+)g", build)
     assert heaps and all(int(h) <= 6 for h in heaps), heaps
+
+
+def test_release_notes_render_as_markdown(tmp_path):
+    """Final review Minor 6: the notes are markdown (a list, a table, a checklist), not one indented code block. Runs
+    the step's script, as the runner would after YAML strips the block's indentation, on a small manifest."""
+    run = next(s["run"] for _, s in _steps() if s.get("name") == "Release notes")
+    script = run.split("<<'PY'\n", 1)[1].rsplit("PY", 1)[0]
+    (tmp_path / "dist").mkdir()
+    manifest = {"id": "georgia", "name": "Georgia", "version": "2027-01-02", "pipeline_commit": "abc",
+                "osm_timestamp": "2027-01-01T00:00:00Z", "built_at": "2027-01-02T04:00:00Z", "valhalla_version": "3.9",
+                "files": [{"role": "tiles", "url": "georgia.pmtiles", "bytes": 1234, "phone": True}]}
+    (tmp_path / "dist/manifest.json").write_text(json.dumps(manifest))
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_ENV": str(tmp_path / "env")}
+    subprocess.run([sys.executable, "-I", "-c", script], cwd=tmp_path, env=env, check=True)
+    notes = (tmp_path / "notes.md").read_text().splitlines()
+    assert notes[0].startswith("Draft built by CI from commit abc.")
+    assert "- Pack: Georgia (georgia), version 2027-01-02" in notes
+    assert "| tiles | `georgia.pmtiles` | 1,234 |" in notes
+    assert "- [ ] Publish this release" in notes
+    # No line is indented 4 or more spaces: markdown would show those as code.
+    assert all(not line.startswith("    ") for line in notes), notes
+    assert (tmp_path / "env").read_text() == "TAG=pack-georgia-2027-01-02\n"
+
+
+OTHER_WORKFLOWS = [REPO / ".github" / "workflows" / n for n in ("android.yml", "hub.yml")]
+
+
+@pytest.mark.parametrize("path", OTHER_WORKFLOWS, ids=lambda p: p.name)
+def test_other_workflows_are_read_only_pinned_and_secret_free(path):
+    """Final review Minor 5: the app and hub workflows follow packs.yml's rules too."""
+    text = path.read_text()
+    w = yaml.safe_load(text)
+    assert w["permissions"] == {"contents": "read"}
+    for name, job in w["jobs"].items():
+        assert job.get("permissions") is None, name
+        for step in job["steps"]:
+            if step.get("uses", "").startswith("actions/checkout@"):
+                assert step.get("with", {}).get("persist-credentials") is False, name
+    for ref, rest in re.findall(r"^\s*-?\s*uses:\s*(\S+)(.*)$", text, re.M):
+        assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), ref
+        assert re.search(r"#\s*v\d", rest), f"{ref}: add the tag as a comment"
+    assert "secrets." not in text
+
+
+def test_ci_runs_every_cross_language_suite():
+    """Final review Minor 5: core's tests read packs/schema, and the hub's tests and the bundle tests that run the
+    hub have a workflow."""
+    android = yaml.safe_load(OTHER_WORKFLOWS[0].read_text())
+    for event in ("push", "pull_request"):
+        assert "packs/**" in _on(android)[event]["paths"], event
+    hub = OTHER_WORKFLOWS[1].read_text()
+    assert "cargo test --locked --manifest-path hub/Cargo.toml" in hub
+    assert "test_hub_only.py" in hub and "test_traffic_golden.py" in hub
+
+
+@pytest.mark.parametrize("path", OTHER_WORKFLOWS, ids=lambda p: p.name)
+def test_other_workflows_actionlint(path):
+    exe = _actionlint()
+    if exe is None:
+        pytest.skip("actionlint is not installed and could not be downloaded")
+    r = subprocess.run([exe, "-shellcheck", shutil.which("shellcheck") or "", str(path)], capture_output=True, text=True, cwd=REPO)
+    assert r.returncode == 0, r.stdout + r.stderr
