@@ -58,6 +58,8 @@ data class PreviewUi(
     val outside: Boolean = false,
     /** The server whose area the selected route leaves (for "Part of this trip is outside <name>'s area"). */
     val outsideOf: String? = null,
+    /** The outside-the-area routes come from a map on this phone, so only reports and traffic stop at the edge. */
+    val outsideLocal: Boolean = false,
     val error: PreviewError? = null,
     /** The map named by OUTSIDE_MAPS and MAP_CANT_ROUTE. */
     val outsideMapsName: String? = null,
@@ -137,6 +139,9 @@ class RoutePreviewViewModel(
         job = viewModelScope.launch { route() }
     }
 
+    /** The routes shown came from a map on this phone: rerouting then works up to the map's edge, not the hub's. */
+    private var routedLocally = false
+
     private suspend fun route() {
         _state.value = _state.value.copy(loading = true, error = null, serverInstead = null, serverDisclosure = false)
         val from = here()
@@ -147,6 +152,8 @@ class RoutePreviewViewModel(
         val stops = _state.value.stops.map { it.at }
         graph.closures.value = emptyList()
         try {
+            // A trip one pack holds is routed on the phone, unless the user tapped a server for it (spec §7.3).
+            routedLocally = graph.routeProvider.serverForTrip == null && graph.packManager.registry.value.packForTrip(listOf(from) + stops) != null
             var routes = routeSource.routes(from, stops)
             if (routes.isEmpty()) return fail(PreviewError.NO_ROUTE)
             // Routes first; reports and chips follow, so a slow hub never holds the routes back.
@@ -243,7 +250,7 @@ class RoutePreviewViewModel(
                 d += 100.0
             }
         }
-        _state.value = s.copy(outside = outside, outsideOf = leaving ?: registry.primary?.info?.name)
+        _state.value = s.copy(outside = outside, outsideOf = leaving ?: registry.primary?.info?.name, outsideLocal = routedLocally)
     }
 
     fun select(i: Int) {

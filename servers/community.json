@@ -3,6 +3,7 @@
     "name": "Georgia Community",
     "address": "https://georgia.privatenav.example",
     "area": "Georgia, USA",
+    "kind": "full",
     "coverage": {
       "type": "Polygon",
       "coordinates": [[

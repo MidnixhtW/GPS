@@ -118,11 +118,13 @@
     <string name="go">Go</string>
     <string name="route_outside_title">Part of this trip is outside %1$s\'s area</string>
     <string name="route_outside_body">Directions keep working there. Reports, traffic and rerouting stop at the edge.</string>
+    <string name="route_outside_body_local">Directions and rerouting keep working there, from your map on this phone. Reports and traffic stop at the edge.</string>
     <string name="add_another_server">Add another server</string>
     <string name="route_error_server">Couldn\'t find a route. %1$s didn\'t answer.</string>
     <string name="route_error_server_unnamed">Couldn\'t find a route. The server didn\'t answer.</string>
     <string name="route_error_map">Your %1$s map couldn\'t give directions. Open Maps to update it or download it again.</string>
     <string name="route_error_map_unnamed">Your map couldn\'t give directions. Open Maps to update it or download it again.</string>
+    <string name="maps_routing_broken">This map can\'t give directions on this phone. The map and search still work. Update it or download it again.</string>
     <string name="route_error_engine">Directions from your maps aren\'t working on this phone. The map and search still work.</string>
     <string name="open_maps">Open Maps</string>
     <string name="route_error_local">Couldn\'t get directions from your %1$s map. Try again.</string>
@@ -226,6 +228,8 @@
     <string name="covers_map">Covers the area shown on the map.</string>
     <string name="add_this_server">Add this server</string>
     <string name="community_list">Community list</string>
+    <string name="community_kind_full">Full server: maps, search, routes, reports and traffic</string>
+    <string name="community_kind_hub">Hub: reports and traffic only</string>
     <string name="add">Add</string>
     <string name="added">Added</string>
     <string name="servers_footer">This list comes with the app. Adding a server contacts only that server.</string>

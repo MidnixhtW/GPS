@@ -55,6 +55,8 @@ data class MapsUi(
     val trustedKeys: List<TrustedKey> = emptyList(),
     val sourceUrl: String? = null,
     val checkedAt: Long? = null,
+    /** False once the on-device routing engine failed to load in this process: no map gives directions here. */
+    val engineAvailable: Boolean = true,
 )
 
 /**
@@ -83,6 +85,7 @@ class MapsViewModel(
             trustedKeys = s.trustedKeys,
             sourceUrl = s.packSourceUrl,
             checkedAt = s.packsCheckedAt,
+            engineAvailable = graph.engineCache.available,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MapsUi())
 

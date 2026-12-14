@@ -175,6 +175,21 @@ class SettingsTest {
         compose.onNodeWithText("This list comes with the app. Adding a server contacts only that server.").performScrollTo().assertExists()
     }
 
+    /** Spec §15.7: the community list says which entries are full servers and which are hubs only. */
+    @Test fun communityListShowsKind() {
+        // The bundled list's entry (full), and a hub-only entry, in one page.
+        val hub = org.privatenav.core.server.CommunityEntry("Macon Hub", "https://hub.example.org", "Macon, Georgia", kotlinx.serialization.json.buildJsonObject {}, kind = "hub")
+        compose.setContent {
+            PrivateNavTheme(false) {
+                androidx.compose.foundation.layout.Column {
+                    (vm.community + hub).forEach { CommunityRow(it, added = false, checking = false, error = null, onAdd = {}) }
+                }
+            }
+        }
+        compose.onNodeWithText("Full server: maps, search, routes, reports and traffic").assertExists()
+        compose.onNodeWithText("Hub: reports and traffic only").assertExists()
+    }
+
     @Test fun addByAddressShowsFoundCard() {
         withPrimary()
         showServers()

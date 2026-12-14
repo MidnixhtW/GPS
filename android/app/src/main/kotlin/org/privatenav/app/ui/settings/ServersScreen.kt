@@ -33,6 +33,7 @@ import org.privatenav.app.ui.onboarding.checkMessage
 import org.privatenav.app.ui.theme.LocalPnPalette
 import org.privatenav.app.ui.theme.PnType
 import org.privatenav.core.server.CheckResult
+import org.privatenav.core.server.CommunityEntry
 import org.privatenav.core.server.Server
 
 @Composable
@@ -111,22 +112,36 @@ fun ServersScreen(vm: SettingsViewModel, onBack: () -> Unit) = SubPage(stringRes
 
     Section(stringResource(R.string.community_list))
     vm.community.forEach { entry ->
-        val added = servers.any { it.address == entry.address }
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(entry.name, style = PnType.body.copy(fontWeight = PnType.title.fontWeight))
-                Text(entry.area, style = PnType.label, color = p.onSurface2)
-                errors[entry.address]?.let { Text(checkMessage(it) ?: "", style = PnType.label) }
-                if (checking == entry.address) Text(stringResource(R.string.checking), style = PnType.label)
-            }
-            if (added) {
-                Text(stringResource(R.string.added), style = PnType.label, modifier = Modifier.padding(horizontal = 12.dp))
-            } else {
-                OutlinedButton({ vm.addCommunity(entry) }, enabled = checking == null, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.add))
-                }
+        CommunityRow(
+            entry,
+            added = servers.any { it.address == entry.address },
+            checking = checking == entry.address,
+            error = errors[entry.address],
+            enabled = checking == null,
+            onAdd = { vm.addCommunity(entry) },
+        )
+    }
+    Text(stringResource(R.string.servers_footer), style = PnType.label, color = p.onSurface2)
+}
+
+/** One entry of the bundled community list: its name, area, whether it is a full server or a hub only, and Add. */
+@Composable
+fun CommunityRow(entry: CommunityEntry, added: Boolean, checking: Boolean, error: CheckResult?, enabled: Boolean = true, onAdd: () -> Unit) {
+    val p = LocalPnPalette.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(entry.name, style = PnType.body.copy(fontWeight = PnType.title.fontWeight))
+            Text(entry.area, style = PnType.label, color = p.onSurface2)
+            Text(stringResource(if (entry.isHubOnly) R.string.community_kind_hub else R.string.community_kind_full), style = PnType.label, color = p.onSurface2)
+            error?.let { Text(checkMessage(it) ?: "", style = PnType.label) }
+            if (checking) Text(stringResource(R.string.checking), style = PnType.label)
+        }
+        if (added) {
+            Text(stringResource(R.string.added), style = PnType.label, modifier = Modifier.padding(horizontal = 12.dp))
+        } else {
+            OutlinedButton(onAdd, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.add))
             }
         }
     }
-    Text(stringResource(R.string.servers_footer), style = PnType.label, color = p.onSurface2)
 }

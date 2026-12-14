@@ -188,6 +188,27 @@ class MapsScreenTest {
         compose.onNodeWithText("The new Georgia map didn't pass its checks. Still using the map from January 2, 2027.").assertExists()
     }
 
+    /** P2 re-review N6: a map that failed its directions check at install says so here, not only on route preview. */
+    @Test fun routingBrokenMapSaysSo() {
+        val pack = installFixturePack(File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "rb-${System.nanoTime()}"), fx)
+        val state = mutableStateOf(MapsUi(installed = listOf(pack)))
+        compose.setContent { Themed { MapsContent(state.value) {} } }
+        val line = "This map can't give directions on this phone. The map and search still work. Update it or download it again."
+        compose.onNodeWithText(line).assertDoesNotExist()
+        state.value = MapsUi(installed = listOf(pack.copy(routingBroken = true)))
+        compose.onNodeWithText(line).assertExists()
+    }
+
+    @Test fun engineUnavailableSaysSo() {
+        val pack = installFixturePack(File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "eu-${System.nanoTime()}"), fx)
+        val state = mutableStateOf(MapsUi(installed = listOf(pack)))
+        compose.setContent { Themed { MapsContent(state.value) {} } }
+        val line = "Directions from your maps aren't working on this phone. The map and search still work."
+        compose.onNodeWithText(line).assertDoesNotExist()
+        state.value = MapsUi(installed = listOf(pack), engineAvailable = false)
+        compose.onNodeWithText(line).assertExists()
+    }
+
     @Test fun failureMessages() {
         val ui = MapsUi(job = PackJob.Failed("georgia", org.privatenav.core.pack.PackInstallException.Reason.NOT_ENOUGH_SPACE), jobEntry = big)
         val state = mutableStateOf(ui)

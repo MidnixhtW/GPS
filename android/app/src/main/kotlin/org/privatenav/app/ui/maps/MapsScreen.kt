@@ -122,6 +122,7 @@ fun MapsContent(ui: MapsUi, on: (MapsEvent) -> Unit) {
 
             Section(stringResource(R.string.maps_on_phone))
             if (ui.installed.isEmpty()) Text(stringResource(R.string.maps_none), style = PnType.body, color = p.onSurface2)
+            if (ui.installed.isNotEmpty() && !ui.engineAvailable) Text(stringResource(R.string.route_error_engine), style = PnType.body)
             ui.installed.forEach { pack ->
                 val update = ui.available?.firstOrNull { it.id == pack.id && PackFormat.compareVersions(it.version, pack.version) > 0 }
                 PackCard(pack, update, busy = MapsViewModel.jobId(ui.job) == pack.id && ui.job is PackJob.Running, on)
@@ -188,6 +189,7 @@ private fun PackCard(pack: InstalledPack, update: CatalogEntry?, busy: Boolean, 
             Text(name, style = PnType.title)
             Text(stringResource(R.string.maps_card_line, MapsFormat.date(pack.manifest.builtAt), MapsFormat.exact(size)), style = PnType.label, color = p.onSurface2)
             update?.let { Text(stringResource(R.string.maps_update_available, MapsFormat.date(it.version)), style = PnType.label, color = p.guide) }
+            if (pack.routingBroken) Text(stringResource(R.string.maps_routing_broken), style = PnType.label)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (update != null) {

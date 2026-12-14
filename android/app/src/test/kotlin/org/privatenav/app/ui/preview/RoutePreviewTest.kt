@@ -162,6 +162,30 @@ class RoutePreviewTest {
         compose.onNodeWithText("Part of this trip is outside Georgia Community's area").assertExists()
     }
 
+    /** P2 review minor 10: a route from the phone's map keeps rerouting past the hub's edge; only reports and traffic stop. */
+    @Test fun outsideBannerForALocalRoute() {
+        org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks())
+        awaitTrue { graph.packManager.registry.value.packs.isNotEmpty() }
+        val half = """{"type":"Polygon","coordinates":[[[-85.0,33.0],[-84.0,33.0],[-84.0,33.76],[-85.0,33.76],[-85.0,33.0]]]}"""
+        val vm = vm(coverage = half)
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        assertTrue(vm.state.value.outside)
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("Part of this trip is outside Georgia Community's area").assertExists()
+        compose.onNodeWithText("Directions and rerouting keep working there, from your map on this phone. Reports and traffic stop at the edge.").assertExists()
+        compose.onNodeWithText("Directions keep working there. Reports, traffic and rerouting stop at the edge.").assertDoesNotExist()
+    }
+
+    @Test fun outsideBannerForAServerRouteKeepsV1Copy() {
+        val half = """{"type":"Polygon","coordinates":[[[-85.0,33.0],[-84.0,33.0],[-84.0,33.76],[-85.0,33.76],[-85.0,33.0]]]}"""
+        val vm = vm(coverage = half)
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("Directions keep working there. Reports, traffic and rerouting stop at the edge.").assertExists()
+    }
+
     @Test fun insideHasNoBanner() {
         val vm = vm()
         fake.routes = listOf(summary(lineA, 600.0))
