@@ -49,6 +49,7 @@ fun NavigationScreen(
     val s by vm.state.collectAsState()
     KeepScreenOnDisposableEffect()
     NavContent(
+        reducedMotion = org.privatenav.app.ui.components.LocalReducedMotion.current,
         s = s,
         map = map,
         nowMs = nowMs(),
@@ -103,7 +104,7 @@ fun NavContent(
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
     onScrim: (() -> Unit)? = null,
-) {
+) = org.privatenav.app.ui.components.CappedFontScale {
     val p = LocalPnPalette.current
     val name = s.serverName ?: ""
     Box(Modifier.fillMaxSize()) {

@@ -55,13 +55,16 @@ class MainActivity : ComponentActivity() {
             val router by shell.router.collectAsState()
             val settings by graph.settings.collectAsState()
             val dark = rememberDark(graph, settings)
+            val reduced = org.privatenav.app.ui.components.reducedMotion(this)
             PrivateNavTheme(dark) {
+                androidx.compose.runtime.CompositionLocalProvider(org.privatenav.app.ui.components.LocalReducedMotion provides reduced) {
                 Surface(color = LocalPnPalette.current.surface, modifier = Modifier.fillMaxSize()) {
                     router?.let { r ->
                         val stack by r.stack.collectAsState()
                         BackHandler(enabled = true) { if (!r.back()) finish() }
                         AppContent(graph, r, stack.last())
                     } ?: Box(Modifier.fillMaxSize())
+                }
                 }
             }
         }

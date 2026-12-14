@@ -106,6 +106,14 @@ class NavigationViewModel(
 
     private var started = false
 
+    private val _haptics = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** One event per spoken maneuver; the screen turns it into a short vibration. */
+    val haptics: kotlinx.coroutines.flow.SharedFlow<Unit> = _haptics
+
+    fun maneuverPlayed() {
+        _haptics.tryEmit(Unit)
+    }
+
     /** One-tap reporting at the driver's position; the tone respects voice mode and mute. */
     val report = org.privatenav.app.ui.report.ReportController(
         graph, this.scope,

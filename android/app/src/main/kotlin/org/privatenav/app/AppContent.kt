@@ -153,6 +153,7 @@ private fun NavRoute(graph: AppGraph, router: AppRouter) {
                         currentCue = { nav.state.value.drive.cue },
                         units = { graph.settings.value.units },
                         mode = { graph.settings.value.voiceMode },
+                        onManeuverPlayed = nav::maneuverPlayed,
                     ),
                 )
                 nav.start()
@@ -164,6 +165,10 @@ private fun NavRoute(graph: AppGraph, router: AppRouter) {
     val reports by graph.reportRepository.reports.collectAsState()
     val line by graph.driveSource.routeLine.collectAsState()
     val reportState by vm.report.state.collectAsState()
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(vm) {
+        vm.haptics.collect { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+    }
     NavigationScreen(
         vm = vm,
         map = { m -> LiveMap(graph, mapState, uiState = ui, modifier = m, reports = reports) },
