@@ -12,16 +12,26 @@ Copy `hub.example.toml` and edit it. Fields:
 - `name`: display name shown in `/.well-known/private-nav`.
 - `listen`: address to bind, e.g. `0.0.0.0:8080`.
 - `database`: path of the SQLite file holding reports and official incidents.
+- `source` (optional): URL where users can get this hub's source code. It is
+  published as `source` in `/.well-known/private-nav`, which is how the hub
+  offers its source to network users under AGPL-3.0 section 13. If you run a
+  modified hub, point it at your modified source.
 - `trust_proxy` (optional, default false): set true only behind a reverse
   proxy you control; the client IP for rate limiting is then the last
-  `X-Forwarded-For` entry.
+  `X-Forwarded-For` entry. Anyone who can reach the hub directly can forge
+  that header, so with `trust_proxy = true` the hub's port must be reachable
+  only by the proxy (see Run).
 - `[coverage]`: GeoJSON Polygon or MultiPolygon (`[lon, lat]` order) for the
   area this hub covers.
 - `[services]`: `routing`, `tiles` and `search` URLs that apps should use with
   this hub.
 - `[[feeds]]` (optional, repeatable): official WZDx v4 feeds with `kind =
-  "wzdx"`, `name`, `url` and an optional `api_key`. Feeds are polled every
-  5 minutes; if a feed fails, its last good incidents are kept.
+  "wzdx"`, `name`, `url` and an optional `api_key`. Feed names must be
+  unique. Feeds are polled every 5 minutes; if a feed fails, its last good
+  incidents are kept, but a feed with no successful fetch for 24 hours has its
+  incidents dropped. A response that has features but none the hub can use is
+  treated as a failure. Incidents of a feed removed from the config are
+  deleted at startup.
 
 ## Run
 
@@ -42,6 +52,27 @@ With Docker:
 Set `database = "/var/lib/private-nav/hub.db"` in the config so reports live
 on the volume. The container runs as a non-root user.
 
+Behind a reverse proxy with `trust_proxy = true`, publish the port on
+loopback only, so that only the proxy on the same host can reach it:
+
+    docker run -p 127.0.0.1:8080:8080 ...
+
+Otherwise clients could connect directly and forge `X-Forwarded-For` to dodge
+rate limits.
+
+## API notes
+
+- `POST /v1/reports` returns `201` with `{"id": ...}`. If the report is
+  within 50 m of an active report of the same type, it is merged into that
+  report as a confirmation and the response carries the existing report's id
+  rather than a new one.
+- Known v1 limit: there are no accounts, so the hub cannot tell who sent a
+  confirmation. One phone can confirm its own report (by reporting it again
+  or voting "still there"), which makes it visible. Reports still expire
+  (2 hours, 4 hours for closures and construction, counted from the last
+  confirmation), "gone" votes remove them, and rate limits cap how many
+  reports and votes one IP address can send, which limits the damage.
+
 ## What this server can see
 
 Version 1 trusts the operator to run the hub as shipped, with logging off.
@@ -56,7 +87,9 @@ Even so, the server necessarily sees:
   IP address each request comes from.
 
 What the hub stores: reports (type, location rounded to about 10 m, time
-rounded to the minute) in SQLite until they expire, and per-minute speed
+rounded to the minute) in SQLite until they expire (SQLite's `secure_delete`
+is on, so deleted reports are overwritten in the file rather than left
+recoverable), and per-minute speed
 counts per road segment in memory only. Rate-limit counters are keyed by a
 hash of the client IP and an hourly random salt, held in memory only.
 
