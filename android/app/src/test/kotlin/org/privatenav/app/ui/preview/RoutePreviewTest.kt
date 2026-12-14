@@ -3,7 +3,12 @@ package org.privatenav.app.ui.preview
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,6 +99,44 @@ class RoutePreviewTest {
         vm.loadAndWait()
         assertEquals(listOf("1 crash reported"), vm.state.value.cards[0].chips)
         assertEquals(listOf("No reports."), vm.state.value.cards[1].chips)
+    }
+
+    /** Owner audit R4: the options sheet has a scrim, and system back closes the sheet before leaving preview. */
+    @Test fun backClosesOptionsSheetFirst() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        var leftPreview = 0
+        var dispatcher: androidx.activity.OnBackPressedDispatcher? = null
+        compose.setContent {
+            dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            // Stands in for MainActivity's router back handler, registered before the screen.
+            androidx.activity.compose.BackHandler { leftPreview++ }
+            PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, { leftPreview++ }, {}, {}) }
+        }
+        compose.onNodeWithContentDescription("Route options").performClick()
+        compose.onNodeWithText("Avoid tolls").assertIsDisplayed()
+        compose.onNodeWithTag("options-scrim").assertExists()
+
+        compose.runOnIdle { dispatcher!!.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Avoid tolls").assertDoesNotExist()
+        assertEquals("back only closed the sheet", 0, leftPreview)
+
+        compose.runOnIdle { dispatcher!!.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, leftPreview)
+    }
+
+    @Test fun tappingTheScrimClosesOptionsSheet() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithContentDescription("Route options").performClick()
+        compose.onNodeWithTag("options-scrim").performTouchInput { click(androidx.compose.ui.geometry.Offset(10f, 10f)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Avoid tolls").assertDoesNotExist()
     }
 
     @Test fun outsideBanner() {

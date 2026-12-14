@@ -1,5 +1,8 @@
 package org.privatenav.app.ui.preview
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +32,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.privatenav.app.R
@@ -128,6 +135,15 @@ fun RoutePreviewScreen(
                 }
             }
             if (optionsOpen) {
+                // System back closes the sheet first; the preview and its added stops stay (audit R4, H3).
+                BackHandler { optionsOpen = false }
+                // Scrim: dims the preview behind the sheet; a tap on it closes the sheet like Done.
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .pointerInput(Unit) { detectTapGestures { optionsOpen = false } }
+                        .clearAndSetSemantics { testTag = "options-scrim" },
+                )
                 Box(Modifier.align(Alignment.BottomCenter).semantics { liveRegion = LiveRegionMode.Polite }) {
                     RouteOptionsSheet(s.options, vm::setOptions) { optionsOpen = false }
                 }
