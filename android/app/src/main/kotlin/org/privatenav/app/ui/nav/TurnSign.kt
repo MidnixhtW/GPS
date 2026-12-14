@@ -1,5 +1,6 @@
 package org.privatenav.app.ui.nav
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import org.privatenav.app.R
 import org.privatenav.app.routing.DriveState
 import org.privatenav.app.routing.Lane
 import org.privatenav.app.ui.theme.LocalPnPalette
+import org.privatenav.app.ui.theme.PnPalette
 import org.privatenav.app.ui.theme.PnType
 import org.privatenav.core.format.Distances
 import org.privatenav.core.settings.Units
@@ -93,9 +95,23 @@ fun TurnSign(drive: DriveState, units: Units, modifier: Modifier = Modifier) {
     }
 }
 
+/** Lane row colors on the guide sign (design section 4: the active lane is filled). */
+data class LaneColors(val activeFill: Color, val activeArrow: Color, val inactive: Color) {
+    companion object {
+        fun of(p: PnPalette) = LaneColors(
+            activeFill = p.onGuide,
+            activeArrow = p.guide,
+            inactive = p.onGuide.copy(alpha = INACTIVE_ALPHA),
+        )
+
+        /** About 4:1 on the sign in both themes; 0.45-0.5 was 2.6:1 (audit R2). */
+        const val INACTIVE_ALPHA = 0.7f
+    }
+}
+
 @Composable
 fun LaneRow(lanes: List<Lane>, modifier: Modifier = Modifier) {
-    val p = LocalPnPalette.current
+    val c = LaneColors.of(LocalPnPalette.current)
     val advice = laneAdvice(lanes.map { it.active })
     Row(
         modifier.semantics { advice?.let { contentDescription = it }; testTag = "lanes" },
@@ -103,9 +119,11 @@ fun LaneRow(lanes: List<Lane>, modifier: Modifier = Modifier) {
     ) {
         lanes.forEach { lane ->
             val dir = lane.activeDirection ?: lane.directions.firstOrNull()
+            val shape = RoundedCornerShape(8.dp)
             Box(
                 Modifier.size(40.dp)
-                    .border(1.5.dp, if (lane.active) Color.White else p.onGuide.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .then(if (lane.active) Modifier.background(c.activeFill, shape) else Modifier)
+                    .border(1.5.dp, if (lane.active) c.activeFill else c.inactive, shape)
                     .semantics {
                         testTag = "lane"
                         if (lane.active) stateDescription = "Use this lane"
@@ -115,7 +133,7 @@ fun LaneRow(lanes: List<Lane>, modifier: Modifier = Modifier) {
                 Icon(
                     painterResource(R.drawable.ic_arrow),
                     contentDescription = null,
-                    tint = if (lane.active) Color.White else p.onGuide.copy(alpha = 0.45f),
+                    tint = if (lane.active) c.activeArrow else c.inactive,
                     modifier = Modifier.size(28.dp).rotate(laneDegrees(dir)),
                 )
             }
