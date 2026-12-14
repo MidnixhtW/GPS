@@ -247,4 +247,8 @@
     <string name="wws_see">The server sees your searches and route requests when you make them.</string>
     <string name="wws_logs_off">%1$s says it\'s set to keep no logs, but whoever runs it could change that. Choose a server run by people you trust.</string>
     <string name="wws_logs_on">%1$s doesn\'t say its logs are off, so it may keep your searches and route requests. Choose a server run by people you trust.</string>
+    <string name="camera_speed">Speed camera</string>
+    <string name="camera_red_light">Red-light camera</string>
+    <string name="camera_in">%1$s in %2$s</string>
+    <string name="camera_limit">Limit %1$d %2$s</string>
 </resources>

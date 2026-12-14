@@ -22,17 +22,33 @@ class FakeChecker(var answers: (String) -> CheckResult = { CheckResult.Unreachab
 /** A square coverage around Atlanta. */
 const val ATLANTA_SQUARE = """{"type":"Polygon","coordinates":[[[-85.0,33.0],[-84.0,33.0],[-84.0,34.5],[-85.0,34.5],[-85.0,33.0]]]}"""
 
-fun serverInfo(name: String, base: String, logsOff: Boolean = true, coverage: String = ATLANTA_SQUARE, segments: Boolean = false): ServerInfo =
+fun serverInfo(
+    name: String,
+    base: String,
+    logsOff: Boolean = true,
+    coverage: String = ATLANTA_SQUARE,
+    segments: Boolean = false,
+    places: Boolean = false,
+    cameras: Boolean? = null,
+): ServerInfo =
     ServerJson.decodeFromString(
         ServerInfo.serializer(),
         """{"name":"$name","version":"1","coverage":$coverage,
-           "services":{"routing":"$base/route-svc","tiles":"$base/tiles","search":"$base/search"${if (segments) ""","segments":"$base/segments"""" else ""}},
+           "services":{"routing":"$base/route-svc","tiles":"$base/tiles","search":"$base/search"${if (segments) ""","segments":"$base/segments"""" else ""}${if (places) ""","places":"$base/places/2026-12-01"""" else ""}},
+           ${cameras?.let { """"features":{"camera_alerts":$it},""" } ?: ""}
            ${if (segments) """"map_data":{"version":"2026-12-01","state":"Georgia"},""" else ""}
            "privacy":{"access_logs":${!logsOff},"accounts":false}}""",
     )
 
-fun testServer(name: String = "Georgia Community", base: String = "https://georgia.privatenav.example", logsOff: Boolean = true, coverage: String = ATLANTA_SQUARE, segments: Boolean = false): Server =
-    Server.from(base.trimEnd('/'), serverInfo(name, base.trimEnd('/'), logsOff, coverage, segments))!!
+fun testServer(
+    name: String = "Georgia Community",
+    base: String = "https://georgia.privatenav.example",
+    logsOff: Boolean = true,
+    coverage: String = ATLANTA_SQUARE,
+    segments: Boolean = false,
+    places: Boolean = false,
+    cameras: Boolean? = null,
+): Server = Server.from(base.trimEnd('/'), serverInfo(name, base.trimEnd('/'), logsOff, coverage, segments, places, cameras))!!
 
 fun testGraph(checker: FakeChecker = FakeChecker(), nowMs: () -> Long = System::currentTimeMillis): AppGraph =
     AppGraph(ApplicationProvider.getApplicationContext<Application>(), "t-" + UUID.randomUUID(), checker, nowMs)

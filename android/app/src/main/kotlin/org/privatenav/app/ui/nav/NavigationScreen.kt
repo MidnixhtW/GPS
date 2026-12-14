@@ -163,6 +163,7 @@ fun NavContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TurnSign(s.drive, s.units)
+            s.camera?.let { CameraSign(it, s.units) }
             s.pill?.let { pill ->
                 Surface(
                     color = p.onSurface,

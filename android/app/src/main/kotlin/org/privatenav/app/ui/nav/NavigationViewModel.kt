@@ -59,6 +59,8 @@ data class NavUi(
     val toast: String? = null,
     val serverName: String? = null,
     val destinationName: String? = null,
+    /** The nearest speed or red-light camera ahead, when camera alerts are on and the server offers them. */
+    val camera: org.privatenav.core.nav.CameraAlert? = null,
 )
 
 /**
@@ -96,6 +98,7 @@ class NavigationViewModel(
     private var ended = false
     private var toastJob: Job? = null
     private var backInAreaUntil = 0L
+    private val cameras = org.privatenav.core.nav.CameraAlerts()
 
     val queue = SpeedUploadQueue(
         scope = this.scope,
@@ -171,6 +174,7 @@ class NavigationViewModel(
 
         matchSpeed(fix)
         checkStillThere()
+        checkCameras(fix.at)
 
         val d = drive.drive.value
         val o = overspeed.update(d.speedKmh, d.limitKmh, nowMs())
@@ -214,6 +218,25 @@ class NavigationViewModel(
         val c = StillThere.candidate(line, along, graph.reportRepository.reports.value, asked, graph.reportRepository.ownIds.value) ?: return
         asked += c.first.id
         arbiter.offer(Prompt.StillThere(c.first, c.second))
+    }
+
+    /**
+     * Cameras come from the place tiles already fetched for the trip; nothing extra is asked. Shown only when the
+     * user turned alerts on and the server covering this spot says its area allows them.
+     */
+    private fun checkCameras(at: LatLng) {
+        val allowed = graph.settings.value.cameraAlerts &&
+            graph.serverRepository.registry.value.serverFor(at)?.info?.features?.cameraAlerts == true
+        val line = drive.routeLine.value
+        val along = drive.drive.value.alongM
+        if (!allowed || line == null || along == null) {
+            if (_state.value.camera != null) _state.value = _state.value.copy(camera = null)
+            return
+        }
+        val places = graph.reportRepository.places.value
+        val fresh = cameras.newAlert(line, along, places)
+        if (fresh != null) speak(PhraseAssembler.camera(fresh.poi.kind), alert = true)
+        _state.value = _state.value.copy(camera = fresh ?: cameras.next(line, along, places))
     }
 
     // --- drive state ------------------------------------------------------------------------------
@@ -384,6 +407,7 @@ class NavigationViewModel(
         queue.tripEnded()
         player.stop()
         arbiter.clear()
+        cameras.reset()
         graph.closures.value = emptyList()
         graph.reportRepository.beginTrip()
         val stops = graph.tripStops.value
@@ -403,7 +427,8 @@ class NavigationViewModel(
         graph.tripStops.value = emptyList()
         graph.endedTrip.value = null
         graph.reportRepository.beginTrip()
-        _state.value = _state.value.copy(arrived = true, prompt = null, pill = null)
+        cameras.reset()
+        _state.value = _state.value.copy(arrived = true, prompt = null, pill = null, camera = null)
     }
 
     /** "Done" on the arrival card. */
