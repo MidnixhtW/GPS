@@ -105,13 +105,7 @@ fun MapsContent(ui: MapsUi, on: (MapsEvent) -> Unit) {
                     when (m) {
                         is MapsMessage.Deleted -> stringResource(R.string.maps_deleted, m.name)
                         is MapsMessage.Installed -> stringResource(R.string.maps_installed, m.name)
-                        is MapsMessage.ImportFailed -> when (m.reason) {
-                            PackInstallException.Reason.BAD_SIGNATURE -> stringResource(R.string.pack_bad_signature)
-                            PackInstallException.Reason.OLDER_PACK, PackInstallException.Reason.OLDER_CATALOG -> stringResource(R.string.pack_older)
-                            PackInstallException.Reason.INCOMPATIBLE -> stringResource(R.string.pack_incompatible)
-                            PackInstallException.Reason.NOT_ENOUGH_SPACE -> stringResource(R.string.pack_no_space_import)
-                            else -> stringResource(R.string.pack_damaged)
-                        }
+                        is MapsMessage.ImportFailed -> importFailedText(m.reason)
                         MapsMessage.DownloadNotStarted -> stringResource(R.string.maps_download_not_started)
                     },
                     style = PnType.body,
@@ -286,4 +280,14 @@ private fun JobCard(ui: MapsUi, on: (MapsEvent) -> Unit) {
             PackJob.Idle -> Unit
         }
     }
+}
+
+/** Why an imported map file wasn't installed, in the design's words. */
+@Composable
+fun importFailedText(reason: PackInstallException.Reason?): String = when (reason) {
+    PackInstallException.Reason.BAD_SIGNATURE -> stringResource(R.string.pack_bad_signature)
+    PackInstallException.Reason.OLDER_PACK, PackInstallException.Reason.OLDER_CATALOG -> stringResource(R.string.pack_older)
+    PackInstallException.Reason.INCOMPATIBLE -> stringResource(R.string.pack_incompatible)
+    PackInstallException.Reason.NOT_ENOUGH_SPACE -> stringResource(R.string.pack_no_space_import)
+    else -> stringResource(R.string.pack_damaged)
 }

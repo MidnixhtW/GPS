@@ -120,6 +120,23 @@ class PackManagerTest {
         Unit
     }
 
+    /**
+     * First run (spec §15.1): the bundled snapshot names the pack but may be out of date. A download started from it
+     * contacts no one until its worker runs (on Wi-Fi), and the worker then installs what the live signed catalog lists.
+     */
+    @Test fun snapshotDownloadReadsTheLiveCatalogWhenItRuns() = runBlocking {
+        val live = fx.pack(version = "2027-02-01")
+        server.publish(fx, listOf(live))
+        val stale = fx.pack().entry // the snapshot's 2027-01-02, no longer published
+        accept()
+        manager.download(stale, overMobileData = false, fromSnapshot = true)
+        assertEquals(0, server.requests.size)
+        WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(workInfo("georgia").id)
+        withTimeout(20_000) { manager.registry.first { !it.isEmpty } }
+        assertEquals("2027-02-01", manager.registry.value.packs.single().version)
+        assertTrue(server.requests.first().first.endsWith("catalog.json"))
+    }
+
     @Test fun wifiOnlyConstraintUnmetered() = runBlocking {
         val entry = fx.pack().entry
         accept()

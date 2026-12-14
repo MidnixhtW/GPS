@@ -6,13 +6,31 @@
     <!-- Welcome -->
     <string name="welcome_title">Private Nav</string>
     <string name="welcome_tagline">Directions that don\'t track you</string>
-    <string name="welcome_body">Turn-by-turn directions, live traffic and hazard reports from other drivers.</string>
+    <string name="welcome_body">Maps, search and directions run on this phone.</string>
     <string name="welcome_no_account">No account, no phone number, no email.</string>
     <string name="welcome_no_ads">No ads, no tracking, no trip history.</string>
     <string name="welcome_start">Get started</string>
     <string name="welcome_foss">Free and open source</string>
 
     <!-- Choose a server -->
+    <string name="getmap_title">Get your map</string>
+    <string name="getmap_body">Your map lives on this phone, so search and directions work without a server. Pick the state you drive in.</string>
+    <string name="getmap_import_sub">A .pnpack file you got some other way</string>
+    <string name="getmap_own">I use my own server</string>
+    <string name="getmap_own_sub">Set up the app with a full Private Nav server</string>
+    <string name="getmap_footer">This list comes with the app. Reading it contacts no one.</string>
+    <string name="getmap_get">Get the %1$s map</string>
+    <string name="getmap_disabled">Choose a map</string>
+    <string name="getmap_none">No maps come with this copy of the app. Import a map file, or use your own server.</string>
+    <string name="rt_title">Reports and traffic</string>
+    <string name="rt_optional">Optional</string>
+    <string name="rt_body">Add a hub to see hazard reports and live traffic from other drivers. Optional. Everything else works without one.</string>
+    <string name="rt_community">Community hubs</string>
+    <string name="rt_add_by_address">Add by address</string>
+    <string name="rt_add_by_address_sub">Type a hub\'s address</string>
+    <string name="rt_address">Hub address</string>
+    <string name="rt_footer">This list comes with the app. Adding a hub contacts only that hub.</string>
+    <string name="rt_done">Done</string>
     <string name="choose_title">Choose a server</string>
     <string name="choose_body">Your server gives you maps, search, routes and reports. Pick one that covers where you drive. You can change it later.</string>
     <string name="choose_other">Use another server</string>

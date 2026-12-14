@@ -137,8 +137,10 @@ class PackManager(
     /**
      * Queues the download as unique work "pack-<id>"; Wi-Fi only unless the user allowed mobile data for it. The work
      * is bound to the current source, whose sheet must have been accepted (else [DisclosureNeeded], nothing queued).
+     * [fromSnapshot]: [entry] comes from the snapshot bundled with the app (first run, spec §15.1), so the worker reads
+     * the source's live signed catalog first and installs the version it lists for that pack.
      */
-    fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false) {
+    fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false, fromSnapshot: Boolean = false) {
         val src = source()
         if (needsDisclosure(src)) throw DisclosureNeeded(src)
         entries[entry.id] = entry
@@ -151,6 +153,7 @@ class PackManager(
                     PackWorker.KEY_ENTRY to ServerJson.encodeToString(CatalogEntry.serializer(), entry),
                     PackWorker.KEY_OLDER to allowOlder,
                     PackWorker.KEY_SOURCE to src.catalogUrl.toString(),
+                    PackWorker.KEY_SNAPSHOT to fromSnapshot,
                 ),
             )
             .addTag(TAG)
@@ -298,14 +301,24 @@ class PackManager(
      * install is refused before any request.
      */
     internal suspend fun runInstall(
-        entry: CatalogEntry,
+        queued: CatalogEntry,
         sourceUrl: String? = source().catalogUrl.toString(),
         allowOlder: Boolean = false,
+        fromSnapshot: Boolean = false,
         progress: (InstallProgress) -> Unit,
     ): Boolean {
         val src = source()
         if (sourceUrl == null || src.catalogUrl.toString() != sourceUrl || needsDisclosure(src)) {
-            (_job.value as? PackJob.Running)?.takeIf { it.id == entry.id }?.let { _job.value = PackJob.Idle }
+            (_job.value as? PackJob.Running)?.takeIf { it.id == queued.id }?.let { _job.value = PackJob.Idle }
+            return false
+        }
+        val entry = if (!fromSnapshot) queued else try {
+            availablePacks().firstOrNull { it.id == queued.id } ?: throw PackInstallException(PackInstallException.Reason.BAD_FORMAT)
+        } catch (e: PackInstallException) {
+            _job.value = PackJob.Failed(queued.id, e.reason)
+            return false
+        } catch (_: IOException) {
+            _job.value = PackJob.Failed(queued.id, PackInstallException.Reason.DOWNLOAD)
             return false
         }
         entries[entry.id] = entry

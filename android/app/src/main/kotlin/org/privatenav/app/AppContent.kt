@@ -24,6 +24,8 @@ import org.privatenav.app.ui.nav.NavigationScreen
 import org.privatenav.app.ui.nav.NavigationViewModel
 import org.privatenav.app.ui.onboarding.AllowLocationScreen
 import org.privatenav.app.ui.onboarding.ChooseServerScreen
+import org.privatenav.app.ui.onboarding.GetMapScreen
+import org.privatenav.app.ui.onboarding.ReportsTrafficScreen
 import org.privatenav.app.ui.onboarding.OnboardingViewModel
 import org.privatenav.app.ui.onboarding.WelcomeScreen
 import org.privatenav.app.ui.preview.RoutePreviewScreen
@@ -52,9 +54,11 @@ fun AppContent(graph: AppGraph, router: AppRouter, entry: Entry, stores: EntrySt
 @Composable
 private fun ScreenContent(graph: AppGraph, router: AppRouter, screen: Screen) {
     when (screen) {
-        Screen.Welcome -> WelcomeScreen(onStart = { router.go(Screen.ChooseServer) })
+        Screen.Welcome -> WelcomeScreen(onStart = { router.go(Screen.GetMap) })
+        Screen.GetMap -> GetMapScreen(onboardingVm(graph, router), onOtherSource = { router.go(Screen.PackSource) })
         Screen.ChooseServer -> ChooseServerScreen(onboardingVm(graph, router))
         Screen.AllowLocation -> AllowLocationScreen(onboardingVm(graph, router), onWhatWeSend = { router.go(Screen.WhatWeSend) })
+        Screen.ReportsTraffic -> ReportsTrafficScreen(onboardingVm(graph, router))
         Screen.Map -> MapRoute(graph, router)
         is Screen.Search -> SearchScreen(
             viewModel(key = "search", factory = factory { SearchViewModel(graph, router, pickStop = screen.pickStop) }),

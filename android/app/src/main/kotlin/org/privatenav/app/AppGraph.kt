@@ -146,6 +146,19 @@ class AppGraph(
             emptyList()
         }
     }
+    /**
+     * The maps first run lists (spec §15.1): a copy of the published catalog bundled with the app, for names and sizes
+     * only. Reading it contacts no one; a download always reads the source's live signed catalog first.
+     */
+    val packSnapshot: List<org.privatenav.core.pack.CatalogEntry> by lazy {
+        try {
+            org.privatenav.core.pack.PackFormat.parseCatalog(app.assets.open("packs-catalog.json").use { it.readBytes() }).packs
+        } catch (_: java.io.IOException) {
+            emptyList()
+        } catch (_: IllegalStateException) {
+            emptyList()
+        }
+    }
     val serverRepository = ServerRepository(settingsStore, this.checker, allowlist)
     val serverHealth = ServerHealth()
 

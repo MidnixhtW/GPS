@@ -1,0 +1,21 @@
+{
+ "format": 1,
+ "updated": "2027-01-02T05:00:00Z",
+ "snapshot": true,
+ "packs": [
+  {
+   "id": "georgia",
+   "name": "Georgia",
+   "version": "2027-01-02",
+   "manifest": "../pack-georgia-2027-01-02/manifest.json",
+   "download_bytes": 905000000,
+   "disk_bytes": 1350000000,
+   "bbox": [
+    -86.0,
+    30.1,
+    -80.6,
+    35.2
+   ]
+  }
+ ]
+}

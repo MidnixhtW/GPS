@@ -11,8 +11,13 @@ import org.privatenav.core.places.Place
 
 sealed interface Screen {
     data object Welcome : Screen
+    /** First run, step 2 (spec §7.8): the bundled list of maps. */
+    data object GetMap : Screen
+    /** "I use my own server": the v1 server step. */
     data object ChooseServer : Screen
     data object AllowLocation : Screen
+    /** First run, the optional last step when no server was chosen: add a hub, or Not now. */
+    data object ReportsTraffic : Screen
     data object Map : Screen
     /** [pickStop]: opened by route preview's "Add stop"; a pick adds a stop instead of opening a preview. */
     data class Search(val pickStop: Boolean = false) : Screen

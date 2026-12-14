@@ -119,6 +119,8 @@ class A11yFixtures : java.io.Closeable {
     val planning: Map<String, @Composable () -> Unit> = linkedMapOf(
         "welcome" to { WelcomeScreen(onStart = {}) },
         "choose" to { ChooseServerScreen(onboarding) },
+        "get-map" to { org.privatenav.app.ui.onboarding.GetMapScreen(onboarding, onOtherSource = {}) },
+        "reports-traffic" to { org.privatenav.app.ui.onboarding.ReportsTrafficScreen(onboarding) },
         "location" to { AllowLocationScreen(onboarding, onWhatWeSend = {}) },
         "map" to { MapContent(state = mapState, map = { Box(it) }, nowMinute = 1_012) },
         "map-details" to { MapContent(state = mapState.copy(selected = crash), map = { Box(it) }, nowMinute = 1_012) },
