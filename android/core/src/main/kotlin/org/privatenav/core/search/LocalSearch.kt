@@ -116,12 +116,15 @@ class LocalSearch(
 
         /**
          * "{housenumber} {street}, {city}" for addresses, the city alone for places (their kind when the place is its
-         * own city), "{category}, {city}" otherwise. Missing parts are left out; null when nothing is left.
+         * own city), "{category}, {city}" otherwise ("Street" when a street has no category). Missing parts are left
+         * out; null when nothing is left.
          */
         fun detail(name: String, kind: String, housenumber: String?, street: String?, city: String?, category: String?): String? {
             val parts = when (kind) {
                 "address" -> listOf(listOfNotNull(housenumber, street).joinToString(" ").ifEmpty { null }, city)
                 "place" -> listOf(if (city == null || city.equals(name, ignoreCase = true)) category else city)
+                // The mockup's street rows read "Street, Atlanta"; the pipeline may leave their category empty.
+                "street" -> listOf(category ?: "Street", city)
                 else -> listOf(category, city)
             }
             return parts.filterNotNull().filter { it.isNotBlank() }.joinToString(", ").ifEmpty { null }

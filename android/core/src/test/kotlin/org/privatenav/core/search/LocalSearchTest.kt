@@ -102,8 +102,9 @@ class LocalSearchTest {
         assertEquals("Atlanta", s.search("buckhead", ATLANTA).first().detail)
         // A place that is its own city shows its kind, not its name again.
         assertEquals("City", s.search("atlanta", ATLANTA).first().detail)
-        // A street with no city, a POI with no category or city.
-        assertEquals(null, s.search("savannah hwy", ATLANTA).first().detail)
+        // A street with no category is a "Street" (the mockup's "Street, Atlanta"); a POI with no category or city.
+        assertEquals("Street", s.search("savannah hwy", ATLANTA).first().detail)
+        assertEquals("Street, Atlanta", s.search("ponce de leon ave", ATLANTA).first { it.name == "Ponce de Leon Ave" }.detail)
         assertEquals(null, s.search("unnamed kiosk", ATLANTA).first().detail)
         assertEquals(LatLng(33.8094, -84.3940), s.search("piedmont hospital", ATLANTA).first().at)
     }

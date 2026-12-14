@@ -73,7 +73,9 @@ for the app after the download.
 
 ## 6. Search
 
-Under 150 ms. "piedmont hospital", "123 peachtree st" and "hartsfield airport" find the right place. (P3.)
+Under 150 ms. "piedmont hospital", "123 peachtree st" and "hartsfield airport" find the right place. (P3.) On the
+fixture pack, `LocalSearchDeviceTest` checks that the bundled SQLite loads, has FTS5, passes the install check and
+finds "South Ave" (it logs the time; the real target needs the Georgia pack).
 
 | Device | Times | Results | Date |
 |---|---|---|---|
@@ -104,14 +106,16 @@ but the installed app no longer keeps a second, extracted copy.
 APK is under the 60 MB limit `check-apk.sh` enforces.
 
 P3 adds the bundled SQLite (`androidx.sqlite:sqlite-bundled` 2.7.1, `libsqliteJni.so` about 1.05 MB per ABI, with
-FTS5). Before (3add5f2) and after (Task 23):
+FTS5). The "After" column of the table above is Task 14's; P2's fix rounds then changed the universal APK (x86 engine
+dropped: 87.6 MB to 79.2 MB at 3add5f2, per p2-report). Before (3add5f2, from the P2 report) and after (f94550c), in MB
+(10^6 bytes):
 
-| APK | Before | After | Growth |
+| APK | Before (3add5f2) | After (f94550c) | Growth |
 |---|---|---|---|
-| arm64-v8a | 29.0 MB | 30,088,378 | +1.1 MB |
-| x86_64 | 29.8 MB | 30,895,725 | +1.1 MB |
-| armeabi-v7a | 23.9 MB | 25,006,352 | +1.1 MB |
-| universal | 79.2 MB | 83,490,165 | +4.3 MB (four ABIs, x86 included) |
+| arm64-v8a | 29.0 | 30.1 | +1.1 |
+| x86_64 | 29.8 | 30.9 | +1.1 |
+| armeabi-v7a | 23.9 | 25.0 | +1.1 |
+| universal | 79.2 | 83.5 | +4.3 (four ABIs, x86 included) |
 
 Record the size on a device (Settings › Apps) here:
 

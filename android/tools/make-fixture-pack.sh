@@ -5,7 +5,8 @@
 #   app/src/androidTest/assets/fixture-pack/expected-route.json  the same trip routed by pyvalhalla (server mode)
 # and app/src/test/resources/valhalla-osrm-response.json, that route's OSRM-format reply (LocalRouteProviderTest).
 # The routing tiles, traffic file and admin areas come from privatenav_setup.routing.build_routing, as the server
-# bundle builds them; the other roles are tiny placeholders (Task 35 switches this to the full pipeline).
+# bundle builds them; search.sqlite and data.sqlite are small real databases from packs/schema; the other roles are tiny
+# placeholders (Task 35 switches this to the full pipeline).
 # Usage: tools/make-fixture-pack.sh   (from android/; needs bundle/tests/.venv)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd -P)"
@@ -60,14 +61,35 @@ with tarfile.open(fileobj=style_tar, mode="w", format=tarfile.USTAR_FORMAT) as t
     info = tarfile.TarInfo("style.json"); info.size = len(body); info.mtime = 0
     t.addfile(info, io.BytesIO(body))
 
-sqlite_stub = b"SQLite format 3\x00" + bytes(84)  # passes the pre-install header check only
+def schema_db(name, fill):
+    """A real database from the shared schema (packs/schema/<name>.sql), as the install check opens it."""
+    import sqlite3
+    path = work / f"{name}.sqlite"
+    db = sqlite3.connect(path)
+    db.executescript((repo / f"packs/schema/{name}.sql").read_text())
+    db.execute("INSERT INTO meta(k, v) VALUES ('format', '1'), ('version', ?)", (VERSION,))
+    fill(db)
+    db.commit(); db.execute("VACUUM"); db.close()
+    return path.read_bytes()
+
+def fill_search(db):
+    # Two rows on sample.osm's streets, for the on-device search check (LocalSearchDeviceTest).
+    rows = [(1, "South Ave", None, "South Ave", "Fixture", "street", "Street", 33.75, -84.385, 0.0, "south avenue"),
+            (2, "Fixture Cafe", None, None, "Fixture", "poi", "Cafe", 33.751, -84.386, 0.0, None)]
+    db.executemany("INSERT INTO entries(id, name, housenumber, street, city, kind, category, lat, lon, weight, alt) "
+                   "VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+    db.executemany("INSERT INTO abbreviations(short, long) VALUES (?, ?)", [("ave", "avenue"), ("st", "street")])
+    db.execute("INSERT INTO entries_fts(entries_fts) VALUES ('rebuild')")
+
+search_db = schema_db("search", fill_search)
+data_db = schema_db("data", lambda db: None)
 roles = [
     ("routing", "valhalla/tiles.tar", (vdir / "tiles.tar").read_bytes(), True),
     ("traffic", "valhalla/traffic.tar", (vdir / "traffic.tar").read_bytes(), True),
     ("admins", "valhalla/admins.sqlite", (vdir / "admins.sqlite").read_bytes(), True),
     ("tiles", "tiles.pmtiles", b"placeholder", False),
-    ("search", "search.sqlite", sqlite_stub, False),
-    ("data", "data.sqlite", sqlite_stub, False),
+    ("search", "search.sqlite", search_db, False),
+    ("data", "data.sqlite", data_db, False),
     ("style", "style.tar", style_tar.getvalue(), False),
     ("license", "LICENSE-DATA.txt", b"(c) OpenStreetMap contributors (ODbL). Test fixture.\n", False),
 ]
