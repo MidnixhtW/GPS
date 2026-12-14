@@ -1,0 +1,20 @@
+{
+ "unix_secs": 1797000000,
+ "speeds": [
+  {
+   "key": "eb804257d10adad8",
+   "edge_id": 240586482,
+   "speed_kmh": 20
+  },
+  {
+   "key": "bd74182fcd2e3773",
+   "edge_id": 207032050,
+   "speed_kmh": 45
+  },
+  {
+   "key": "8c735167bb6a5990",
+   "edge_id": 106368754,
+   "speed_kmh": 90
+  }
+ ]
+}
