@@ -286,8 +286,10 @@ class PackManager(
         }
         val routed = when {
             !basic -> PackProbe.Result.FAILED
-            // The last process died inside this probe (a native crash): running it again would crash again.
-            store.probeInterrupted(pack) -> PackProbe.Result.FAILED
+            // The process died inside this probe [MAX_PROBE_STARTS] times: a native crash, and running it again would
+            // crash again. Once may be the low-memory killer or an app update, so it is run once more (final review,
+            // P2 M1): one interruption never leaves a first install without local routing for good.
+            store.probeStarts(pack) >= MAX_PROBE_STARTS -> PackProbe.Result.FAILED
             else -> {
                 store.beginProbe(pack)
                 try {
@@ -442,6 +444,8 @@ class PackManager(
         const val TAG = "pack"
         /** "Once a month" (spec §6.6). */
         const val UPDATE_DAYS = 30L
+        /** Probes of one version that may start without finishing before it counts as crashing the app. */
+        const val MAX_PROBE_STARTS = 2
         fun workName(id: String) = "pack-$id"
     }
 }

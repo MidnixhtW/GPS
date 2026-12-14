@@ -151,14 +151,32 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
 
     /**
      * Written just before the native probe route runs on [p] and removed after. Still there at the next start means the
-     * probe killed the process (a native crash no catch sees): it must not run again.
+     * probe's process died: a native crash no catch sees, or just the low-memory killer or an app update. [probeStarts]
+     * counts such starts, so the caller can run it again a bounded number of times.
      */
     @Synchronized
-    fun beginProbe(p: InstalledPack) = ops.write(p.version.encodeToByteArray().inputStream(), File(packDir(p.id), PROBING))
+    fun beginProbe(p: InstalledPack) {
+        val starts = probeStarts(p) + 1
+        ops.write("${p.version} $starts".encodeToByteArray().inputStream(), File(packDir(p.id), PROBE_STARTS))
+        ops.write(p.version.encodeToByteArray().inputStream(), File(packDir(p.id), PROBING))
+    }
 
     @Synchronized
-    fun endProbe(id: String) {
+    fun endProbe(id: String) = clearProbe(id)
+
+    private fun clearProbe(id: String) {
         File(packDir(id), PROBING).delete()
+        File(packDir(id), PROBE_STARTS).delete()
+    }
+
+    /** How many probes of [p]'s version started and never finished (0 when none is marked as running). */
+    @Synchronized
+    fun probeStarts(p: InstalledPack): Int {
+        if (!probeInterrupted(p)) return 0
+        val f = File(packDir(p.id), PROBE_STARTS)
+        val parts = if (f.isFile) f.readText().trim().split(' ') else emptyList()
+        // A marker written before the count existed (or a damaged count) is one start.
+        return parts.takeIf { it.size == 2 && it[0] == p.version }?.get(1)?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     }
 
     /** Whether a probe of this exact version started and never finished. */
@@ -178,7 +196,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         else File(packDir(id), ROUTING_BROKEN).delete()
         File(packDir(id), UNCHECKED).delete()
         File(packDir(id), PREVIOUS_UNCHECKED).delete()
-        File(packDir(id), PROBING).delete()
+        clearProbe(id)
         val prev = pointer(id, PREVIOUS) ?: return
         File(packDir(id), PREVIOUS).delete()
         if (prev != pointer(id, CURRENT)) File(packDir(id), prev).deleteRecursively()
@@ -197,7 +215,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         if (restored) writePointer(id, CURRENT, prev!!) else File(packDir(id), CURRENT).delete()
         File(packDir(id), PREVIOUS).delete()
         File(packDir(id), PREVIOUS_UNCHECKED).delete()
-        File(packDir(id), PROBING).delete()
+        clearProbe(id)
         if (restoredUnchecked) ops.write(prev!!.encodeToByteArray().inputStream(), File(packDir(id), UNCHECKED)) else File(packDir(id), UNCHECKED).delete()
         if (failed != null && failed != prev) File(packDir(id), failed).deleteRecursively()
     }
@@ -289,6 +307,8 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         private const val ROUTING_BROKEN = "routing-broken"
         /** "<version>" whose probe route is running (see [beginProbe]). */
         private const val PROBING = "probing"
+        /** "<version> <n>": how many probes of that version started without finishing (see [probeStarts]). */
+        private const val PROBE_STARTS = "probing-starts"
         private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 3600 * 1000
         private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
         private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")

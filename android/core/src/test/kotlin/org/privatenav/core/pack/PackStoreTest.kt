@@ -122,6 +122,22 @@ class PackStoreTest {
         assertFalse(s.hasPrevious("georgia"))
     }
 
+    @Test fun probeStartsCountUnfinishedProbesOfOneVersion() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        val p = s.current("georgia")!!
+        assertEquals(0, s.probeStarts(p))
+        s.beginProbe(p)
+        s.beginProbe(p)
+        assertEquals(2, store().probeStarts(p))
+        s.endProbe("georgia")
+        assertEquals(0, s.probeStarts(p))
+        s.beginProbe(p)
+        assertEquals(1, s.probeStarts(p))
+        s.confirm("georgia")
+        assertEquals(0, s.probeStarts(p))
+    }
+
     @Test fun aProbeMarkerOutlivesTheProcessUntilConfirmOrRollback() {
         val s = store()
         s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)

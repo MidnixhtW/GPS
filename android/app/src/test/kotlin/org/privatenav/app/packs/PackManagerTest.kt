@@ -364,9 +364,26 @@ class PackManagerTest {
         assertEquals(0, probed)
     }
 
-    @Test fun aProbeThatKilledTheAppIsNeverRunAgainOnAFirstInstall() = runBlocking {
+    /**
+     * Final review, P2 M1: one interrupted probe (the low-memory killer, an app update, a swipe-kill) is not taken for a
+     * native crash. The next start probes once more, so a first install is not left without local routing for good.
+     */
+    @Test fun aProbeInterruptedOnceRunsAgainOnAFirstInstall() = runBlocking {
         val p = org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, fx.pack())
-        // The last process died inside the native probe (a crash no catch can see).
+        manager.store.beginProbe(p) // the last process died inside the probe
+        var probed = 0
+        probe = { probed++; PackProbe.Result.OK }
+        manager.startUp()
+        assertEquals(1, probed)
+        assertFalse(manager.store.current("georgia")!!.routingBroken)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+        assertFalse(manager.store.probeInterrupted(manager.store.current("georgia")!!))
+    }
+
+    @Test fun aProbeThatKilledTheAppTwiceIsNeverRunAgainOnAFirstInstall() = runBlocking {
+        val p = org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, fx.pack())
+        // Two processes died inside the native probe (a crash no catch can see): a third run would crash again.
+        manager.store.beginProbe(p)
         manager.store.beginProbe(p)
         var probed = 0
         probe = { probed++; PackProbe.Result.OK }
@@ -377,11 +394,12 @@ class PackManagerTest {
         assertFalse(manager.store.probeInterrupted(manager.store.current("georgia")!!))
     }
 
-    @Test fun aProbeThatKilledTheAppRollsAnUpdateBack() = runBlocking {
+    @Test fun aProbeThatKilledTheAppTwiceRollsAnUpdateBack() = runBlocking {
         val root = File(context.filesDir, "$name-packs")
         org.privatenav.app.testing.installFixturePack(root, fx, fx.pack())
         manager.store.confirm("georgia")
         val v2 = org.privatenav.app.testing.installFixturePack(root, fx, fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1)))
+        manager.store.beginProbe(v2)
         manager.store.beginProbe(v2)
         val probed = mutableListOf<String>()
         probe = { probed += it.version; PackProbe.Result.OK }
