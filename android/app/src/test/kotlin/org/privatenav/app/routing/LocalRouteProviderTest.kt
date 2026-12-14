@@ -151,4 +151,15 @@ class LocalRouteProviderTest {
         }
         assertTrue(engine.inputs.isEmpty())
     }
+
+    @Test fun trafficStepRunsBeforeTheRouteAndNeverBlocksIt() = runBlocking {
+        val order = mutableListOf<String>()
+        val p = LocalRouteProvider(EngineCache { engine }, { pack }, options, beforeRoute = { order += "traffic ${it.id}"; Unit }) { o -> FakeCodec(o) }
+        p.getRoutes(here, stops)
+        assertEquals(listOf("traffic ${pack.id}"), order)
+        assertEquals(1, engine.inputs.size)
+        // A traffic step that fails (probe, reopen) leaves routing as without traffic.
+        val q = LocalRouteProvider(EngineCache { engine }, { pack }, options, beforeRoute = { throw java.io.IOException("traffic file gone") }) { o -> FakeCodec(o) }
+        assertTrue(q.getRoutes(here, stops).isNotEmpty())
+    }
 }

@@ -412,9 +412,48 @@ class AppGraph(
     fun onHubSpeeds(tile: Tile12, speeds: List<org.privatenav.core.hub.TileSpeed>) {
         if (serverRepository.registry.value.servers.isEmpty()) return
         val pack = packFor(tile) ?: return
+        // This phone's router never sees the file for this version (spec §7.4 "off"): nothing to write.
+        if (trafficMode(pack) == org.privatenav.app.traffic.TrafficMode.OFF) return
         val live = liveTraffic(pack)
         live.update(speeds)
         live.expire()
+    }
+
+    /** The traffic mode found for [p]'s version on this phone (spec §7.4); null until the probe ran. */
+    fun trafficMode(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.traffic.TrafficMode? =
+        org.privatenav.app.traffic.TrafficMode.of(settings.value.trafficModes["${p.id}@${p.version}"])
+
+    private val trafficProbe by lazy {
+        org.privatenav.app.traffic.TrafficProbe(
+            engineCache,
+            { p -> synchronized(packTraffic) { packTraffic.getOrPut("${p.id}@${p.version}") { PackTraffic(p) } }.tar() ?: throw java.io.IOException("no traffic file") },
+            { p, key -> packData(p)?.segment(key)?.edgeId },
+        )
+    }
+    private val lastReopen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Before each on-device route (spec §7.4): with a hub saved and this version's mode unknown, the probe runs once
+     * (the mode is stored as "off" while it runs, so a native crash inside it is never repeated); in "reopen" mode
+     * the engine is opened again when speeds changed, at most every 2 minutes.
+     */
+    private suspend fun trafficStep(p: org.privatenav.core.pack.InstalledPack) {
+        if (serverRepository.registry.value.servers.isEmpty()) return
+        val key = "${p.id}@${p.version}"
+        var mode = trafficMode(p)
+        if (mode == null) {
+            val off = org.privatenav.app.traffic.TrafficMode.OFF.key
+            settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off)) }
+            val found = trafficProbe.run(p)
+            settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to found.key)) }
+            mode = found
+            lastReopen[key] = nowMs()
+        }
+        val now = nowMs()
+        if (org.privatenav.app.traffic.TrafficReopen.due(mode, liveTraffic(p).changedSinceMs, lastReopen[key] ?: 0L, now)) {
+            engineCache.reopen(p)
+            lastReopen[key] = now
+        }
     }
 
     private fun openEngine(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.routing.ValhallaEngine {
@@ -433,7 +472,9 @@ class AppGraph(
         },
         // The pack is looked up again when the route runs, so an update confirmed in between never reopens the old one.
         local = { p ->
-            org.privatenav.app.routing.LocalRouteProvider(engineCache, { packManager.registry.value.packs.firstOrNull { it.id == p.id } ?: p }, optionsJson)
+            org.privatenav.app.routing.LocalRouteProvider(
+                engineCache, { packManager.registry.value.packs.firstOrNull { it.id == p.id } ?: p }, optionsJson, beforeRoute = ::trafficStep,
+            )
         },
         server = { s ->
             org.privatenav.app.routing.PrivateNavRouteProvider(http, { s.info.services.routing?.trimEnd('/')?.plus("/route") }, optionsJson)

@@ -23,7 +23,7 @@ class TrafficTarException(message: String) : IOException(message)
  * The on-device router maps the same file and reads it as it routes, so every change is one aligned 8-byte write at
  * a slot's own offset (the hub uses atomic stores into its mapping; here each word goes through the file channel in
  * one positional write, which the kernel's page cache makes visible to the mapping). The file is never truncated,
- * resized, replaced or renamed here.
+ * resized, replaced or renamed here. Thread-safe (live speeds and the traffic probe may write at once).
  */
 class TrafficTar(file: File) : Closeable {
     private val raf = RandomAccessFile(file, "rw")
@@ -106,25 +106,25 @@ class TrafficTar(file: File) : Closeable {
     }
 
     /** Current word for [edgeId] (0 when unset or not in the file); file.rs `get`. */
-    fun read(edgeId: Long): Long = slot(edgeId)?.let { read(it, 8).long } ?: 0L
+    @Synchronized fun read(edgeId: Long): Long = slot(edgeId)?.let { read(it, 8).long } ?: 0L
 
     /**
      * Writes [edgeId]'s speed: [speedKmh] encoded as [encodeSpeed], or zero (unknown speed) for null. Edges not in
      * the file are ignored (file.rs `set`).
      */
-    fun write(edgeId: Long, speedKmh: Int?) {
+    @Synchronized fun write(edgeId: Long, speedKmh: Int?) {
         val at = slot(edgeId) ?: return
         store(at, speedKmh?.let(::encodeSpeed) ?: 0L)
     }
 
     /** Records the time of the latest write in the header of [edgeId]'s tile (file.rs `touch`, by tile). */
-    fun touch(edgeId: Long, unixSecs: Long) {
+    @Synchronized fun touch(edgeId: Long, unixSecs: Long) {
         val tile = tiles[edgeRef(edgeId).first] ?: return
         store(tile.offset + 8, unixSecs)
     }
 
     /** Zeroes every speed slot (unknown speed) in every tile; file.rs `clear_all`. Last-update stamps stay. */
-    fun zeroAll() {
+    @Synchronized fun zeroAll() {
         for (t in tiles.values) {
             val zeros = ByteBuffer.allocate(8 * t.edges)
             val start = t.offset + TILE_HEADER
@@ -133,12 +133,12 @@ class TrafficTar(file: File) : Closeable {
     }
 
     /** Writes the changes through to storage (file.rs `flush`; the router already sees them). */
-    fun flush() = channel.force(false)
+    @Synchronized fun flush() = channel.force(false)
 
     /** Test support: offset of the last-update word in [edgeId]'s tile header. */
     internal fun headerWordOf(edgeId: Long): Long = tiles.getValue(edgeRef(edgeId).first).offset + 8
 
-    override fun close() = raf.close()
+    @Synchronized override fun close() = raf.close()
 
     companion object {
         /** `traffic_tile_version` Valhalla 3.x requires in every tile header. */

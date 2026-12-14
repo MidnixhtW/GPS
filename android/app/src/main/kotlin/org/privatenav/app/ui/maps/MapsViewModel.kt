@@ -206,6 +206,9 @@ class MapsViewModel(
     fun removeKey(keyId: String) = set { s -> s.copy(trustedKeys = s.trustedKeys.filterNot { it.keyId == keyId }) }
 
     /** Who signed an installed pack: the app's key, a user key's label, or null when unknown. */
+    /** This phone's live-traffic mode for [pack]'s version (spec §7.4); null until its probe ran. */
+    fun trafficMode(pack: InstalledPack): org.privatenav.app.traffic.TrafficMode? = graph.trafficMode(pack)
+
     fun signer(pack: InstalledPack): String? {
         val id = runCatching { PackFormat.parseSignature(File(pack.dir, PackStore.SIG).readBytes()).keyId }.getOrNull() ?: return null
         if (id in PackKeys.pinned) return PINNED

@@ -130,6 +130,33 @@ class LocalRoutingDeviceTest {
         engines.close(pack.id)
     }
 
+    /**
+     * Spec §12 check 4: the traffic probe (spec §7.4) on the real engine and the pack's real traffic file. Prints the
+     * mode for VERIFY-v2.md; any mode passes, but the probe must finish, leave the probe segments zeroed, and leave
+     * routing working.
+     */
+    @Test fun trafficProbeFindsAMode() = runBlocking {
+        val pack = install()
+        val cfg = config(pack)
+        val traffic = File(root, "traffic/${pack.id}@${pack.version}.tar")
+        val engines = EngineCache { MobileValhallaEngine(cfg) }
+        val dbs = org.privatenav.core.pack.PackDbCache("data")
+        org.privatenav.core.traffic.TrafficTar(traffic).use { tar ->
+            val probe = org.privatenav.app.traffic.TrafficProbe(
+                engines, { tar }, { p, key -> dbs.of(p)?.let { org.privatenav.core.pack.PackData(it).segment(key)?.edgeId } },
+            )
+            val mode = probe.run(pack)
+            android.util.Log.i("TrafficProbeDevice", "traffic mode on this device: ${mode.key}")
+            val edges = pack.manifest.probe!!.segments.mapNotNull { k -> dbs.of(pack)?.let { org.privatenav.core.pack.PackData(it).segment(k)?.edgeId } }
+            assertTrue("the fixture's probe segments are in its data", edges.isNotEmpty())
+            for (e in edges) assertEquals("probe segment zeroed after", 0L, tar.read(e))
+            // Routing still works after the probe.
+            assertEquals(org.privatenav.app.packs.PackProbe.Result.OK, org.privatenav.app.packs.PackProbe.run(engines, pack))
+        }
+        dbs.retain(emptyList())
+        engines.close(pack.id)
+    }
+
     @Test fun configHasNoTileUrl() {
         val pack = install()
         val text = config(pack).readText()

@@ -58,15 +58,27 @@ class EngineRouteException(code: Int, message: String) : RouteHttpException(code
  * Routes on the phone (spec §7.1): the same request body Ferrostar would send to a server, built with the same
  * options lambda, goes to the pack's Valhalla engine; its reply is parsed by the same adapter. Nothing touches the
  * network. Throws [NoRouterException] when there is no pack to route with.
+ *
+ * [beforeRoute] is the live-traffic step (spec §7.4): the probe on the first route of a pack version with a hub
+ * saved, and in "reopen" mode the engine reopened when speeds changed (at most every 2 minutes). Whatever it throws is
+ * ignored: routing then goes on as without traffic.
  */
 class LocalRouteProvider(
     private val engines: EngineCache,
     private val pack: () -> InstalledPack?,
     private val optionsJson: (stopCount: Int) -> String,
+    private val beforeRoute: suspend (InstalledPack) -> Unit = {},
     private val codec: (optionsJson: String) -> RouteCodec = ::FerrostarValhallaCodec,
 ) : CustomRouteProvider {
     override suspend fun getRoutes(userLocation: UserLocation, waypoints: List<Waypoint>): List<Route> {
         val p = pack() ?: throw NoRouterException()
+        try {
+            beforeRoute(p)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        } catch (_: LinkageError) {
+        }
         val c = try {
             codec(optionsJson(waypoints.size))
         } catch (e: LinkageError) {

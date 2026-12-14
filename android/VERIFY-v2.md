@@ -55,8 +55,28 @@ Route time and peak memory (target under 4 s and under 300 MB). Atlanta to Chatt
 
 ## 4. Traffic probe
 
-Mode per device (live / reopen / off). The ETA changes after hub speeds are written. Long routes checked for
-shortcut edges ignoring live speeds. (The probe itself lands in P5.)
+The probe (spec §7.4, `app/traffic/TrafficProbe.kt`) runs once per pack version, before the first on-device route with
+a hub saved; the mode is stored in settings (`trafficModes`, "id@version") and shown under Settings → Maps → the pack
+→ "Live traffic in routes": "On" (live), "On (refreshes every 2 min)" (reopen) or "Not available on this phone"
+(off). Unit tests cover the decision with a fake engine (`TrafficProbeTest`); whether valhalla-mobile reads the
+traffic file live, after a reopen or never can only be seen on a device.
+
+Steps on each device:
+
+1. `./gradlew :app:connectedDebugAndroidTest --tests '*LocalRoutingDeviceTest.trafficProbeFindsAMode'`, then
+   `adb logcat -d -s TrafficProbeDevice` shows "traffic mode on this device: live|reopen|off". The test also checks
+   the probe segments are zeroed afterwards and that the engine still routes.
+2. With the Georgia pack and a hub saved: start a trip, then open Settings → Maps → Georgia. The row shows the same
+   mode as step 1.
+3. ETA: on a road with hub speeds well below its usual speed (or with a test hub publishing 10 km/h on a segment of
+   the route), plan the same trip before and after the speeds arrive. In live mode the ETA grows on the next route;
+   in reopen mode within 2 minutes of the speeds changing; in off mode it never changes.
+4. Shortcuts: route Atlanta to Savannah with slow hub speeds on an I-16 segment. Check the route avoids it or its ETA
+   includes it (Valhalla shortcut edges carry no live speed; a route that still runs the shortcut at free-flow time
+   is recorded as "shortcuts ignore live speeds").
+
+- `:app:compileDebugAndroidTestKotlin` with `trafficProbeFindsAMode`: BUILD SUCCESSFUL in the container, 2026-12-14.
+- `:app:connectedDebugAndroidTest`: **not run** (no device or emulator in the container), 2026-12-14.
 
 | Device | Mode | ETA changes | Shortcuts | Date |
 |---|---|---|---|---|

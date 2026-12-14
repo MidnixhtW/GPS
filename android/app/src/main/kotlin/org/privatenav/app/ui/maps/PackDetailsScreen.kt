@@ -32,6 +32,7 @@ fun PackDetailsScreen(vm: MapsViewModel, id: String, onBack: () -> Unit) {
         pack, vm.signer(pack), older, onBack,
         onOlder = { e -> vm.download(e, overMobileData = !ui.wifiOnly, allowOlder = true); onBack() },
         onDelete = { vm.delete(pack); onBack() },
+        traffic = vm.trafficMode(pack),
     )
 }
 
@@ -43,12 +44,23 @@ fun PackDetailsContent(
     onBack: () -> Unit,
     onOlder: (CatalogEntry) -> Unit,
     onDelete: () -> Unit,
+    traffic: org.privatenav.app.traffic.TrafficMode? = null,
 ) = SubPage(pack.manifest.name, onBack) {
     val m = pack.manifest
     InfoRow(stringResource(R.string.details_map_from), stringResource(R.string.details_map_from_value, MapsFormat.date(m.builtAt), MapsFormat.monthDay(m.osmTimestamp)))
     InfoRow(stringResource(R.string.details_size), MapsFormat.exact(m.phoneFiles.sumOf { it.installedBytes }))
-    // On-device routing and its live-traffic modes come in P2; until then traffic isn't used in routes.
-    InfoRow(stringResource(R.string.details_traffic), stringResource(R.string.details_traffic_none))
+    // This phone's traffic probe result for this version (spec §7.4).
+    InfoRow(
+        stringResource(R.string.details_traffic),
+        stringResource(
+            when (traffic) {
+                org.privatenav.app.traffic.TrafficMode.LIVE -> R.string.details_traffic_live
+                org.privatenav.app.traffic.TrafficMode.REOPEN -> R.string.details_traffic_reopen
+                org.privatenav.app.traffic.TrafficMode.OFF -> R.string.details_traffic_none
+                null -> R.string.details_traffic_unknown
+            },
+        ),
+    )
     InfoRow(
         stringResource(R.string.details_signed),
         when (signer) {
