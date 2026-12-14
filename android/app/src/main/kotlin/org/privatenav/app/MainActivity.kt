@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The launcher shortcut "Report hazard" (res/xml/shortcuts.xml). */
+/** The launcher shortcut "Report hazard" ([ReportShortcut]). */
 const val ACTION_REPORT_HAZARD = "org.privatenav.app.action.REPORT_HAZARD"
 
 /** Day or night, re-evaluated every minute from the phone's clock and last GPS fix (never the network). */

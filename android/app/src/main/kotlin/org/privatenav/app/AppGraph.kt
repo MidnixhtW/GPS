@@ -703,6 +703,8 @@ class AppGraph(
                     first = false
                 }
         }
+        // The "Report hazard" launcher shortcut exists only while a hub is saved (spec §7.8).
+        scope.launch { hubConfigured.collect { ReportShortcut.sync(app, it) } }
         // No hub configured: every pack's live speeds are zeroed, and none are written until a server is added.
         scope.launch {
             serverRepository.registry.collect { reg ->

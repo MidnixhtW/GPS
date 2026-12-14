@@ -314,7 +314,7 @@ Other details:
   - **Reports and traffic** reads: "Add a hub to see hazard reports and live traffic from other drivers. Optional. Everything else works without one." It offers the community hub list, "Add by address" and "Not now".
 - **Welcome promise line 1** becomes "Maps, search and directions run on this phone."
 - **Settings.** A new top row, **Maps**, holds the installed packs (name, date, size, Update, Delete), "Check for updates", "Check automatically" (off), "Download source" (GitHub, Custom, or a hub's mirror), "Wi-Fi only" (on), "Import a map file", and under Advanced, "Trusted map keys". The **Server** row becomes **Hub**, and the full server still appears in the same list.
-- **No hub.** The Report button, traffic colors, the "Share road speeds" row and the hands-free report row are hidden. There is no greyed-out control while driving. Settings shows "Reports and traffic: Add a hub".
+- **No hub.** The Report button, traffic colors, the "Share road speeds" row and the hands-free report row are hidden, and the "Report hazard" launcher shortcut is not offered (it is a dynamic shortcut published only while a hub is saved; amended in P6 fix round 1). There is no greyed-out control while driving. Settings shows "Reports and traffic: Add a hub".
 - **Map server chip.** It shows the pack name with a phone glyph ("Georgia map, on this phone"). With a hub, it also shows the hub name. It still opens What We Send.
 - **Map screen.** A quiet notice appears once when the map is older than 60 days: "Your Georgia map is from {month}. [Check for updates]".
 - **What We Send.** See section 8.2.

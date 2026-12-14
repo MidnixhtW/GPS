@@ -197,10 +197,13 @@ system pieces (notifications, WorkManager, volume keys).
    Reports and traffic: "Not now" opens the map with no Report button, no traffic colors and no "Share road speeds".
 2. **No hub.** Map: the chip reads "Georgia map, on this phone" (TalkBack "Georgia map, on this phone. See what we
    send."), no Report button. Driving: no Report button, no outside-the-area pill, volume-down twice and the headset
-   button only change the volume (no report, no tone). Settings shows "Reports and traffic: Add a hub" and no
+   button only change the volume (no report, no tone). Long-pressing the launcher icon shows no "Report hazard".
+   Settings shows "Reports and traffic: Add a hub" and no
    "Share road speeds" or "Hands-free report" rows. Find along the route still lists fuel, charging and parking.
 3. **Add a hub** (Settings › Reports and traffic › a community hub). The chip adds the hub's name (TalkBack "…Hub:
-   {hub}. See what we send."), Report and traffic come back, and the hands-free keys work as in v1.1.
+   {hub}. See what we send."), Report and traffic come back, and the hands-free keys work as in v1.1. The launcher
+   icon's long-press menu now has "Report hazard" (cold start and warm, as in v1.1); removing the last hub removes it
+   (a pinned copy is greyed out by the launcher).
 4. **What We Send** in three states (no hub; hub; hub and full server) matches `docs/design/2026-12-14-app-ux-design.md`
    §13 word for word, and the download row names the current source (GitHub, a custom host, or the hub).
 5. **Migration (v1.1 → 2.0.0).** Install the v1.1 APK, add a server, change some settings, then install 2.0.0 over
@@ -234,7 +237,7 @@ Before a 2.0.0 release, on at least one real phone (and the emulators named in �
 - [ ] §6 search under 150 ms, the three queries, `LocalSearchDeviceTest`.
 - [ ] §7 download resume, Wi-Fi only, update reuses files, kill and roll back.
 - [ ] §8 installed app size recorded.
-- [ ] §9 first run, no hub, add a hub, What We Send, migration from v1.1, 60-day notice, automatic checks, TalkBack.
+- [ ] §9 first run, no hub, add a hub (and the "Report hazard" shortcut appearing and going), What We Send, migration from v1.1, 60-day notice, automatic checks, TalkBack.
 - [ ] v1 and v1.1 checks still to do (`android/README.md`, "Device checks still to do"): first launch without Play
   Services, a real server route with voice and rerouting, voice ducking, TalkBack order while driving, sunlight and
   night legibility, font scaling, the R8 release build at runtime, hands-free keys and the launcher shortcut, the
