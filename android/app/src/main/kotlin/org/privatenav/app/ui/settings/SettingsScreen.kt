@@ -55,11 +55,16 @@ import org.privatenav.core.settings.Units
 import org.privatenav.core.voice.VoiceMode
 
 @Composable
-fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onServers: () -> Unit, onWhatWeSend: () -> Unit) {
+fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onServers: () -> Unit, onWhatWeSend: () -> Unit, onMaps: () -> Unit = {}) {
     val s by vm.settings.collectAsState()
     val servers by vm.servers.collectAsState()
+    val packs by vm.packs.collectAsState()
     val primary = servers.firstOrNull()
-    SettingsContent(s, primary?.info?.name, vm::set, onBack, onServers, onWhatWeSend, camerasOffered = primary?.info?.features?.cameraAlerts == true)
+    SettingsContent(
+        s, primary?.info?.name, vm::set, onBack, onServers, onWhatWeSend, camerasOffered = primary?.info?.features?.cameraAlerts == true,
+        packName = packs.packs.firstOrNull { it.id == s.lastPackId }?.manifest?.name ?: packs.packs.firstOrNull()?.manifest?.name,
+        onMaps = onMaps,
+    )
 }
 
 @Composable
@@ -72,7 +77,15 @@ fun SettingsContent(
     onWhatWeSend: () -> Unit,
     /** The server says camera alerts are allowed in its area; otherwise the switch is off and disabled. */
     camerasOffered: Boolean = false,
+    /** The installed map shown on the Maps row; null when there is none. */
+    packName: String? = null,
+    onMaps: () -> Unit = {},
 ) = SubPage(stringResource(R.string.settings_title), onBack) {
+    NavRow(
+        stringResource(R.string.maps_title),
+        if (packName != null) stringResource(R.string.maps_row_sub, packName) else stringResource(R.string.maps_row_sub_none),
+        onMaps,
+    )
     Section(stringResource(R.string.section_server))
     NavRow(primaryName ?: stringResource(R.string.servers_title), stringResource(R.string.servers_title).takeIf { primaryName != null }, onServers)
     NavRow(stringResource(R.string.what_we_send), stringResource(R.string.what_we_send_sub), onWhatWeSend)
@@ -188,7 +201,7 @@ internal fun Section(title: String) {
 }
 
 @Composable
-private fun NavRow(title: String, sub: String?, onClick: () -> Unit) {
+internal fun NavRow(title: String, sub: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(vertical = 8.dp)) {
         Text(title, style = PnType.body.copy(fontWeight = PnType.title.fontWeight))
         sub?.let { Text(it, style = PnType.label, color = LocalPnPalette.current.onSurface2) }
@@ -196,7 +209,7 @@ private fun NavRow(title: String, sub: String?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun InfoRow(title: String, value: String) {
+internal fun InfoRow(title: String, value: String) {
     Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp).semantics(mergeDescendants = true) {}) {
         Text(title, style = PnType.body)
         Text(value, style = PnType.label, color = LocalPnPalette.current.onSurface2)

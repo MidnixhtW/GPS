@@ -28,15 +28,25 @@ fun hostOf(address: String): String =
 fun WhatWeSendScreen(vm: SettingsViewModel, onBack: () -> Unit) {
     val s by vm.settings.collectAsState()
     val servers by vm.servers.collectAsState()
+    val packs by vm.packs.collectAsState()
     val list = servers.map { WwsServer(it.info.name, hostOf(it.address), it.logsOff) }
-    WhatWeSendContent(list, s.units, s.shareSpeeds, onBack)
+    val pack = packs.packs.firstOrNull { it.id == s.lastPackId } ?: packs.packs.firstOrNull()
+    WhatWeSendContent(list, s.units, s.shareSpeeds, onBack, downloadHost = vm.packSourceLabel(), packName = pack?.manifest?.name)
 }
 
 /** One chosen server as What We Send names it; [logsOff] is what its info says about access logs. */
 data class WwsServer(val name: String, val host: String, val logsOff: Boolean)
 
 @Composable
-fun WhatWeSendContent(servers: List<WwsServer>, units: Units, shareSpeeds: Boolean, onBack: () -> Unit) =
+fun WhatWeSendContent(
+    servers: List<WwsServer>,
+    units: Units,
+    shareSpeeds: Boolean,
+    onBack: () -> Unit,
+    /** Who serves map downloads ("GitHub" or a host), and the installed map's name if any (spec §8.2). */
+    downloadHost: String = "GitHub",
+    packName: String? = null,
+) =
     SubPage(stringResource(R.string.wws_title), onBack) {
         val p = LocalPnPalette.current
         val metric = units == Units.KILOMETERS
@@ -47,6 +57,11 @@ fun WhatWeSendContent(servers: List<WwsServer>, units: Units, shareSpeeds: Boole
                 else -> stringResource(R.string.wws_intro_many, servers.joinToString(", ") { "${it.name} (${it.host})" })
             },
             style = PnType.body,
+        )
+        // Always shown: the one contact v2 adds (spec §8.2).
+        Item(
+            stringResource(R.string.wws_download_t),
+            if (packName != null) stringResource(R.string.wws_download, downloadHost, packName) else stringResource(R.string.wws_download_any, downloadHost),
         )
         Item(stringResource(R.string.wws_search_t), stringResource(R.string.wws_search))
         Item(stringResource(R.string.wws_route_t), stringResource(R.string.wws_route))

@@ -28,6 +28,17 @@ import org.privatenav.app.ui.preview.RoutePreviewViewModel
 import org.privatenav.app.ui.report.ReportSheet
 import org.privatenav.app.ui.search.SearchScreen
 import org.privatenav.app.ui.search.SearchViewModel
+import org.privatenav.app.packs.PackJob
+import org.privatenav.app.testing.installFixturePack
+import org.privatenav.app.ui.maps.DisclosureUi
+import org.privatenav.app.ui.maps.MapsContent
+import org.privatenav.app.ui.maps.MapsUi
+import org.privatenav.app.ui.maps.MapsViewModel
+import org.privatenav.app.ui.maps.PackDetailsContent
+import org.privatenav.app.ui.maps.SourceContent
+import org.privatenav.app.ui.maps.TrustedKeysContent
+import org.privatenav.core.pack.InstallProgress
+import org.privatenav.core.testing.FixturePacks
 import org.privatenav.app.ui.settings.ServersScreen
 import org.privatenav.app.ui.settings.SettingsScreen
 import org.privatenav.app.ui.settings.SettingsViewModel
@@ -95,6 +106,16 @@ class A11yFixtures : java.io.Closeable {
         traffic = emptyList(), selected = null, ownIds = emptySet(), insideCoverage = true, tripEnded = true, toast = null,
     )
 
+    private val fx = FixturePacks()
+    private val built = fx.pack()
+    private val pack = installFixturePack(kotlin.io.path.createTempDirectory("a11y-packs").toFile(), fx, built)
+    private val mapsUi = MapsUi(
+        installed = listOf(pack),
+        available = listOf(built.entry),
+        job = PackJob.Running(built.entry.id, InstallProgress.Downloading("tiles", 40, 100)),
+        jobEntry = built.entry,
+    )
+
     val planning: Map<String, @Composable () -> Unit> = linkedMapOf(
         "welcome" to { WelcomeScreen(onStart = {}) },
         "choose" to { ChooseServerScreen(onboarding) },
@@ -107,6 +128,12 @@ class A11yFixtures : java.io.Closeable {
         "servers" to { ServersScreen(settings, onBack = {}) },
         "what-we-send" to { WhatWeSendScreen(settings, onBack = {}) },
         "report-sheet" to { ReportSheet(ReportFlowState.Choosing(start), {}, {}, {}, driving = false) },
+        "maps" to { MapsContent(mapsUi) {} },
+        "maps-sheet" to { MapsContent(MapsUi(sheet = DisclosureUi("GitHub", true, built.entry))) {} },
+        "maps-sheet-list" to { MapsContent(MapsUi(sheet = DisclosureUi("example.org", false, null))) {} },
+        "pack-details" to { PackDetailsContent(pack, MapsViewModel.PINNED, built.entry, {}, {}, {}) },
+        "source" to { SourceContent(null, {}) { true } },
+        "trusted-keys" to { TrustedKeysContent(listOf(fx.trustedKey), {}, { _, _, _ -> true }, {}) },
     )
 
     val driving: Map<String, @Composable () -> Unit> = linkedMapOf(

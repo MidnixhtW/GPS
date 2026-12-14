@@ -14,6 +14,11 @@ import org.privatenav.app.map.LiveMap
 import org.privatenav.app.map.showWhole
 import org.privatenav.app.routing.EngineRouteSource
 import org.privatenav.app.ui.map.MapScreen
+import org.privatenav.app.ui.maps.MapsScreen
+import org.privatenav.app.ui.maps.MapsViewModel
+import org.privatenav.app.ui.maps.PackDetailsScreen
+import org.privatenav.app.ui.maps.SourceScreen
+import org.privatenav.app.ui.maps.TrustedKeysScreen
 import org.privatenav.app.ui.map.MapViewModel
 import org.privatenav.app.ui.nav.NavigationScreen
 import org.privatenav.app.ui.nav.NavigationViewModel
@@ -62,7 +67,15 @@ private fun ScreenContent(graph: AppGraph, router: AppRouter, screen: Screen) {
             onBack = { router.back() },
             onServers = { router.go(Screen.Servers) },
             onWhatWeSend = { router.go(Screen.WhatWeSend) },
+            onMaps = { router.go(Screen.Maps) },
         )
+        Screen.Maps -> MapsScreen(
+            mapsVm(graph), onBack = { router.back() }, onDetails = { router.go(Screen.PackDetails(it)) },
+            onSource = { router.go(Screen.PackSource) }, onTrustedKeys = { router.go(Screen.TrustedKeys) },
+        )
+        is Screen.PackDetails -> PackDetailsScreen(mapsVm(graph), screen.id, onBack = { router.back() })
+        Screen.PackSource -> SourceScreen(mapsVm(graph), onBack = { router.back() })
+        Screen.TrustedKeys -> TrustedKeysScreen(mapsVm(graph), onBack = { router.back() })
         Screen.Servers -> ServersScreen(settingsVm(graph), onBack = { router.back() })
         Screen.WhatWeSend -> WhatWeSendScreen(settingsVm(graph), onBack = { router.back() })
     }
@@ -71,6 +84,10 @@ private fun ScreenContent(graph: AppGraph, router: AppRouter, screen: Screen) {
 @Composable
 private fun settingsVm(graph: AppGraph): SettingsViewModel =
     viewModel(key = "settings", factory = factory { SettingsViewModel(graph) })
+
+@Composable
+private fun mapsVm(graph: AppGraph): MapsViewModel =
+    viewModel(key = "maps", factory = factory { MapsViewModel(graph) })
 
 @Composable
 private fun onboardingVm(graph: AppGraph, router: AppRouter): OnboardingViewModel =

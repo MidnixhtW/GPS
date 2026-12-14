@@ -65,6 +65,14 @@ class PackManager(
     private val _registry = MutableStateFlow(PackRegistry(store.installed()))
     val registry: StateFlow<PackRegistry> = _registry.asStateFlow()
 
+    private val _catalog = MutableStateFlow<List<CatalogEntry>?>(null)
+    /** The packs of the last catalog read from the current source; null until one is read. */
+    val catalog: StateFlow<List<CatalogEntry>?> = _catalog.asStateFlow()
+
+    fun forgetCatalog() {
+        _catalog.value = null
+    }
+
     private val _job = MutableStateFlow<PackJob>(PackJob.Idle)
     val job: StateFlow<PackJob> = _job.asStateFlow()
 
@@ -78,6 +86,9 @@ class PackManager(
         seen = catalogSeen,
         engineValhallaVersion = engineValhallaVersion,
     )
+
+    /** The catalog entry of a download started in this process (for its name and sizes), if any. */
+    fun entryFor(id: String): CatalogEntry? = entries[id]
 
     /** Entries of downloads started in this process, for Resume. */
     private val entries = ConcurrentHashMap<String, CatalogEntry>()
@@ -97,16 +108,18 @@ class PackManager(
     suspend fun availablePacks(): List<CatalogEntry> {
         val src = source()
         if (needsDisclosure(src)) throw DisclosureNeeded(src)
-        return installer.catalog(src).packs
+        return installer.catalog(src).packs.also { _catalog.value = it }
     }
 
     /** Queues the download as unique work "pack-<id>"; Wi-Fi only unless the user allowed mobile data for it. */
-    fun download(entry: CatalogEntry, overMobileData: Boolean) {
+    fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false) {
         entries[entry.id] = entry
         val network = if (settings.value.wifiOnly && !overMobileData) NetworkType.UNMETERED else NetworkType.CONNECTED
         val req = OneTimeWorkRequestBuilder<PackWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
-            .setInputData(workDataOf(PackWorker.KEY_ENTRY to ServerJson.encodeToString(CatalogEntry.serializer(), entry)))
+            .setInputData(
+                workDataOf(PackWorker.KEY_ENTRY to ServerJson.encodeToString(CatalogEntry.serializer(), entry), PackWorker.KEY_OLDER to allowOlder),
+            )
             .addTag(TAG)
             .build()
         workManager().enqueueUniqueWork(workName(entry.id), ExistingWorkPolicy.KEEP, req)
@@ -167,12 +180,23 @@ class PackManager(
     }
 
     /** Runs one install for [PackWorker]: download, commit, check. Updates [job] as it goes. */
-    internal suspend fun runInstall(entry: CatalogEntry, progress: (InstallProgress) -> Unit): Boolean {
+    internal suspend fun runInstall(entry: CatalogEntry, allowOlder: Boolean = false, progress: (InstallProgress) -> Unit): Boolean {
         entries[entry.id] = entry
+        // Downloading progress is reported for the whole pack: bytes of the files before this one plus this one's.
+        var before = 0L
+        var file = ""
+        var last = 0L
         return try {
-            val p = installer.install(source(), entry) { prog ->
-                _job.value = PackJob.Running(entry.id, prog)
-                progress(prog)
+            val p = installer.install(source(), entry, allowOlder) { prog ->
+                val overall = if (prog is InstallProgress.Downloading) {
+                    if (prog.file != file) { before += last; file = prog.file }
+                    last = prog.done
+                    InstallProgress.Downloading(prog.file, (before + prog.done).coerceAtMost(entry.downloadBytes), entry.downloadBytes)
+                } else {
+                    prog
+                }
+                _job.value = PackJob.Running(entry.id, overall)
+                progress(overall)
             }
             finish(p)
             true

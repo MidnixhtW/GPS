@@ -34,19 +34,13 @@ class PackWorker(context: Context, params: WorkerParameters, private val manager
         } ?: return Result.failure()
         foreground(entry, 0, entry.downloadBytes)
         var lastPct = -1
-        var doneBefore = 0L
-        var lastFile = ""
-        var lastDone = 0L
-        val ok = manager.runInstall(entry) { p ->
+        val ok = manager.runInstall(entry, inputData.getBoolean(KEY_OLDER, false)) { p ->
             if (p is InstallProgress.Downloading) {
-                if (p.file != lastFile) { doneBefore += lastDone; lastFile = p.file }
-                lastDone = p.done
-                val done = (doneBefore + p.done).coerceAtMost(entry.downloadBytes)
-                val pct = if (entry.downloadBytes > 0) (done * 100 / entry.downloadBytes).toInt() else 0
+                val pct = if (p.total > 0) (p.done * 100 / p.total).toInt() else 0
                 if (pct != lastPct) {
                     lastPct = pct
-                    setProgressAsync(workDataOf(KEY_DONE to done, KEY_TOTAL to entry.downloadBytes))
-                    notify(entry, done, entry.downloadBytes)
+                    setProgressAsync(workDataOf(KEY_DONE to p.done, KEY_TOTAL to p.total))
+                    notify(entry, p.done, p.total)
                 }
             }
         }
@@ -107,6 +101,7 @@ class PackWorker(context: Context, params: WorkerParameters, private val manager
 
     companion object {
         const val KEY_ENTRY = "entry"
+        const val KEY_OLDER = "allow_older"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val CHANNEL = "packs"

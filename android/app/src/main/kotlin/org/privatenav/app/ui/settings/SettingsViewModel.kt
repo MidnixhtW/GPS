@@ -19,6 +19,12 @@ class SettingsViewModel(private val graph: AppGraph) : ViewModel() {
     val servers: StateFlow<List<Server>> = graph.serverRepository.servers
     val community: List<CommunityEntry> get() = graph.community
 
+    /** Installed map packs, for the Maps row and What We Send. */
+    val packs: StateFlow<org.privatenav.core.pack.PackRegistry> = graph.packManager.registry
+
+    /** Who serves map downloads right now ("GitHub" or a host). */
+    fun packSourceLabel(): String = graph.packManager.source().label
+
     private val _check = MutableStateFlow<CheckResult?>(null)
     /** Result of the last "Add by address" check. */
     val check: StateFlow<CheckResult?> = _check.asStateFlow()

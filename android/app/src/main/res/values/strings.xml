@@ -305,4 +305,119 @@
     <string name="pack_pause">Pause</string>
     <!-- %1$s is a pack name, e.g. Georgia: the label on the shaded area outside a local map -->
     <string name="outside_pack">Outside your %1$s map</string>
+    <!-- Settings › Maps (design section 13; disclosure and failure copy from spec §7.7 and §7.2) -->
+    <string name="maps_title">Maps</string>
+    <string name="maps_row_sub_none">No map on this phone yet</string>
+    <!-- %1$s is a pack name -->
+    <string name="maps_row_sub">%1$s map, on this phone</string>
+    <string name="maps_on_phone">On this phone</string>
+    <string name="maps_none">No map yet. Get one to use the app without a server.</string>
+    <string name="maps_get">Get maps</string>
+    <string name="maps_get_sub">See the maps you can download</string>
+    <string name="maps_available">Maps you can download</string>
+    <string name="maps_loading">Reading the map list…</string>
+    <string name="maps_list_failed">Couldn\'t read the map list. Check your connection and try again.</string>
+    <!-- %1$s is a date, %2$s a size: "January 2, 2027. 1.3 GB" -->
+    <string name="maps_card_line">%1$s. %2$s</string>
+    <string name="maps_details_cd">%1$s map details</string>
+    <string name="maps_update">Update</string>
+    <string name="maps_delete">Delete</string>
+    <string name="maps_download">Download</string>
+    <!-- %1$s is a size -->
+    <string name="maps_about">About %1$s</string>
+    <string name="maps_installed_tag">Installed</string>
+    <string name="maps_update_available">Update available: %1$s</string>
+    <string name="maps_deleted">%1$s map deleted.</string>
+    <string name="maps_installed">%1$s map installed.</string>
+    <string name="maps_wifi_only">Wi-Fi only</string>
+    <string name="maps_wifi_only_sub">Downloads wait for Wi-Fi.</string>
+    <string name="maps_auto">Check automatically</string>
+    <string name="maps_auto_sub">Once a month, on Wi-Fi. Each check tells the download source which map you have.</string>
+    <string name="maps_source">Download source</string>
+    <string name="maps_import">Import a map file</string>
+    <string name="maps_import_sub">A .pnpack file</string>
+    <string name="maps_advanced">Advanced</string>
+    <string name="maps_trusted_keys">Trusted map keys</string>
+    <string name="maps_trusted_keys_sub_pinned">Only the app\'s own key</string>
+    <!-- %1$d is a number of keys the user added -->
+    <string name="maps_trusted_keys_sub_more">The app\'s own key and %1$d more</string>
+
+    <string name="pack_downloading">Downloading. %1$s of %2$s.</string>
+    <string name="pack_paused">Paused. It will pick up where it stopped.</string>
+    <string name="pack_verifying">Checking the new map…</string>
+    <string name="pack_leave">You can leave this screen. The download keeps going, and the notification shows its progress.</string>
+    <string name="pack_resume">Resume</string>
+    <string name="pack_try_again">Try again</string>
+    <string name="pack_progress_cd">%1$s map download</string>
+    <string name="pack_failed_title">Map not installed</string>
+    <string name="pack_update_failed_title">Update not installed</string>
+    <string name="pack_rolled_back">The new %1$s map didn\'t pass its checks. Still using the map from %2$s.</string>
+    <string name="pack_stopped">Download stopped. The connection dropped. Try again to pick up where it stopped.</string>
+    <string name="pack_no_space">Not enough space. The %1$s map needs about %2$s free while it installs. Free up space and try again.</string>
+    <string name="pack_bad_signature">This map isn\'t signed by a key the app trusts, so it wasn\'t installed. Your current map is unchanged.</string>
+    <string name="pack_older">This map is older than the one you have, so it wasn\'t installed. Your current map is unchanged.</string>
+    <string name="pack_incompatible">This map was made for a different version of the app, so it wasn\'t installed. Your current map is unchanged.</string>
+    <string name="pack_damaged">The map file was damaged, so it wasn\'t installed. Your current map is unchanged.</string>
+
+    <!-- Disclosure sheet (spec §7.7, verbatim). %1$s is a pack name, %2$s and %3$s sizes -->
+    <string name="disclosure_title">Download the %1$s map</string>
+    <string name="disclosure_title_list">Get maps from %1$s</string>
+    <string name="disclosure_size">About %1$s. Needs about %2$s free while it installs.</string>
+    <string name="disclosure_sees_title">What %1$s sees:</string>
+    <string name="disclosure_github">the download comes from GitHub (owned by Microsoft). Like any website, it sees your phone\'s internet address (IP), that you downloaded the %1$s map, and when. It doesn\'t see your searches, routes or where you are. Those stay on this phone.</string>
+    <string name="disclosure_host">like any website, it sees your phone\'s internet address (IP), that you downloaded the %1$s map, and when. It doesn\'t see your searches, routes or where you are. Those stay on this phone.</string>
+    <string name="disclosure_github_list">the map list and the maps come from GitHub (owned by Microsoft). Like any website, it sees your phone\'s internet address (IP), which maps you download, and when. It doesn\'t see your searches, routes or where you are. Those stay on this phone.</string>
+    <string name="disclosure_host_list">like any website, it sees your phone\'s internet address (IP), which maps you download, and when. It doesn\'t see your searches, routes or where you are. Those stay on this phone.</string>
+    <string name="disclosure_way_out">Don\'t want that? Download from another source, or import a map file you got some other way.</string>
+    <string name="disclosure_wifi">Download over Wi-Fi</string>
+    <string name="disclosure_mobile">Download now, using mobile data</string>
+    <string name="disclosure_see_maps">See the maps</string>
+    <string name="disclosure_other_source">Other source</string>
+    <string name="disclosure_import">Import a file</string>
+
+    <!-- Pack details -->
+    <!-- %1$s a date, %2$s a month and day: "January 2, 2027 (OpenStreetMap data from January 1)" -->
+    <string name="details_map_from">Map from</string>
+    <string name="details_map_from_value">%1$s (OpenStreetMap data from %2$s)</string>
+    <string name="details_size">On this phone</string>
+    <string name="details_traffic">Live traffic in routes</string>
+    <string name="details_traffic_none">Not available on this phone</string>
+    <string name="details_signed">Signed by</string>
+    <string name="details_signed_pinned">Private Nav (the app\'s own key)</string>
+    <string name="details_signed_unknown">A key you trusted</string>
+    <string name="details_older">Install older map</string>
+    <string name="details_older_sub">Only if a newer map causes trouble</string>
+    <string name="details_delete">Delete %1$s map</string>
+
+    <!-- Download source -->
+    <string name="source_body">Where maps download from. The source sees your internet address, which map and when. Nothing about your trips.</string>
+    <string name="source_github">GitHub</string>
+    <string name="source_github_sub">The project\'s releases. GitHub is owned by Microsoft.</string>
+    <string name="source_custom">Custom address</string>
+    <string name="source_custom_sub">A mirror you trust</string>
+    <string name="source_url">Map list address</string>
+    <string name="source_save">Use this address</string>
+    <string name="source_bad_url">Use an https address of a map list, such as https://maps.example.org/catalog.json.</string>
+    <string name="source_checked">The app checks every map against a trusted key, whoever serves it.</string>
+    <string name="source_after">After you change the source, the app shows what the new source sees before it contacts it.</string>
+
+    <!-- Trusted keys -->
+    <string name="keys_pinned">Private Nav</string>
+    <string name="keys_pinned_sub">Built into the app</string>
+    <string name="keys_remove">Remove</string>
+    <string name="keys_remove_cd">Remove key %1$s</string>
+    <string name="keys_add">Add a key</string>
+    <string name="keys_warning">Only add a key from someone you trust. The app installs any map signed with a trusted key. A map can show wrong roads or send you the wrong way.</string>
+    <string name="keys_name">Name</string>
+    <string name="keys_id">Key id</string>
+    <string name="keys_public">Public key</string>
+    <string name="keys_public_hint">From tools/pack-key.sh new.</string>
+    <string name="keys_trust">Trust this key</string>
+    <string name="keys_bad">That isn\'t a public key. Paste the base64 key that tools/pack-key.sh new printed.</string>
+
+    <!-- What We Send, spec §8.2 (always shown) -->
+    <string name="wws_download_t">When you download or update a map</string>
+    <!-- %1$s is the download source (GitHub or a host), %2$s a pack name -->
+    <string name="wws_download">%1$s sees your internet address, which map (%2$s) and when. Nothing about your trips.</string>
+    <string name="wws_download_any">%1$s sees your internet address, which map and when. Nothing about your trips.</string>
 </resources>

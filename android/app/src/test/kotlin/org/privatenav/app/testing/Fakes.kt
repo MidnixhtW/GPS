@@ -149,3 +149,30 @@ class FakeDriveSource(var line: org.privatenav.core.geo.Polyline? = null) : org.
 }
 
 fun idle() = org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+/** A fixture pack committed into a store under [root] (files written straight to staging, as an install would). */
+fun installFixturePack(
+    root: java.io.File,
+    fx: org.privatenav.core.testing.FixturePacks,
+    b: org.privatenav.core.testing.FixturePacks.Built = fx.pack(),
+): org.privatenav.core.pack.InstalledPack {
+    val store = org.privatenav.core.pack.PackStore(root)
+    val staging = store.staging(b.manifest.id, b.manifest.version)
+    for (f in b.manifest.phoneFiles) {
+        val raw = b.assets[f.url]!!
+        java.io.File(staging, f.name).apply { parentFile!!.mkdirs() }
+            .writeBytes(if (f.gzip) java.util.zip.GZIPInputStream(raw.inputStream()).readBytes() else raw)
+    }
+    return store.commit(b.manifest.id, b.manifest.version, b.manifestBytes, b.sigBytes)
+}
+
+/** Test WorkManager (synchronous executor) whose pack worker uses [graph]'s pack manager. */
+fun initTestWorkManager(graph: AppGraph) {
+    androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(
+        ApplicationProvider.getApplicationContext(),
+        androidx.work.Configuration.Builder()
+            .setWorkerFactory(org.privatenav.app.packs.PackWorker.Factory { graph.packManager })
+            .setExecutor(androidx.work.testing.SynchronousExecutor())
+            .build(),
+    )
+}

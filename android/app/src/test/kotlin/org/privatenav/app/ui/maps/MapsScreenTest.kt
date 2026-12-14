@@ -1,0 +1,224 @@
+package org.privatenav.app.ui.maps
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.NetworkType
+import androidx.work.WorkManager
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.privatenav.app.a11y.Themed
+import org.privatenav.app.packs.PackJob
+import org.privatenav.app.packs.PackManager
+import org.privatenav.app.testing.awaitTrue
+import org.privatenav.app.testing.initTestWorkManager
+import org.privatenav.app.testing.installFixturePack
+import org.privatenav.app.testing.testGraph
+import org.privatenav.app.ui.settings.WhatWeSendContent
+import org.privatenav.core.pack.CatalogEntry
+import org.privatenav.core.settings.Units
+import org.privatenav.core.testing.FixturePacks
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp")
+class MapsScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val web = MockWebServer().also { it.start() }
+    private val server = FixturePacks.Server(web)
+    private val fx = FixturePacks()
+    private val graph = testGraph()
+    private var reads = 0
+
+    @Before fun setUp() {
+        initTestWorkManager(graph)
+        server.publish(fx, listOf(fx.pack()))
+    }
+
+    @After fun tearDown() = web.close()
+
+    private fun useMockSource(url: String = server.catalogUrl) = runBlocking {
+        graph.settingsStore.update { it.copy(packSourceUrl = url, trustedKeys = listOf(fx.trustedKey)) }
+        awaitTrue { graph.settings.value.packSourceUrl == url }
+    }
+
+    private fun vm() = MapsViewModel(graph, fetchCatalog = { reads++; graph.packManager.availablePacks() })
+
+    private fun show(vm: MapsViewModel) = compose.setContent { Themed { MapsScreen(vm, {}, {}, {}, {}) } }
+
+    private val big = CatalogEntry("georgia", "Georgia", "2027-01-02", "../pack-georgia-2027-01-02/manifest.json", 905_000_000, 1_350_000_000, listOf(-86.0, 30.1, -80.6, 35.2))
+
+    @Test fun disclosureShownBeforeFirstCatalogRead() {
+        val vm = vm()
+        show(vm)
+        compose.onNodeWithText("Get maps").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Get maps from GitHub").assertIsDisplayed()
+        compose.onNodeWithText("What GitHub sees:", substring = true).assertExists()
+        compose.onNodeWithText("Don't want that? Download from another source, or import a map file you got some other way.").assertExists()
+        assertEquals(0, reads)
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test fun acceptingDisclosureListsPacks() {
+        useMockSource()
+        val vm = vm()
+        show(vm)
+        compose.onNodeWithText("Get maps").performClick()
+        compose.waitForIdle()
+        assertEquals(0, web.requestCount)
+        compose.onNodeWithText("See the maps").performClick()
+        awaitTrue(10_000) { vm.state.value.available != null || vm.state.value.listFailed }
+        assertFalse("catalog read failed", vm.state.value.listFailed)
+        compose.waitForIdle()
+        compose.onNodeWithText("Georgia").assertExists()
+        assertEquals(1, reads)
+        assertTrue(server.requests.any { it.first == "/packs/catalog.json" })
+    }
+
+    @Test fun customSourceDisclosureNamesHost() {
+        useMockSource()
+        show(vm())
+        compose.onNodeWithText("Get maps").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Get maps from 127.0.0.1").assertExists()
+        compose.onNodeWithText("What 127.0.0.1 sees:", substring = true).assertExists()
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test fun sourceChangeShowsDisclosureAgain() {
+        useMockSource()
+        val vm = vm()
+        vm.acceptAndList().let { j -> awaitTrue { j.isCompleted } }
+        assertEquals(1, reads)
+        assertTrue(vm.setSource(server.catalogUrl.replace("/packs/", "/mirror/")))
+        awaitTrue { graph.settings.value.packSourceUrl!!.contains("/mirror/") }
+        val before = web.requestCount
+        show(vm)
+        compose.onNodeWithText("Get maps").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Get maps from 127.0.0.1").assertExists()
+        assertEquals(before, web.requestCount)
+        assertEquals(1, reads)
+    }
+
+    @Test fun freeSpaceTextFromManifest() {
+        compose.setContent { Themed { MapsContent(MapsUi(sheet = DisclosureUi("GitHub", true, big))) {} } }
+        compose.onNodeWithText("Download the Georgia map").assertExists()
+        compose.onNodeWithText("About 900 MB. Needs about 1.4 GB free while it installs.").assertExists()
+        compose.onNodeWithText(
+            "What GitHub sees: the download comes from GitHub (owned by Microsoft). Like any website, it sees your phone's internet address (IP), " +
+                "that you downloaded the Georgia map, and when. It doesn't see your searches, routes or where you are. Those stay on this phone.",
+        ).assertExists()
+        assertEquals("900 MB", MapsFormat.approx(905_000_000))
+        assertEquals("1.4 GB", MapsFormat.approx(1_350_000_000))
+    }
+
+    @Test fun downloadOverMobileDataNeedsExplicitTap() {
+        val events = mutableListOf<MapsEvent>()
+        compose.setContent { Themed { MapsContent(MapsUi(sheet = DisclosureUi("GitHub", true, big))) { events += it } } }
+        compose.onNodeWithText("Download over Wi-Fi").performClick()
+        compose.onNodeWithText("Download now, using mobile data").performScrollTo().performClick()
+        assertEquals(listOf<MapsEvent>(MapsEvent.Download(big, false), MapsEvent.Download(big, true)), events)
+
+        // Through the view model: Wi-Fi waits for an unmetered network; only the mobile-data button lifts that.
+        useMockSource()
+        val vm = vm()
+        val entry = fx.pack().entry
+        vm.download(entry, overMobileData = false).let { j -> awaitTrue { j.isCompleted } }
+        val wm = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
+        assertEquals(NetworkType.UNMETERED, wm.getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().single().constraints.requiredNetworkType)
+        assertTrue(graph.settings.value.wifiOnly)
+        vm.cancel("georgia")
+        vm.download(entry, overMobileData = true).let { j -> awaitTrue { j.isCompleted } }
+        assertEquals(NetworkType.CONNECTED, wm.getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().single().constraints.requiredNetworkType)
+        assertTrue("the setting is unchanged", graph.settings.value.wifiOnly)
+        vm.cancel("georgia")
+    }
+
+    @Test fun rolledBackMessage() {
+        val pack = installFixturePack(File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "rb-${System.nanoTime()}"), fx)
+        compose.setContent { Themed { MapsContent(MapsUi(installed = listOf(pack), job = PackJob.RolledBack("georgia", "2027-01-02"))) {} } }
+        compose.onNodeWithText("Update not installed").assertExists()
+        compose.onNodeWithText("The new Georgia map didn't pass its checks. Still using the map from January 2, 2027.").assertExists()
+    }
+
+    @Test fun failureMessages() {
+        val ui = MapsUi(job = PackJob.Failed("georgia", org.privatenav.core.pack.PackInstallException.Reason.NOT_ENOUGH_SPACE), jobEntry = big)
+        val state = mutableStateOf(ui)
+        compose.setContent { Themed { MapsContent(state.value) {} } }
+        compose.onNodeWithText("Not enough space. The Georgia map needs about 1.4 GB free while it installs. Free up space and try again.").assertExists()
+        state.value = ui.copy(job = PackJob.Failed("georgia", org.privatenav.core.pack.PackInstallException.Reason.BAD_SIGNATURE))
+        compose.onNodeWithText("Map not installed").assertExists()
+        compose.onNodeWithText("This map isn't signed by a key the app trusts, so it wasn't installed. Your current map is unchanged.").assertExists()
+        state.value = ui.copy(job = PackJob.Running("georgia", org.privatenav.core.pack.InstallProgress.Downloading("tiles.pmtiles", 340_000_000, 905_000_000)))
+        compose.onNodeWithText("Downloading. 340 MB of 905 MB.").assertExists()
+        state.value = ui.copy(job = PackJob.Paused("georgia"))
+        compose.onNodeWithText("Paused. It will pick up where it stopped.").assertExists()
+    }
+
+    @Test fun trustedKeyAddShowsWarning() {
+        val added = mutableListOf<Triple<String, String, String>>()
+        compose.setContent { Themed { TrustedKeysContent(emptyList(), {}, onAdd = { a, b, c -> added += Triple(a, b, c); c.length == 44 }, onRemove = {}) } }
+        compose.onNodeWithText("Private Nav").assertExists()
+        compose.onNodeWithText("Only add a key from someone you trust.", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Add a key").performClick()
+        compose.onNodeWithText(
+            "Only add a key from someone you trust. The app installs any map signed with a trusted key. A map can show wrong roads or send you the wrong way.",
+        ).assertExists()
+        compose.onNodeWithText("Name").performTextInput("Mine")
+        compose.onNodeWithText("Key id").performTextInput("k1")
+        compose.onNodeWithText("Public key").performTextInput("short")
+        compose.onNodeWithText("Trust this key").performScrollTo().performClick()
+        compose.onNodeWithText("That isn't a public key.", substring = true).assertExists()
+        assertEquals(1, added.size)
+    }
+
+    @Test fun addKeyValidatesInViewModel() {
+        val vm = vm()
+        assertFalse(vm.addKey("Mine", "k1", "AAAA"))
+        assertFalse(vm.addKey("Mine", "pn-placeholder", java.util.Base64.getEncoder().encodeToString(fx.publicKey)))
+        assertTrue(vm.addKey("Mine", "k1", java.util.Base64.getEncoder().encodeToString(fx.publicKey)))
+        awaitTrue { graph.settings.value.trustedKeys.size == 1 }
+        vm.removeKey("k1")
+        awaitTrue { graph.settings.value.trustedKeys.isEmpty() }
+    }
+
+    @Test fun whatWeSendHasDownloadRow() {
+        val pack = mutableStateOf<String?>(null)
+        compose.setContent { Themed { WhatWeSendContent(emptyList(), Units.MILES, true, {}, downloadHost = "GitHub", packName = pack.value) } }
+        compose.onNodeWithText("When you download or update a map").assertExists()
+        compose.onNodeWithText("GitHub sees your internet address, which map and when. Nothing about your trips.").assertExists()
+        pack.value = "Georgia"
+        compose.onNodeWithText("GitHub sees your internet address, which map (Georgia) and when. Nothing about your trips.").assertExists()
+    }
+
+    @Test fun settingsHasMapsRow() {
+        var opened = false
+        compose.setContent {
+            Themed {
+                org.privatenav.app.ui.settings.SettingsContent(
+                    org.privatenav.core.settings.Settings(units = Units.MILES), null, { _ -> Unit }, {}, {}, {}, packName = "Georgia", onMaps = { opened = true },
+                )
+            }
+        }
+        compose.onNodeWithText("Georgia map, on this phone").assertExists()
+        compose.onNodeWithText("Maps").performClick()
+        assertTrue(opened)
+    }
+}

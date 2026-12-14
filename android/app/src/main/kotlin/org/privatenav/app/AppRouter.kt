@@ -21,6 +21,10 @@ sealed interface Screen {
     data object Settings : Screen
     data object Servers : Screen
     data object WhatWeSend : Screen
+    data object Maps : Screen
+    data class PackDetails(val id: String) : Screen
+    data object PackSource : Screen
+    data object TrustedKeys : Screen
 }
 
 /** One screen on the stack. [id] is unique for the router's life, so visiting the same screen twice gives two entries. */
