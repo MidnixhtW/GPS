@@ -56,9 +56,33 @@ inline fun <reified T : ViewModel> factory(crossinline create: () -> T) = object
 }
 
 class MainActivity : ComponentActivity() {
+    private val graph get() = (application as PrivateNavApp).graph
+
+    /** Volume-down twice or the headset button, only while the driving screen is shown. */
+    private val keys by lazy {
+        HandsFreeKeys(org.privatenav.core.nav.HandsFreeTrigger(android.os.SystemClock::uptimeMillis)) {
+            graph.handsFreeHandler?.let { h -> { h(false) } }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && keys.onKeyDown(event.keyCode, event.repeatCount)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleShortcut(intent)
+    }
+
+    private fun handleShortcut(intent: android.content.Intent?) {
+        if (intent?.action == ACTION_REPORT_HAZARD) graph.shortcutReport()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val graph = (application as PrivateNavApp).graph
+        val graph = graph
+        if (savedInstanceState == null) handleShortcut(intent)
         setContent {
             val shell: ShellViewModel = viewModel(factory = factory { ShellViewModel(graph) })
             val router by shell.router.collectAsState()
@@ -79,6 +103,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/** The launcher shortcut "Report hazard" (res/xml/shortcuts.xml). */
+const val ACTION_REPORT_HAZARD = "org.privatenav.app.action.REPORT_HAZARD"
 
 /** Day or night, re-evaluated every minute from the phone's clock and last GPS fix (never the network). */
 @Composable

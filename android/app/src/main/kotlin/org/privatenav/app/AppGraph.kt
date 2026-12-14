@@ -86,6 +86,26 @@ class AppGraph(
 
     val placesStore = PlacesStore(File(app.filesDir, if (settingsName == "settings") "places.json" else "$settingsName-places.json"))
 
+    /** Set by the driving screen while it is shown: what a hands-free press does. Null elsewhere (keys left alone). */
+    @Volatile var handsFreeHandler: ((fromShortcut: Boolean) -> Unit)? = null
+        private set
+    @Volatile private var shortcutAtMs: Long? = null
+
+    /** The driving screen registers (or, with null, unregisters) its handler; a shortcut tap just before counts. */
+    fun registerHandsFree(handler: ((fromShortcut: Boolean) -> Unit)?) {
+        handsFreeHandler = handler
+        val at = shortcutAtMs ?: return
+        if (handler == null) return
+        shortcutAtMs = null
+        if (nowMs() - at <= SHORTCUT_WAIT_MS) handler(true)
+    }
+
+    /** The "Report hazard" shortcut: reports at once on the driving screen; while it opens, waits up to 10 s. */
+    fun shortcutReport() {
+        val h = handsFreeHandler
+        if (h != null) h(true) else shortcutAtMs = nowMs()
+    }
+
     /** "Remember where I parked": one spot, on this phone only, gone after 7 days. Never sent. */
     val parkingStore = org.privatenav.core.places.ParkingSpotStore(
         File(app.filesDir, if (settingsName == "settings") "parking.json" else "$settingsName-parking.json"),
@@ -244,5 +264,9 @@ class AppGraph(
 
     init {
         scope.launch { serverRepository.load() }
+    }
+
+    companion object {
+        const val SHORTCUT_WAIT_MS = 10_000L
     }
 }

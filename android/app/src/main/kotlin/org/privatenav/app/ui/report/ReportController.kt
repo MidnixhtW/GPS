@@ -44,6 +44,16 @@ class ReportController(
         tone()
     }
 
+    /** Hands-free: straight to the 5 s Undo window at the current position. False with no fix (nothing starts). */
+    fun quick(type: ReportType): Boolean {
+        val at = position() ?: return false
+        flow.quick(type, at)
+        return flow.pending()
+    }
+
+    /** True while a report waits out its Undo window. */
+    fun pending(): Boolean = flow.pending()
+
     fun undo() = flow.undo()
     fun cancel() = flow.cancel()
 }

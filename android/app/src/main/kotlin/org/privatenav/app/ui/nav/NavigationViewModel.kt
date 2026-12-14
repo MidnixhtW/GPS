@@ -141,6 +141,24 @@ class NavigationViewModel(
         tone = { speak(listOf("report_sent_tone"), alert = true) },
     )
 
+    /**
+     * A hands-free press (volume-down twice, headset button, or the "Report hazard" shortcut): a report of the
+     * chosen type goes straight to the 5 s Undo window, and is said out loud. A press while one is pending is Undo.
+     * Nothing happens with the setting off (the shortcut is its own explicit choice), with no fix, or outside the area.
+     */
+    fun handsFree(fromShortcut: Boolean = false) {
+        if (ended) return
+        if (!fromShortcut && !graph.settings.value.handsFreeReport) return
+        if (report.pending()) {
+            report.undo()
+            speak(PhraseAssembler.reportCanceled(), alert = true)
+            return
+        }
+        if (!tracker.inside) return
+        val type = if (fromShortcut) ReportType.HAZARD else graph.settings.value.handsFreeType
+        if (report.quick(type)) speak(PhraseAssembler.handsFree(type), alert = true)
+    }
+
     /** Speeds go out only with sharing on, inside a server's area, while navigating. */
     fun speedSharingAllowed(): Boolean =
         graph.settings.value.shareSpeeds && tracker.inside && drive.drive.value.navigating && !ended

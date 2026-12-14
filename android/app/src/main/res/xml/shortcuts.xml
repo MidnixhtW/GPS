@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One static shortcut. While a trip runs it reports a hazard at the current spot, with the usual 5 s Undo;
+     otherwise it just opens the app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="report_hazard"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_report"
+        android:shortcutShortLabel="@string/shortcut_report_short"
+        android:shortcutLongLabel="@string/shortcut_report_long">
+        <intent
+            android:action="org.privatenav.app.action.REPORT_HAZARD"
+            android:targetPackage="org.privatenav.app"
+            android:targetClass="org.privatenav.app.MainActivity" />
+    </shortcut>
+</shortcuts>

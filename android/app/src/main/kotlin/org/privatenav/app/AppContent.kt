@@ -165,6 +165,10 @@ private fun NavRoute(graph: AppGraph, router: AppRouter) {
     val line by graph.driveSource.routeLine.collectAsState()
     val reportState by vm.report.state.collectAsState()
     val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(vm) {
+        graph.registerHandsFree { fromShortcut -> vm.handsFree(fromShortcut) }
+        onDispose { graph.registerHandsFree(null) }
+    }
     LaunchedEffect(vm) {
         vm.haptics.collect { view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
     }
