@@ -1,0 +1,34 @@
+"""Helpers shared by the pack pipeline tests."""
+
+from __future__ import annotations
+
+import hashlib
+import zipfile
+from pathlib import Path
+
+from privatenav_setup import www
+
+RANGES = ["0-255", "256-511", "512-767", "768-1023", "1024-1279", "8192-8447", "65280-65535"]
+
+
+def mini_assets_zip(path: Path) -> str:
+    """A small stand-in for the pinned protomaps/basemaps-assets zip (the real one is fetched only in CI), laid out
+    the same way. Returns the tree checksum of the files the pipeline keeps, as www.tree_sha256 computes it."""
+    top = f"basemaps-assets-{www.ASSETS_COMMIT}/"
+    files: dict[str, bytes] = {"fonts/OFL.txt": b"SIL Open Font License (test stand-in)\n"}
+    for stack in (*www.FONT_DIRS, "Noto Sans Bold"):
+        for r in RANGES:
+            files[f"fonts/{stack}/{r}.pbf"] = hashlib.sha256(f"{stack}/{r}".encode()).digest() * 4
+    for name in ("light", "dark"):
+        for suffix in ("", "@2x"):
+            files[f"sprites/v4/{name}{suffix}.json"] = b'{"x": {"x": 0, "y": 0, "width": 1, "height": 1, "pixelRatio": 1}}'
+            files[f"sprites/v4/{name}{suffix}.png"] = b"\x89PNG\r\n\x1a\n" + name.encode()
+    files["README.md"] = b"not kept\n"
+    with zipfile.ZipFile(path, "w") as z:
+        for rel, body in sorted(files.items()):
+            z.writestr(top + rel, body)
+    h = hashlib.sha256()
+    kept = sorted((rel, hashlib.sha256(b).hexdigest()) for rel, b in files.items() if www._wanted(rel))
+    for rel, digest in kept:
+        h.update(f"{rel}\0{digest}\n".encode())
+    return h.hexdigest()

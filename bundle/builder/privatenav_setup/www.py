@@ -52,9 +52,11 @@ def _wanted(rel: str) -> bool:
     return rel in KEEP_FILES or rel.startswith(KEEP)
 
 
-def extract_assets(zip_path: Path, dest: Path) -> None:
+def extract_assets(zip_path: Path, dest: Path, expected: str | None = None) -> None:
     """Unpack the fonts and sprites we serve into `dest` (fonts/, sprites/v4/),
-    checking the tree checksum before anything is moved into place."""
+    checking the tree checksum (the pinned one unless `expected` is given)
+    before anything is moved into place."""
+    expected = expected or ASSETS_TREE_SHA256
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp)
         with zipfile.ZipFile(zip_path) as z:
@@ -71,8 +73,8 @@ def extract_assets(zip_path: Path, dest: Path) -> None:
                 out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_bytes(z.read(info))
         got = tree_sha256(stage)
-        if got != ASSETS_TREE_SHA256:
-            raise AssetsError(f"fonts/sprites checksum {got} does not match the pinned {ASSETS_TREE_SHA256}")
+        if got != expected:
+            raise AssetsError(f"fonts/sprites checksum {got} does not match the pinned {expected}")
         for top in ("fonts", "sprites"):
             if (dest / top).exists():
                 shutil.rmtree(dest / top)

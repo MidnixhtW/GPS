@@ -1,15 +1,23 @@
 #!/bin/sh
 # Setup only: build <state>.pmtiles from the extract. --download fetches
-# Natural Earth and OSM water/land polygons (cached in /data/planetiler).
+# Natural Earth and OSM water/land polygons (cached in $DATA/planetiler).
+# The pack pipeline also sets POLYGON (clip to a .poly) and OUTPUT (where the
+# .pmtiles goes); without them the bundle's defaults are unchanged.
 set -eu
 : "${STATE:?STATE is not set; run ./setup.sh}"
-mkdir -p /data/www/tiles /data/planetiler/out
+DATA="${DATA:-/data}"
+OUTPUT="${OUTPUT:-$DATA/www/tiles/$STATE.pmtiles}"
+mkdir -p "$(dirname "$OUTPUT")" "$DATA/planetiler/out"
+set -- --osm_path="$DATA/extract.osm.pbf"
+if [ -n "${POLYGON:-}" ]; then
+    set -- "$@" --polygon="$POLYGON"
+fi
 java -Xmx"${TILES_HEAP:-3g}" -jar /opt/basemap.jar \
-    --osm_path=/data/extract.osm.pbf \
-    --output=/data/planetiler/out/"${STATE}".pmtiles \
-    --download --download_dir=/data/planetiler/sources \
-    --tmpdir=/data/planetiler/tmp \
+    "$@" \
+    --output="$DATA/planetiler/out/$STATE.pmtiles" \
+    --download --download_dir="$DATA/planetiler/sources" \
+    --tmpdir="$DATA/planetiler/tmp" \
     --force
-rm -rf /data/planetiler/tmp
+rm -rf "$DATA/planetiler/tmp"
 # Planetiler picks the format from the extension, so build elsewhere and move.
-mv /data/planetiler/out/"${STATE}".pmtiles /data/www/tiles/"${STATE}".pmtiles
+mv "$DATA/planetiler/out/$STATE.pmtiles" "$OUTPUT"
