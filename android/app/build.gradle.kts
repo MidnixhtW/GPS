@@ -61,6 +61,8 @@ android {
         versionCode = coreVersionCode * 10
         versionName = coreVersionName
         buildConfigField("String", "SOURCE_URL", "\"https://github.com/MidnixhtW/GPS\"")
+        // Device tests (spec §12): the on-device routing check on the committed fixture pack.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -183,6 +185,9 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.work.testing)
     testImplementation(testFixtures(project(":core")))
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext.junit)
     debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.compose.ui.test.manifest)
 }

@@ -1,0 +1,12 @@
+{
+ "from": [
+  33.75,
+  -84.39
+ ],
+ "to": [
+  33.75,
+  -84.38
+ ],
+ "distance_m": 926.0,
+ "source": "pyvalhalla 3.9.3, sample.osm way 100"
+}

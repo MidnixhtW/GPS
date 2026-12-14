@@ -1,0 +1,105 @@
+# v2 device checks
+
+The checks from spec §12 that can't run in the build container: valhalla-mobile's native library, androidTest, and
+real downloads, rendering and timing. Record each result with the device, Android version and date. Nothing here has
+been run on a device yet.
+
+Run the device tests with `./gradlew :app:connectedDebugAndroidTest` (from `android/`) on an emulator or phone.
+
+## 1. valhalla-mobile loads (16 KB pages included)
+
+valhalla-mobile 0.6.6, `libvalhalla-wrapper.so`, stripped by AGP with NDK r30 (30.0.16248370).
+`tools/check-apk.sh` checks the LOAD alignment of every 64-bit `.so` (16 KB) on every release APK
+(`verifyReleaseApk`). In the container, 2026-12-14: all 64-bit libraries are 0x4000 aligned, including
+`lib/arm64-v8a/libvalhalla-wrapper.so` and `lib/x86_64/libvalhalla-wrapper.so`. Not blocking.
+
+| Device | Android | Page size | Loads and routes | Date |
+|---|---|---|---|---|
+| arm64 emulator | | 4 KB | | |
+| x86_64 emulator | | 4 KB | | |
+| 16 KB page device or emulator (Android 15+) | | 16 KB | | |
+| Real mid-range phone | | | | |
+
+**Also check:** the Valhalla version inside valhalla-mobile 0.6.6 reads tiles built by pyvalhalla 3.9.3 (the pack's
+`valhalla_version`). The container couldn't read the wrapped Valhalla version from the AAR, so the app doesn't set
+`engineValhallaVersion` yet (the installer's engine check stays off). Check 2 answers this: if the fixture routes,
+the tile formats match. Then set `engineValhallaVersion` in `PackManager`.
+
+## 2. Fixture-pack route matches server mode (androidTest)
+
+`LocalRoutingDeviceTest`: installs `app/src/androidTest/assets/fixture-pack/fixture.pnpack` with `importTar`,
+trusting `test-key.json`, and routes way 100 of `bundle/tests/fixtures/sample.osm` end to end through Ferrostar's
+real adapter and the native engine. Expected: the distance is within 5 % of `expected-route.json` (pyvalhalla 3.9.3,
+926 m). `configHasNoTileUrl` reads the written config.
+
+- `:app:compileDebugAndroidTestKotlin`: BUILD SUCCESSFUL in the container, 2026-12-14.
+- `:app:connectedDebugAndroidTest`: **not run** (no device or emulator in the container), 2026-12-14.
+
+| Device | routesOnFixture | configHasNoTileUrl | Date |
+|---|---|---|---|
+| | | | |
+
+Also on a device: a trip inside the pack makes no network request (`adb shell dumpsys netstats` or a proxy log), and
+a trip leaving the pack with only a hub saved shows "This trip goes outside your maps…" and sends nothing.
+
+## 3. Georgia: Atlanta to Savannah
+
+Route time and peak memory (target under 4 s and under 300 MB). Atlanta to Chattanooga works (border buffer).
+
+| Device | Atlanta–Savannah time | Peak memory | Atlanta–Chattanooga | Date |
+|---|---|---|---|---|
+| | | | | |
+
+## 4. Traffic probe
+
+Mode per device (live / reopen / off). The ETA changes after hub speeds are written. Long routes checked for
+shortcut edges ignoring live speeds. (The probe itself lands in P5.)
+
+| Device | Mode | ETA changes | Shortcuts | Date |
+|---|---|---|---|---|
+| | | | | |
+
+## 5. Map offline
+
+Renders in airplane mode with no network request; with the hub removed, `adb shell dumpsys netstats` shows no traffic
+for the app after the download.
+
+| Device | Result | Date |
+|---|---|---|
+| | | |
+
+## 6. Search
+
+Under 150 ms. "piedmont hospital", "123 peachtree st" and "hartsfield airport" find the right place. (P3.)
+
+| Device | Times | Results | Date |
+|---|---|---|---|
+| | | | |
+
+## 7. Download resume and reuse
+
+A Georgia download over Wi-Fi resumes after airplane mode in the middle. An update reuses the unchanged files.
+
+| Device | Resume | Reuse | Date |
+|---|---|---|---|
+| | | | |
+
+## 8. APK growth per ABI
+
+Unsigned release APKs from the container, before (fc7122f) and after valhalla-mobile (Task 14). Native libraries are
+now stored uncompressed (`useLegacyPackaging = false`), so the APK grows by more than the library's compressed size,
+but the installed app no longer keeps a second, extracted copy.
+
+| APK | Before | After | Growth |
+|---|---|---|---|
+| arm64-v8a | 22,018,108 | 28,980,883 | +6.96 MB |
+| x86_64 | 22,154,493 | 29,804,617 | +7.65 MB |
+| armeabi-v7a | 18,122,350 | 23,898,855 | +5.78 MB |
+| universal | 61,100,674 | 87,559,872 | +26.5 MB |
+
+`libvalhalla-wrapper.so` is 7.6 MB stripped on arm64 (133 MB as shipped in the AAR, with debug info). Every per-ABI
+APK is under the 60 MB limit `check-apk.sh` enforces. Record the size on a device (Settings › Apps) here:
+
+| Device | App size installed | Date |
+|---|---|---|
+| | | |
