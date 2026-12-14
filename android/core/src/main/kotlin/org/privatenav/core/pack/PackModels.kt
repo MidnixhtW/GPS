@@ -103,7 +103,8 @@ object PackFormat {
     private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
     private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")
     private val SEGMENT = Regex("^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$")
-    private val ENTRY_SEGMENT = Regex("^[A-Za-z0-9_](?:[A-Za-z0-9._ -]{0,98}[A-Za-z0-9._-])?$")
+    // Inner spaces (font stacks: "Noto Sans Regular") and an inner @ (MapLibre's "sprite@2x.json") are allowed in archive entries.
+    private val ENTRY_SEGMENT = Regex("^[A-Za-z0-9_](?:[A-Za-z0-9._ @-]{0,98}[A-Za-z0-9._-])?$")
     private val KEY = Regex("^[0-9a-f]{16}$")
     private val RESERVED = setOf("manifest.json", "manifest.json.sig", "current", "style")
 

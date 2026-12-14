@@ -53,3 +53,13 @@ tasks.named<ProcessResources>("processTestFixturesResources") {
         into("pack-fixtures")
     }
 }
+
+// The cross-language check (PipelineFixtureTest): bundle/tests/test_pack_kotlin_reads.py passes the folder of a pack
+// the Python pipeline built, as -PfixturePack=<dir>. Without it the test is skipped.
+tasks.withType<Test>().configureEach {
+    val fixturePack = providers.gradleProperty("fixturePack").orNull
+    if (fixturePack != null) {
+        systemProperty("fixturePack", fixturePack)
+        inputs.dir(fixturePack).withPropertyName("fixturePack")
+    }
+}

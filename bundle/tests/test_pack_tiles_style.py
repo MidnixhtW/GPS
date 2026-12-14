@@ -4,6 +4,7 @@ import gzip
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -116,12 +117,17 @@ def test_sprites(style_tar):
     assert not any("dark" in n for n in m)
 
 
+KOTLIN_ENTRY_SEGMENT = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9._ @-]{0,98}[A-Za-z0-9._-])?")
+
+
 def test_style_tar_safe_names(style_tar):
     raw = style_tar.read_bytes()
     with tarfile.open(style_tar) as t:
         for m in t.getmembers():
             assert m.isfile() or m.isdir()
             assert not m.name.startswith("/") and ".." not in m.name.split("/") and "\\" not in m.name
+            # the app's rule for archive entries (PackFormat.safeEntryName in android/core)
+            assert all(KOTLIN_ENTRY_SEGMENT.fullmatch(part) for part in m.name.rstrip("/").split("/")), m.name
             assert m.mtime == 0 and m.uid == 0 and m.gid == 0 and m.uname == "" and m.gname == ""
     # plain ustar headers: no pax or GNU long names
     assert raw[257:263] == b"ustar\x00"

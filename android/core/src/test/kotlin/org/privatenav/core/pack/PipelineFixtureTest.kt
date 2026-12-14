@@ -1,0 +1,97 @@
+package org.privatenav.core.pack
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Ignore
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.map.LocalStyle
+import org.privatenav.core.search.LocalSearch
+import java.io.File
+
+/**
+ * The cross-language check (plan Task 35): the pipeline's own fixture pack, built by `python -m privatenav_setup.pack`
+ * and packed by tools/make-pnpack.sh, is read by the Kotlin side. Runs only with `-PfixturePack=<dir>`, which
+ * bundle/tests/test_pack_kotlin_reads.py passes (the folder holds fixture.pnpack and test-key.json); skipped otherwise.
+ */
+class PipelineFixtureTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val dir: File? = System.getProperty("fixturePack")?.takeIf { it.isNotBlank() }?.let(::File)
+
+    @Before fun needsPipelinePack() {
+        assumeTrue("set -PfixturePack=<dir> (bundle/tests/test_pack_kotlin_reads.py builds it)", dir != null)
+    }
+
+    private val seen = object : CatalogSeen {
+        override fun get(url: String): String? = null
+        override fun put(url: String, updated: String) = Unit
+    }
+
+    private fun install(): InstalledPack = runBlocking {
+        val k = Json.parseToJsonElement(File(dir, "test-key.json").readText()).jsonObject
+        val key = TrustedKey(k["key_id"]!!.jsonPrimitive.content, k["public_key"]!!.jsonPrimitive.content, k["label"]!!.jsonPrimitive.content)
+        val installer = PackInstaller(
+            PackStore(File(tmp.root, "packs")), { SignatureVerifier.withTrusted(listOf(key)) }, { error("imported, never downloaded") },
+            { Long.MAX_VALUE }, seen,
+            // The app's engine check (app EngineVersions.VALHALLA): the pipeline's tiles must be Valhalla 3.9.x.
+            engineValhallaVersion = "3.9.3",
+        )
+        File(dir, "fixture.pnpack").inputStream().use { installer.importTar(it) }
+    }
+
+    @Test fun installsPipelinePack() {
+        val p = install()
+        assertEquals("fixture", p.id)
+        assertEquals("2026-12-14", p.version)
+        for (f in p.manifest.phoneFiles) {
+            assertTrue("${f.role} installed", p.file(f.role).exists())
+        }
+        assertFalse("the hub's segment list stays off the phone", p.manifest.phoneFiles.any { it.role == "hub" })
+        assertTrue(PackDbCheck.ok(p.file("search"), "search"))
+        assertTrue(PackDbCheck.ok(p.file("data"), "data"))
+    }
+
+    @Test fun localSearchFindsFixturePoi() {
+        val p = install()
+        val errors = mutableListOf<Exception>()
+        PackDb.open(p.file("search")).use { db ->
+            val s = LocalSearch({ listOf(db) }) { _, e -> errors += e }
+            val near = LatLng(33.75, -84.39)
+            val poi = s.search("piedmont hosp", near).first()
+            assertEquals("Piedmont Hospital", poi.name)
+            assertEquals("South Ave", s.search("south ave", near).first { it.detail == "Street, Fixtureville" }.name)
+            assertEquals("123 South Ave", s.search("123 south avenue", near).first().name)
+            assertTrue("a road number finds its road", s.search("i 75", near).isNotEmpty())
+        }
+        assertEquals(emptyList<Exception>(), errors)
+    }
+
+    @Ignore("enable in Task 37")
+    @Test fun packDataSegmentsMatchKeys() {
+        // Task 37: every key in data.sqlite recomputes with SegmentKey from its way id and shape.
+    }
+
+    @Test fun styleBuildsWithoutHttp() {
+        val p = install()
+        val template = Json.parseToJsonElement(File(p.styleDir, "style.json").readText()).jsonObject
+        val style: JsonObject = LocalStyle.build(template, p)
+        val text = style.toString()
+        assertFalse("no web URL in the built style", Regex("https?://").containsMatchIn(text.replace(Regex("\"attribution\":\"[^\"]*\""), "")))
+        assertEquals("file://${p.styleDir.absolutePath}/fonts/{fontstack}/{range}.pbf", style["glyphs"]!!.jsonPrimitive.content)
+        assertTrue(text.contains("pmtiles://file://${p.file("tiles").absolutePath}"))
+        assertTrue("the sprite is in the pack", File(p.styleDir, "sprites/sprite.json").isFile)
+        val fonts = File(p.styleDir, "fonts").listFiles()!!.filter { it.isDirectory }
+        assertTrue("font stacks shipped", fonts.isNotEmpty())
+        assertTrue(fonts.all { File(it, "0-255.pbf").isFile })
+    }
+}

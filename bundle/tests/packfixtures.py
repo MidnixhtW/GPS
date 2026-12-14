@@ -53,3 +53,20 @@ def build_fixture_pack(out: Path, work: Path, version: str = "2026-12-14", built
         check=True,
     )
     return out / "manifest.json"
+
+
+def sign_with_runtime_key(manifest: Path, key_id: str = "fixture-test", label: str = "Fixture pack test key") -> dict:
+    """Signs manifest.json (spec §7.2: writes manifest.json.sig) with a key made here and dropped; returns the public
+    key as the app's test-key.json holds it. Only the public half outlives this call."""
+    import base64
+    import json
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    key = Ed25519PrivateKey.generate()
+    sig = base64.b64encode(key.sign(manifest.read_bytes())).decode()
+    Path(str(manifest) + ".sig").write_text(json.dumps({"alg": "ed25519", "key_id": key_id, "sig": sig}) + "\n")
+    pub = base64.b64encode(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).decode()
+    del key
+    return {"key_id": key_id, "public_key": pub, "label": label}

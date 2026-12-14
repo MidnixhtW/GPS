@@ -34,7 +34,7 @@
           33.75
          ],
          "out": 0,
-         "weight": 18.89
+         "weight": 19.446
         },
         {
          "admin_index": 0,
@@ -71,7 +71,7 @@
        },
        "mode": "driving",
        "name": "South Ave",
-       "weight": 38.781
+       "weight": 39.892
       },
       {
        "distance": 0.0,
@@ -112,10 +112,10 @@
      ],
      "summary": "South Ave",
      "via_waypoints": [],
-     "weight": 38.781
+     "weight": 39.892
     }
    ],
-   "weight": 38.781,
+   "weight": 39.892,
    "weight_name": "auto"
   }
  ],

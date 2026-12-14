@@ -133,6 +133,13 @@ class PackModelsTest {
         listOf(" x", "x ", "a/ b", "../x", "/x", "a//b", "a/./b", "a\\b", "").forEach { assertFalse(it, PackFormat.safeEntryName(it)) }
     }
 
+    /** MapLibre loads `<sprite>@2x.json` on high-density screens, so the pipeline's style.tar ships that name (P4 Task 35). */
+    @Test fun archiveEntryNamesAllowHighDensitySprites() {
+        assertTrue(PackFormat.safeEntryName("sprites/sprite@2x.json"))
+        assertTrue(PackFormat.safeEntryName("sprites/sprite@2x.png"))
+        listOf("@x", "a/@", "x@").forEach { assertFalse(it, PackFormat.safeEntryName(it)) }
+    }
+
     @Test fun versionsCompareByDateThenBuildNumber() {
         assertTrue(PackFormat.compareVersions("2027-01-02-10", "2027-01-02-9") > 0)
         assertTrue(PackFormat.compareVersions("2027-01-02-1", "2027-01-02") > 0)
