@@ -1,6 +1,7 @@
 """The pack CLI from a non-editable install (P4 review I2), as the CI `build` and `fixture-real-tiles` jobs could
 run it: the package lives outside the checkout, and the defaults (style template, `--definition fixture`) must
 still be found from the checkout the command runs in, or fail at once with a clear message."""
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,9 +14,13 @@ from packfixtures import mini_assets_zip
 
 @pytest.fixture(scope="module")
 def site(tmp_path_factory) -> Path:
-    target = tmp_path_factory.mktemp("installed") / "site"
+    root = tmp_path_factory.mktemp("installed")
+    target = root / "site"
+    # A copy, so the build leaves no build/ folder in the checkout.
+    src = shutil.copytree(REPO / "bundle/builder", root / "builder",
+                          ignore=shutil.ignore_patterns("build", "*.egg-info", "__pycache__"))
     r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-deps",
-                        "--target", str(target), str(REPO / "bundle/builder")], capture_output=True, text=True)
+                        "--target", str(target), str(src)], capture_output=True, text=True)
     if r.returncode != 0:
         pytest.skip(f"cannot install the builder here: {r.stderr[-500:]}")
     return target
