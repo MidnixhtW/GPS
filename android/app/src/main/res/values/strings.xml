@@ -275,4 +275,11 @@
     <string name="find_stop_added">Stop added: %1$s</string>
     <string name="find_parking_set">Parking set as your destination</string>
     <string name="find_failed">Couldn\'t add the stop. Try again.</string>
+    <string name="save_parking">Save parking spot</string>
+    <string name="parking_saved">Parking spot saved on this phone.</string>
+    <string name="parking_title">Your parking spot</string>
+    <string name="parking_saved_at">Saved at %1$s. Kept on this phone only.</string>
+    <string name="parking_forget">Forget</string>
+    <string name="parking_directions">Directions</string>
+    <string name="parking_forgotten">Parking spot forgotten.</string>
 </resources>

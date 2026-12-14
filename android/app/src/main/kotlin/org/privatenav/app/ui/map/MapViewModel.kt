@@ -40,6 +40,9 @@ data class MapUiState(
     val toast: String?,
     /** Only approximate location is granted: say precise location is needed (audit R5). */
     val approximateOnly: Boolean = false,
+    /** The saved parking spot (this phone only), and whether its sheet is open. */
+    val parkingSpot: org.privatenav.core.places.ParkingSpot? = null,
+    val parkingOpen: Boolean = false,
 )
 
 class MapViewModel(
@@ -66,6 +69,7 @@ class MapViewModel(
         val permission: Boolean = false,
         val approximate: Boolean = false,
         val position: LatLng? = null,
+        val parkingOpen: Boolean = false,
     )
 
     /** The phone's GPS position while the map is shown; never sent anywhere by this screen. */
@@ -92,7 +96,8 @@ class MapViewModel(
         graph.reportRepository.reports,
         graph.reportRepository.ownIds,
         local,
-    ) { i, reports, own, l ->
+        graph.parkingSpot,
+    ) { i, reports, own, l, parking ->
         MapUiState(
             serverName = i.name,
             reachable = i.reachable,
@@ -106,6 +111,8 @@ class MapViewModel(
             tripEnded = i.ended,
             toast = l.toast,
             approximateOnly = l.approximate,
+            parkingSpot = parking,
+            parkingOpen = l.parkingOpen && parking != null,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
 
@@ -149,6 +156,32 @@ class MapViewModel(
                 }
             }
         }
+    }
+
+    fun openParking() {
+        local.value = local.value.copy(parkingOpen = true, selected = null)
+    }
+
+    fun closeParking() {
+        local.value = local.value.copy(parkingOpen = false)
+    }
+
+    /** "Forget": deletes the spot's file on this phone. */
+    fun forgetParking() {
+        graph.forgetParking()
+        local.value = local.value.copy(parkingOpen = false)
+        toast(graph.app.getString(R.string.parking_forgotten))
+    }
+
+    /** "Directions": the spot as the trip's destination, for route preview. An ordinary route request. */
+    fun parkingDirections(): org.privatenav.core.places.Place? {
+        val spot = graph.parkingSpot.value ?: return null
+        val place = org.privatenav.core.places.Place(
+            "parking", graph.app.getString(R.string.parking_title), null, spot.at, org.privatenav.core.places.PlaceKind.RECENT,
+        )
+        local.value = local.value.copy(parkingOpen = false)
+        graph.tripStops.value = listOf(place)
+        return place
     }
 
     /** "Resume": the stops still ahead of the ended trip, for route preview. Null when it has expired. */

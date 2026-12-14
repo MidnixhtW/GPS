@@ -86,6 +86,22 @@ class AppGraph(
 
     val placesStore = PlacesStore(File(app.filesDir, if (settingsName == "settings") "places.json" else "$settingsName-places.json"))
 
+    /** "Remember where I parked": one spot, on this phone only, gone after 7 days. Never sent. */
+    val parkingStore = org.privatenav.core.places.ParkingSpotStore(
+        File(app.filesDir, if (settingsName == "settings") "parking.json" else "$settingsName-parking.json"),
+        nowMs,
+    )
+    val parkingSpot = MutableStateFlow(parkingStore.load())
+
+    fun saveParking(at: LatLng) {
+        parkingSpot.value = parkingStore.save(at)
+    }
+
+    fun forgetParking() {
+        parkingStore.forget()
+        parkingSpot.value = null
+    }
+
     /** The community server list bundled with the app. Reading it contacts no one. */
     val community: List<CommunityEntry> by lazy {
         try {

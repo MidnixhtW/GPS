@@ -69,6 +69,8 @@ data class NavUi(
     val camera: org.privatenav.core.nav.CameraAlert? = null,
     /** The Find sheet while it is open. */
     val find: FindUi? = null,
+    /** "Save parking spot" was used on the arrival card. */
+    val parkingSaved: Boolean = false,
 )
 
 /**
@@ -506,6 +508,14 @@ class NavigationViewModel(
         graph.reportRepository.beginTrip()
         cameras.reset()
         _state.value = _state.value.copy(arrived = true, prompt = null, pill = null, camera = null)
+    }
+
+    /** "Save parking spot" on the arrival card: kept in an app-private file on this phone, never sent. */
+    fun saveParking() {
+        val at = position ?: drive.drive.value.position ?: return
+        graph.saveParking(at)
+        _state.value = _state.value.copy(parkingSaved = true)
+        toast(graph.app.getString(R.string.parking_saved))
     }
 
     /** "Done" on the arrival card. */

@@ -62,6 +62,8 @@ fun PrivateNavMap(
     onReportTap: (Report) -> Unit,
     onViewport: (BBox) -> Unit,
     modifier: Modifier = Modifier,
+    parking: org.privatenav.core.geo.LatLng? = null,
+    onParkingTap: () -> Unit = {},
 ) {
     val p = LocalPnPalette.current
     if (style == null) {
@@ -132,6 +134,16 @@ fun PrivateNavMap(
                 LineLayer(
                     id = "pn-traffic-jam", source = src, filter = feature["level"].asString() eq const("jam"),
                     color = const(p.jam), width = const(4.dp), dasharray = const(listOf(2, 1.5)),
+                )
+            }
+            if (parking != null) {
+                val src = rememberGeoJsonSource(GeoJsonData.JsonString(MapGeoJson.parking(parking)))
+                SymbolLayer(
+                    id = "pn-parking",
+                    source = src,
+                    iconImage = image(painterResource(R.drawable.ic_map_parking), DpSize(48.dp, 48.dp)),
+                    iconAllowOverlap = const(true),
+                    onClick = { onParkingTap(); ClickResult.Consume },
                 )
             }
             if (reports.isNotEmpty()) {

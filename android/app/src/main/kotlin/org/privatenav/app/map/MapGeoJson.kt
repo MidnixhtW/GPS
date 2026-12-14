@@ -31,6 +31,17 @@ object MapGeoJson {
         },
     )
 
+    /** The saved parking spot, drawn only on this phone's map. */
+    fun parking(at: LatLng): String = collection(
+        listOf(
+            buildJsonObject {
+                put("type", "Feature")
+                put("geometry", buildJsonObject { put("type", "Point"); put("coordinates", pos(at)) })
+                put("properties", buildJsonObject { put("kind", "parking") })
+            },
+        ),
+    )
+
     fun lines(lines: List<Polyline>, props: (Int) -> Map<String, String> = { emptyMap() }): String = collection(
         lines.mapIndexedNotNull { i, l ->
             if (l.points.size < 2) return@mapIndexedNotNull null

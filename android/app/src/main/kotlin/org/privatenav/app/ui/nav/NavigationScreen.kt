@@ -77,6 +77,7 @@ fun NavigationScreen(
             }
         },
         onDone = vm::done,
+        onSaveParking = vm::saveParking,
         onFind = vm::openFind,
         onFindKind = vm::findList,
         onFindChoose = vm::chooseStop,
@@ -110,6 +111,7 @@ fun NavContent(
     onPromptLeft: () -> Unit = {},
     onPromptRight: () -> Unit = {},
     onDone: () -> Unit = {},
+    onSaveParking: () -> Unit = {},
     onFind: () -> Unit = {},
     onFindKind: (org.privatenav.core.poi.PoiKind) -> Unit = {},
     onFindChoose: (org.privatenav.core.poi.Found) -> Unit = {},
@@ -139,8 +141,12 @@ fun NavContent(
                     Text(stringResource(R.string.you_arrived), style = PnType.driveL)
                     Text(stringResource(R.string.no_record), style = PnType.body)
                     PrimaryButton(stringResource(R.string.done), onDone, Modifier.heightIn(min = 64.dp))
+                    if (!s.parkingSaved) {
+                        org.privatenav.app.ui.components.SecondaryButton(stringResource(R.string.save_parking), onSaveParking, Modifier.heightIn(min = 64.dp))
+                    }
                 }
             }
+            s.toast?.let { Toast(it, Modifier.align(Alignment.TopCenter).statusBarsPadding()) }
             return@Box
         }
         onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }

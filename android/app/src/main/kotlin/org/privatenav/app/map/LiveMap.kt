@@ -33,6 +33,8 @@ fun LiveMap(
     alternatives: List<Polyline> = emptyList(),
     onReportTap: (Report) -> Unit = {},
     onViewport: (BBox) -> Unit = {},
+    parking: org.privatenav.core.geo.LatLng? = null,
+    onParkingTap: () -> Unit = {},
 ) {
     graph.installMapHttp() // idempotent; must run before the first MapLibre request
     val registry by graph.serverRepository.registry.collectAsState()
@@ -60,5 +62,7 @@ fun LiveMap(
         onReportTap = onReportTap,
         onViewport = onViewport,
         modifier = modifier,
+        parking = parking,
+        onParkingTap = onParkingTap,
     )
 }

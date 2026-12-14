@@ -94,6 +94,8 @@ private fun MapRoute(graph: AppGraph, router: AppRouter) {
                 traffic = state.traffic,
                 onReportTap = vm::select,
                 onViewport = vm::onViewport,
+                parking = state.parkingSpot?.at,
+                onParkingTap = vm::openParking,
             )
         },
         nowMinute = { graph.nowMs() / 60_000 },
@@ -103,6 +105,7 @@ private fun MapRoute(graph: AppGraph, router: AppRouter) {
         onReport = { vm.report.open() },
         onLocate = { mapState.recenter(isNavigating = false) },
         onResume = { vm.resume()?.let { router.go(Screen.Preview(it)) } },
+        onParkingDirections = { router.go(Screen.Preview(it)) },
         overlay = { ReportSheet(reportState, vm.report::choose, vm.report::cancel, vm.report::undo, driving = false) },
         reportHidden = reportState.hidesReportButton(),
         onScrim = if (reportState is ReportFlowState.Choosing) vm.report::cancel else null,

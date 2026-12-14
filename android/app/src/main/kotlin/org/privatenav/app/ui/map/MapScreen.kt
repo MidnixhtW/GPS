@@ -68,6 +68,7 @@ fun MapScreen(
     overlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
     onScrim: (() -> Unit)? = null,
+    onParkingDirections: (org.privatenav.core.places.Place) -> Unit = {},
 ) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
@@ -106,6 +107,10 @@ fun MapScreen(
         overlay = overlay,
         reportHidden = reportHidden,
         onScrim = onScrim,
+        onParking = vm::openParking,
+        onCloseParking = vm::closeParking,
+        onForgetParking = vm::forgetParking,
+        onParkingDirections = { vm.parkingDirections()?.let(onParkingDirections) },
     )
 }
 
@@ -128,6 +133,10 @@ fun MapContent(
     overlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
     onScrim: (() -> Unit)? = null,
+    onParking: () -> Unit = {},
+    onCloseParking: () -> Unit = {},
+    onForgetParking: () -> Unit = {},
+    onParkingDirections: () -> Unit = {},
 ) {
     val p = LocalPnPalette.current
     Box(Modifier.fillMaxSize()) {
@@ -154,6 +163,8 @@ fun MapContent(
         }
 
         onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }
+        val spot = state.parkingSpot
+        if (spot != null && state.parkingOpen) org.privatenav.app.ui.report.ReportScrim(onCloseParking, Modifier.fillMaxSize())
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             state.toast?.let { Toast(it) }
             // "Trip ended [Resume]" uses the bottom prompt spot (design §6); it disappears after 8 s.
@@ -167,9 +178,14 @@ fun MapContent(
             }
             overlay()
             val selected = state.selected
-            if (selected != null) {
+            if (spot != null && state.parkingOpen) {
+                ParkingSheet(spot, onForgetParking, onParkingDirections)
+            } else if (selected != null) {
                 ReportDetailsSheet(selected, nowMinute, own = selected.id in state.ownIds, onVote = onVote, onClose = { onSelect(null) })
             } else {
+                if (spot != null) {
+                    ParkingBadge(onParking, Modifier.align(Alignment.End).padding(horizontal = 12.dp))
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.Bottom,

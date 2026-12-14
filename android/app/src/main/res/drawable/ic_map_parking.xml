@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Map badge for the saved parking spot: a blue rounded "P" sign in a 48 dp transparent box (48 dp hit area). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="38.4" android:viewportHeight="38.4">
+    <group android:translateX="7.2" android:translateY="7.2">
+    <path android:fillColor="#1F4FC4" android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:pathData="M5,1.5h14a3.5,3.5 0,0 1,3.5 3.5v14a3.5,3.5 0,0 1,-3.5 3.5H5a3.5,3.5 0,0 1,-3.5 -3.5V5A3.5,3.5 0,0 1,5 1.5z"/>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M8.5,6h4.5a4,4 0,0 1,0 8h-2v4h-2.5zM11,8.3v3.4h2a1.7,1.7 0,0 0,0 -3.4z"/>
+    </group>
+</vector>
