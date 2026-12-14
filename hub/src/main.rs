@@ -115,6 +115,7 @@ async fn run() -> anyhow::Result<()> {
         speeds,
         limiter: Arc::new(RateLimiter::new()),
         clock,
+        segments: None, // wired to [traffic] in the status/writer task
     };
     let app = hub::build_app(state);
     axum::serve(

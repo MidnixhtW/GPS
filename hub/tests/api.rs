@@ -9,6 +9,7 @@ use hub::config::{self, Config, Services};
 use hub::ratelimit::RateLimiter;
 use hub::reports::store::ReportStore;
 use hub::speeds::SpeedAggregator;
+use hub::traffic::SegmentIndex;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -43,6 +44,18 @@ pub fn test_app() -> (Router, Arc<FixedClock>) {
 }
 
 pub fn test_app_with(config: Config) -> (Router, Arc<FixedClock>) {
+    test_app_full(config, None)
+}
+
+/// Segment index used by the speed tests: all three segments in tile 12/1087/1639.
+const CSV: &str = "# version=sample-202612140600\nway_id,index,edge_id,road_class,tile_x,tile_y\n100,0,33576216,primary,1087,1639\n100,1,100685080,primary,1087,1639\n102,0,369120536,motorway,1087,1639\n";
+
+pub fn test_app_with_index(csv: &str) -> (Router, Arc<FixedClock>) {
+    let index = SegmentIndex::parse(csv).unwrap();
+    test_app_full(sample_config(), Some(Arc::new(index)))
+}
+
+fn test_app_full(config: Config, segments: Option<Arc<SegmentIndex>>) -> (Router, Arc<FixedClock>) {
     let clock = Arc::new(FixedClock::new(1_000_000));
     let state = AppState {
         config: Arc::new(config),
@@ -50,6 +63,7 @@ pub fn test_app_with(config: Config) -> (Router, Arc<FixedClock>) {
         speeds: Arc::new(SpeedAggregator::default()),
         limiter: Arc::new(RateLimiter::new()),
         clock: clock.clone(),
+        segments,
     };
     let peer: SocketAddr = "203.0.113.7:4000".parse().unwrap();
     (hub::build_app(state).layer(MockConnectInfo(peer)), clock)
@@ -503,4 +517,93 @@ async fn speeds_accept_single_item_only() {
         .status(),
         400
     );
+}
+
+fn speed(way_id: u64, index: u32, kmh: f64) -> String {
+    format!(r#"{{"way_id":{way_id},"index":{index},"speed_kmh":{kmh}}}"#)
+}
+
+#[tokio::test]
+async fn residential_limit_applies() {
+    let csv = "# version=x\nway_id,index,edge_id,road_class,tile_x,tile_y\n7,0,33576216,residential,1,1\n";
+    let (app, _) = test_app_with_index(csv);
+    assert_eq!(
+        send(&app, "POST", "/v1/speeds", &speed(7, 0, 85.0))
+            .await
+            .status(),
+        400
+    );
+    assert_eq!(
+        send(&app, "POST", "/v1/speeds", &speed(7, 0, 79.0))
+            .await
+            .status(),
+        204
+    );
+}
+
+#[tokio::test]
+async fn unknown_segment_rejected_with_index() {
+    let (app, _) = test_app_with_index(CSV);
+    let res = send(&app, "POST", "/v1/speeds", &speed(999, 0, 30.0)).await;
+    assert_eq!(res.status(), 400);
+    assert_eq!(body_json(res).await["error"], "unknown segment");
+    let res = send(&app, "POST", "/v1/speeds", &speed(100, 0, 170.0)).await;
+    assert_eq!(body_json(res).await["error"], "speed rejected");
+}
+
+#[tokio::test]
+async fn without_index_global_cap_only() {
+    let (app, _) = test_app();
+    assert_eq!(
+        send(&app, "POST", "/v1/speeds", &speed(999, 0, 150.0))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(
+        send(&app, "POST", "/v1/speeds", &speed(999, 0, 250.0))
+            .await
+            .status(),
+        400
+    );
+}
+
+#[tokio::test]
+async fn traffic_by_tile() {
+    let (app, _) = test_app_with_index(CSV);
+    for v in [30.0, 40.0, 50.0] {
+        assert_eq!(
+            send(&app, "POST", "/v1/speeds", &speed(100, 0, v))
+                .await
+                .status(),
+            204
+        );
+    }
+    // two reports only: not published
+    for v in [30.0, 40.0] {
+        send(&app, "POST", "/v1/speeds", &speed(100, 1, v)).await;
+    }
+    let res = get(&app, "/v1/speeds?tile=12/1087/1639").await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(
+        body_json(res).await,
+        serde_json::json!([{"way_id": 100, "index": 0, "speed_kmh": 40}])
+    );
+    assert_eq!(
+        body_json(get(&app, "/v1/speeds?tile=12/0/0").await).await,
+        serde_json::json!([])
+    );
+    assert_eq!(get(&app, "/v1/speeds?tile=13/1/1").await.status(), 400);
+    assert_eq!(get(&app, "/v1/speeds").await.status(), 400);
+}
+
+#[tokio::test]
+async fn traffic_by_tile_without_index_is_empty() {
+    let (app, _) = test_app();
+    for v in [30.0, 40.0, 50.0] {
+        send(&app, "POST", "/v1/speeds", &speed(100, 0, v)).await;
+    }
+    let res = get(&app, "/v1/speeds?tile=12/1087/1639").await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(body_json(res).await, serde_json::json!([]));
 }

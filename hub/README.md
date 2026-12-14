@@ -72,6 +72,18 @@ rate limits.
   (2 hours, 4 hours for closures and construction, counted from the last
   confirmation), "gone" votes remove them, and rate limits cap how many
   reports and votes one IP address can send, which limits the damage.
+- `POST /v1/speeds` takes one `{"way_id", "index", "speed_kmh"}` item. When a
+  segment index is configured (`[traffic]`), a segment not in the index is
+  rejected with `400 {"error":"unknown segment"}` and a speed above its road
+  class limit with `400 {"error":"speed rejected"}`. Limits in km/h: motorway
+  200, trunk 180, primary 160, secondary 140, tertiary 120, unclassified 100,
+  residential 80, service/other 60. Without an index, any segment is accepted
+  up to 200 km/h.
+- `GET /v1/speeds?tile=12/x/y` returns `[{"way_id", "index", "speed_kmh"}]`
+  (whole km/h) for published segments (at least 3 reports in the last 15
+  minutes) whose midpoint lies in that zoom-12 tile, for drawing traffic
+  colors. Without a segment index it returns `[]`. Same tile rules as
+  `GET /v1/reports`; not rate limited.
 
 ## What this server can see
 

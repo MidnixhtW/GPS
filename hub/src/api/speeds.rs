@@ -1,12 +1,25 @@
 use super::{client_ip, ApiError, AppState};
+use crate::geo::parse_tile12;
 use crate::ratelimit::Action;
-use crate::speeds::SegmentId;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::{ConnectInfo, State};
+use crate::speeds::{SegmentId, MAX_SPEED_KMH};
+use axum::extract::rejection::{JsonRejection, QueryRejection};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
+
+#[derive(Deserialize)]
+pub struct TileQuery {
+    tile: Option<String>,
+}
+
+#[derive(Serialize, PartialEq, Debug)]
+pub struct TileSpeed {
+    way_id: u64,
+    index: u32,
+    speed_kmh: i64,
+}
 
 #[derive(Deserialize)]
 pub struct SpeedItem {
@@ -33,10 +46,49 @@ pub async fn submit(
         way_id: item.way_id,
         index: item.index,
     };
+    let max_kmh = match &state.segments {
+        Some(index) => index
+            .get(seg)
+            .ok_or(ApiError::BadRequest("unknown segment"))?
+            .class
+            .max_kmh(),
+        None => MAX_SPEED_KMH,
+    };
     // In-memory only and cheap: no need for spawn_blocking.
     state
         .speeds
-        .add(seg, item.speed_kmh, now)
+        .add_capped(seg, item.speed_kmh, max_kmh, now)
         .map_err(|_| ApiError::BadRequest("speed rejected"))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Published speeds for segments whose midpoint is in a zoom-12 tile, for
+/// traffic colors. Not rate limited, like `GET /v1/reports`.
+pub async fn list(
+    State(state): State<AppState>,
+    query: Result<Query<TileQuery>, QueryRejection>,
+) -> Result<Json<Vec<TileSpeed>>, ApiError> {
+    let Query(q) = query.map_err(|_| ApiError::BadRequest("invalid query"))?;
+    let tile = q
+        .tile
+        .as_deref()
+        .and_then(parse_tile12)
+        .ok_or(ApiError::BadRequest("tile must be 12/x/y"))?;
+    let Some(index) = &state.segments else {
+        return Ok(Json(Vec::new()));
+    };
+    let segs = index.in_tile(tile.x, tile.y);
+    let now = state.clock.now_minute();
+    let mut out: Vec<TileSpeed> = state
+        .speeds
+        .published_for(&segs, now)
+        .into_iter()
+        .map(|(s, v)| TileSpeed {
+            way_id: s.way_id,
+            index: s.index,
+            speed_kmh: v.round() as i64,
+        })
+        .collect();
+    out.sort_by_key(|t| (t.way_id, t.index));
+    Ok(Json(out))
 }

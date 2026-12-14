@@ -19,6 +19,9 @@ pub fn build_app(state: api::AppState) -> Router {
             post(api::reports::submit).get(api::reports::list),
         )
         .route("/v1/reports/{id}/vote", post(api::reports::vote))
-        .route("/v1/speeds", post(api::speeds::submit))
+        .route(
+            "/v1/speeds",
+            post(api::speeds::submit).get(api::speeds::list),
+        )
         .with_state(state)
 }

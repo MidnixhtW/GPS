@@ -7,6 +7,7 @@ use crate::config::Config;
 use crate::ratelimit::RateLimiter;
 use crate::reports::store::ReportStore;
 use crate::speeds::SpeedAggregator;
+use crate::traffic::SegmentIndex;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -21,6 +22,8 @@ pub struct AppState {
     pub speeds: Arc<SpeedAggregator>,
     pub limiter: Arc<RateLimiter>,
     pub clock: Arc<dyn Clock>,
+    /// Segment index from setup; enables road-class limits and traffic by tile.
+    pub segments: Option<Arc<SegmentIndex>>,
 }
 
 #[derive(Debug)]
