@@ -1,0 +1,23 @@
+pub mod api;
+pub mod clock;
+pub mod config;
+pub mod feeds;
+pub mod geo;
+pub mod ratelimit;
+pub mod reports;
+pub mod speeds;
+
+use axum::routing::{get, post};
+use axum::Router;
+
+pub fn build_app(state: api::AppState) -> Router {
+    Router::new()
+        .route("/.well-known/private-nav", get(api::info::info))
+        .route(
+            "/v1/reports",
+            post(api::reports::submit).get(api::reports::list),
+        )
+        .route("/v1/reports/{id}/vote", post(api::reports::vote))
+        .route("/v1/speeds", post(api::speeds::submit))
+        .with_state(state)
+}

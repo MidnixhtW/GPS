@@ -1,0 +1,36 @@
+{
+  "type": "FeatureCollection",
+  "road_event_feed_info": {"feed_info_id": "sample", "version": "4.2"},
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "core_details": {"event_type": "work-zone", "road_names": ["I-90"]},
+        "vehicle_impact": "some-lanes-closed"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[-122.3300, 47.6000], [-122.3310, 47.6010], [-122.3320, 47.6020]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "core_details": {"event_type": "work-zone", "road_names": ["SR-99"]},
+        "vehicle_impact": "all-lanes-closed"
+      },
+      "geometry": {
+        "type": "MultiPoint",
+        "coordinates": [[-122.3500, 47.6200], [-122.3510, 47.6210]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "core_details": {"event_type": "work-zone", "road_names": ["Nowhere"]},
+        "vehicle_impact": "all-lanes-open"
+      },
+      "geometry": null
+    }
+  ]
+}

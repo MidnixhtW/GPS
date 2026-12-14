@@ -1,0 +1,32 @@
+# Example Private Nav hub configuration.
+name = "Example Hub"
+listen = "0.0.0.0:8080"
+database = "hub.db"
+# Where users can get this hub's source code (AGPL-3.0 section 13). If you run
+# a modified hub, point this at your modified source.
+source = "https://github.com/MidnixhtW/GPS"
+# Set true only behind a reverse proxy you control (client IP from X-Forwarded-For).
+# trust_proxy = true
+
+# Area this hub covers: a GeoJSON Polygon or MultiPolygon, [lon, lat] order.
+[coverage]
+type = "Polygon"
+coordinates = [[
+  [-74.02, 40.70],
+  [-73.97, 40.70],
+  [-73.97, 40.74],
+  [-74.02, 40.74],
+  [-74.02, 40.70],
+]]
+
+[services]
+routing = "https://routing.example.org"
+tiles = "https://tiles.example.org"
+search = "https://search.example.org"
+
+# Official work-zone feeds (WZDx v4). Uncomment to enable.
+# [[feeds]]
+# kind = "wzdx"
+# name = "Example DOT"
+# url = "https://example.org/wzdx/feed.geojson"
+# api_key = "optional-key"
