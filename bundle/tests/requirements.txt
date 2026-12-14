@@ -1,5 +1,5 @@
 pyvalhalla==3.9.3
 osmium==4.4.0
-pytest==8.4.2
+pytest==9.2.0
 shellcheck-py==0.11.0.1
 -e ../builder
