@@ -147,6 +147,7 @@ Each screen is in the mockup (left rail) in Day and Night.
 ```
 
 Rules:
+- Resume (from "Trip ended") opens route preview for the stops still ahead, with fresh routes from where you are now; it does not restart guidance directly. Starting a new trip, or arriving, drops the ended trip.
 - Only one prompt at a time. Priority: left area > Still there? > faster route. A lower one waits; a Still there? that waits past the report is dropped.
 - No prompt during the last 300 m before a maneuver; it waits until after the turn.
 - Prompts never take focus from the turn sign; the sign stays above every sheet and scrim.

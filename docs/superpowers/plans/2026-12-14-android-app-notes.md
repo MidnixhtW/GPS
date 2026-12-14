@@ -112,6 +112,38 @@ the owner-skill audit.
 - About 15 strings are unused for now (lint `UnusedResources`).
 - Reduced motion isn't re-read if the user changes it while the app is open.
 
+## Speed-item hold time
+
+Speed items may be held on the phone for up to 15 minutes before they are sent: only later, never sooner than
+30 s. The spec says "30 s to 5 min"; the longer hold lets the queue apply the last-500 m trim before anything goes
+out. Sending later never makes an item easier to link, so this stays within privacy rule 5 (owner audit round 2;
+What We Send already says "30 seconds to 15 minutes later").
+
+## Deferred past v1 (owner audit round 2)
+
+| Item | What | Target |
+|---|---|---|
+| Audit minor 2 | Voice button placement (fine now that prompts replace the trip bar) | v1.1 |
+| Audit minor 7 | Middle dots in meta strings | v1.1 |
+| Audit minor 8 | Text label on the coverage edge (preview banner and driving pill already say it in words) | v1.1 |
+| Audit minor 9 | Official-report ring (the details sheet says the source) | v1.1 |
+| Audit minor 10 | Welcome hero | v1.1 |
+| Audit minor 11 | Title 22 sp, 64 dp rows, 60 dp search pill (cosmetic; targets already ≥ 48 dp) | v1.1 |
+| Audit minor 12 | Hard-coded English strings | v1.1, with localization |
+| Audit minor 17 | Servers outside-area state (What We Send explains the per-area rule) | v1.1 |
+| Audit minor 19, I2 note | "Arrived" under 60 m; haptic needs a clip phrase (no bare far clip, so no vibration) | Device log |
+| Build minors 7, 9, 10, 15 | Device checks | Device test pass |
+| Build minor 12 | Overspeed tone repeats after a GPS dropout | v1.1, unless the device test shows it is frequent |
+| Build minor 16 | Settings decode resets to defaults | Before the first update ships (v1 has no earlier version to migrate from) |
+| Build minor 17 | CI actions pinned by SHA, Gradle wrapper validation | Before publishing |
+| Privacy M7 | Start/end trim at intermediate stops (items are unlinkable; spec is silent) | v1.1, with the relay work |
+| Privacy M2, M5, M6, M11, M12 | Accepted as described in the round-1 fix report | Closed |
+
+Done for the v1 release candidate on `fix/android-v1-minors`: R1 (stale "Trip ended"), R2 (lane fill and
+contrast), R3 ("Searching…" live region), R4 (options sheet scrim and back), R5 (approximate location), R6 (alerts
+never cut off a turn instruction), and the re-review's TLS comment fix. Audit minor 15 (Resume opens route preview
+with fresh routes) is now written into design section 6.
+
 ## Items for the real owner
 
 - Generate and back up the real release key (`android/tools/make-release-key.sh`). Losing it forces users to
@@ -132,3 +164,6 @@ the owner-skill audit.
 - Legibility in sunlight and at night, and the Auto theme switching at sunset.
 - Font scaling on a real device: 200 % on planning screens, the 1.3 cap while driving.
 - A network capture (for example PCAPdroid) showing traffic only to the chosen server's hosts.
+- Approximate-only location on Android 12+: the precise-location banner and Open settings (app settings page).
+- An overspeed or report tone during a turn instruction: the tone plays after the instruction, not over it.
+- The 48 dp map badge hit box, and system back closing the route options sheet.
