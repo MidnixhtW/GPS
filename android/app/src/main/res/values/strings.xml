@@ -119,6 +119,12 @@
     <string name="route_error_map_unnamed">Your map couldn\'t give directions. Open Maps to update it or download it again.</string>
     <string name="route_error_engine">Directions from your maps aren\'t working on this phone. The map and search still work.</string>
     <string name="open_maps">Open Maps</string>
+    <string name="route_error_local">Couldn\'t get directions from your %1$s map. Try again.</string>
+    <string name="route_error_local_unnamed">Couldn\'t get directions from your map. Try again.</string>
+    <string name="route_server_instead">Route with %1$s instead</string>
+    <string name="route_server_title">Route with %1$s?</string>
+    <string name="route_server_sees">%1$s sees this trip\'s route requests when you make them: where you are, your stops and where you\'re going. Only for this trip.</string>
+    <string name="route_server_confirm">Route with %1$s</string>
     <string name="route_error_none">No route found to this place by car.</string>
     <string name="route_error_approximate">Precise location is off. Turn it on in settings to get directions.</string>
     <string name="route_error_location">Location is off. Turn it on to get directions.</string>

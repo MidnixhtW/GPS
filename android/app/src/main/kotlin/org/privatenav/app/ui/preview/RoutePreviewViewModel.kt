@@ -32,8 +32,11 @@ enum class PreviewError {
     /** On-device routing failed with this map (named in [PreviewUi.outsideMapsName]); points at Maps. */
     MAP_CANT_ROUTE,
 
-    /** The on-device engine can't run on this phone; no server covers the trip. */
+    /** The on-device engine can't run on this phone. Nothing was sent. */
     ENGINE_UNAVAILABLE,
+
+    /** On-device routing failed this once (named map); Try again. */
+    LOCAL_FAILED,
 }
 
 data class RouteCardUi(
@@ -58,6 +61,10 @@ data class PreviewUi(
     val error: PreviewError? = null,
     /** The map named by OUTSIDE_MAPS and MAP_CANT_ROUTE. */
     val outsideMapsName: String? = null,
+    /** A full server whose area holds the start, offered by tap when the maps can't route ("Route with {server} instead"). */
+    val serverInstead: String? = null,
+    /** Its disclosure is showing; nothing is sent until the user accepts it. */
+    val serverDisclosure: Boolean = false,
     val options: RouteOptions = RouteOptions(),
 )
 
@@ -86,6 +93,33 @@ class RoutePreviewViewModel(
     init {
         // A new trip: report-tile decoys are drawn afresh and then kept for the whole trip (privacy rule 3).
         graph.reportRepository.beginTrip()
+        // A server the user tapped for the last trip is never used for this one without a new tap.
+        graph.routeProvider.endServerTrip()
+    }
+
+    private var offered: org.privatenav.core.server.Server? = null
+
+    /** "Route with {server} instead": shows what the server sees first. */
+    fun askServerInstead() {
+        if (offered != null) _state.value = _state.value.copy(serverDisclosure = true)
+    }
+
+    fun cancelServerInstead() {
+        _state.value = _state.value.copy(serverDisclosure = false)
+    }
+
+    /** The user accepted the disclosure: this trip routes with that server where the maps can't. */
+    fun confirmServerInstead() {
+        val s = offered ?: return
+        graph.routeProvider.useServerForTrip(s)
+        _state.value = _state.value.copy(serverDisclosure = false, serverInstead = null)
+        load()
+    }
+
+    /** The full server whose area holds the start (v1's rule), if any: only ever offered, never used on its own. */
+    private fun offerServer(from: LatLng?) {
+        offered = from?.let { p -> graph.serverRepository.registry.value.servers.firstOrNull { it.isFull && it.coverage.contains(p) } }
+        _state.value = _state.value.copy(serverInstead = offered?.info?.name)
     }
 
     private var job: Job? = null
@@ -104,7 +138,7 @@ class RoutePreviewViewModel(
     }
 
     private suspend fun route() {
-        _state.value = _state.value.copy(loading = true, error = null)
+        _state.value = _state.value.copy(loading = true, error = null, serverInstead = null, serverDisclosure = false)
         val from = here()
         if (from == null) {
             _state.value = _state.value.copy(loading = false, cards = emptyList(), error = PreviewError.NO_LOCATION)
@@ -141,11 +175,13 @@ class RoutePreviewViewModel(
             _state.value = _state.value.copy(loading = false, refreshing = false, cards = emptyList(), error = PreviewError.OUTSIDE_MAPS, outsideMapsName = name)
         } catch (e: org.privatenav.app.routing.LocalRoutingUnavailableException) {
             // Nothing was sent. A pack that failed its probe at install is the map's fault; otherwise the engine's.
-            if (e.pack.routingBroken) failLocal(e.pack) else fail(PreviewError.ENGINE_UNAVAILABLE)
+            if (e.pack.routingBroken) failLocal(e.pack, PreviewError.MAP_CANT_ROUTE) else fail(PreviewError.ENGINE_UNAVAILABLE)
+            offerServer(from)
         } catch (_: org.privatenav.app.routing.EngineUnavailableException) {
             fail(PreviewError.ENGINE_UNAVAILABLE)
+            offerServer(from)
         } catch (e: org.privatenav.app.routing.LocalRoutingException) {
-            failLocal(e.pack)
+            failLocal(e.pack, PreviewError.LOCAL_FAILED)
         } catch (_: org.privatenav.app.routing.EngineRouteException) {
             // The on-device engine answered: there is no route (for instance Valhalla's 442).
             fail(PreviewError.NO_ROUTE)
@@ -157,9 +193,9 @@ class RoutePreviewViewModel(
         }
     }
 
-    private fun failLocal(pack: org.privatenav.core.pack.InstalledPack?) {
+    private fun failLocal(pack: org.privatenav.core.pack.InstalledPack?, error: PreviewError) {
         _state.value = _state.value.copy(
-            loading = false, refreshing = false, cards = emptyList(), error = PreviewError.MAP_CANT_ROUTE,
+            loading = false, refreshing = false, cards = emptyList(), error = error,
             outsideMapsName = pack?.manifest?.name,
         )
     }

@@ -204,25 +204,74 @@ class RoutePreviewTest {
         compose.onNodeWithText("This trip goes outside your maps. Directions work within Georgia and up to about 25 km past its border.").assertIsDisplayed()
     }
 
-    @Test fun aLocalRoutingFailureNamesTheMapAndPointsAtMaps() {
+    @Test fun aBrokenMapPointsAtMaps() {
         val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
         val vm = vm()
         var openedMaps = 0
         compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}, onOpenMaps = { openedMaps++ }) } }
-        val mapCopy = "Your Georgia map couldn't give directions. Open Maps to update it or download it again."
-        for (failure in listOf<Exception>(
-            org.privatenav.app.routing.LocalRoutingException(pack, "engine failed"),
-            org.privatenav.app.routing.LocalRoutingUnavailableException(pack.copy(routingBroken = true)),
-        )) {
-            fake.fail = failure
-            vm.loadAndWait()
-            assertEquals(PreviewError.MAP_CANT_ROUTE, vm.state.value.error)
-            compose.waitForIdle()
-            compose.onNodeWithText(mapCopy).assertIsDisplayed()
-            compose.onNodeWithText("didn't answer", substring = true).assertDoesNotExist()
-        }
+        fake.fail = org.privatenav.app.routing.LocalRoutingUnavailableException(pack.copy(routingBroken = true))
+        vm.loadAndWait()
+        assertEquals(PreviewError.MAP_CANT_ROUTE, vm.state.value.error)
+        compose.waitForIdle()
+        compose.onNodeWithText("Your Georgia map couldn't give directions. Open Maps to update it or download it again.").assertIsDisplayed()
+        compose.onNodeWithText("didn't answer", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Open Maps").performClick()
         assertEquals(1, openedMaps)
+    }
+
+    @Test fun aOneOffLocalFailureOffersTryAgainNotARedownload() {
+        val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
+        val vm = vm()
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        fake.fail = org.privatenav.app.routing.LocalRoutingException(pack, "engine failed")
+        vm.loadAndWait()
+        assertEquals(PreviewError.LOCAL_FAILED, vm.state.value.error)
+        compose.waitForIdle()
+        compose.onNodeWithText("Couldn't get directions from your Georgia map. Try again.").assertIsDisplayed()
+        compose.onNodeWithText("Open Maps", substring = true).assertDoesNotExist()
+        fake.fail = null
+        fake.routes = listOf(summary(lineA, 600.0))
+        compose.onNodeWithText("Try again").performClick()
+        awaitTrue { vm.state.value.cards.isNotEmpty() }
+    }
+
+    @Test fun routingWithAServerInsteadNeedsATapAndShowsWhatItSees() {
+        val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
+        val vm = vm() // a full server whose area holds the start
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        fake.fail = org.privatenav.app.routing.LocalRoutingUnavailableException(pack)
+        vm.loadAndWait()
+        compose.waitForIdle()
+        awaitTrue { !vm.state.value.loading }
+        val before = fake.calls
+        assertEquals(null, graph.routeProvider.serverForTrip)
+        compose.onNodeWithText("Route with Georgia Community instead").performClick()
+        // The disclosure first; nothing has changed yet.
+        compose.onNodeWithText("Georgia Community sees this trip's route requests when you make them: where you are, your stops and where you're going. Only for this trip.").assertIsDisplayed()
+        assertEquals(null, graph.routeProvider.serverForTrip)
+        assertEquals(before, fake.calls)
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(null, graph.routeProvider.serverForTrip)
+        compose.onNodeWithText("Route with Georgia Community instead").performClick()
+        fake.fail = null
+        fake.routes = listOf(summary(lineA, 600.0))
+        compose.onNodeWithText("Route with Georgia Community").performClick()
+        awaitTrue { vm.state.value.cards.isNotEmpty() }
+        assertEquals("Georgia Community", graph.routeProvider.serverForTrip?.info?.name)
+        assertEquals(before + 1, fake.calls)
+        // A new preview starts without it.
+        RoutePreviewViewModel(graph, fake, dest, onGo = { _, _ -> }, here = { start })
+        assertEquals(null, graph.routeProvider.serverForTrip)
+    }
+
+    @Test fun noServerOfferWithoutAFullServerForTheStart() {
+        val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
+        val vm = RoutePreviewViewModel(graph, fake, dest, onGo = { _, _ -> }, here = { start })
+        fake.fail = org.privatenav.app.routing.LocalRoutingUnavailableException(pack)
+        vm.loadAndWait()
+        assertEquals(null, vm.state.value.serverInstead)
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("instead", substring = true).assertDoesNotExist()
     }
 
     @Test fun anEngineThatCantRunOnThisPhoneSaysSo() {

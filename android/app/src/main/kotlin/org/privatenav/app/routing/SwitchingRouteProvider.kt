@@ -43,33 +43,48 @@ class SwitchingRouteProvider(
     override suspend fun getRoutes(userLocation: UserLocation, waypoints: List<Waypoint>): List<Route> {
         val points = listOf(LatLng(userLocation.coordinates.lat, userLocation.coordinates.lng)) +
             waypoints.map { LatLng(it.coordinate.lat, it.coordinate.lng) }
-        return route(choose(points), points, userLocation, waypoints, retry = true)
-    }
-
-    private suspend fun route(c: RouteChoice, points: List<LatLng>, at: UserLocation, waypoints: List<Waypoint>, retry: Boolean): List<Route> =
-        when (c) {
-            is RouteChoice.Local -> try {
-                local(c.pack).getRoutes(at, waypoints)
-            } catch (e: EngineUnavailableException) {
-                // The engine just failed to load: choose again without it (a full server, or a clear message).
-                val again = choose(points)
-                if (!retry || again is RouteChoice.Local) throw e
-                route(again, points, at, waypoints, retry = false)
-            }
-            is RouteChoice.Server -> server(c.server).getRoutes(at, waypoints)
+        return when (val c = effective(points)) {
+            is RouteChoice.Local -> local(c.pack).getRoutes(userLocation, waypoints)
+            is RouteChoice.Server -> server(c.server).getRoutes(userLocation, waypoints)
             is RouteChoice.LocalUnavailable -> throw LocalRoutingUnavailableException(c.pack)
             RouteChoice.Outside -> throw OutsideMapsException()
         }
+    }
+
+    @Volatile private var tripServer: Server? = null
+
+    /** The server the user tapped to route this trip with, after its disclosure; null otherwise. */
+    val serverForTrip: Server? get() = tripServer
+
+    /**
+     * The user tapped "Route with {server} instead" and accepted what it sees: for this trip, requests that a pack holds
+     * but can't route on the phone go to [s], and only where its area holds the current position. Nothing else changes.
+     */
+    fun useServerForTrip(s: Server) {
+        tripServer = s
+    }
+
+    /** A new route preview: the tap is never carried over to another trip. */
+    fun endServerTrip() {
+        tripServer = null
+    }
+
+    /** The chooser's answer, with the user's tap standing in only where local routing can't run. */
+    private fun effective(points: List<LatLng>): RouteChoice {
+        val c = choose(points)
+        val s = tripServer
+        return if (c is RouteChoice.LocalUnavailable && s != null && s.isFull && s.coverage.contains(points.first())) RouteChoice.Server(s) else c
+    }
 
     /** The recalculation floor for a reroute from [here] to [remaining]: 5 s on the phone, else 15 s. */
-    fun floorFor(here: LatLng, remaining: List<LatLng>): Duration = floorOf(choose(listOf(here) + remaining))
+    fun floorFor(here: LatLng, remaining: List<LatLng>): Duration = floorOf(effective(listOf(here) + remaining))
 
     /**
      * Whether an off-route reroute from [here] may run now: never when it would be [RouteChoice.Outside], and only once
      * its floor has passed since the last reroute allowed. A true answer counts as a reroute.
      */
     fun allowReroute(here: LatLng, remaining: List<LatLng>): Boolean {
-        val c = choose(listOf(here) + remaining)
+        val c = effective(listOf(here) + remaining)
         if (c == RouteChoice.Outside || c is RouteChoice.LocalUnavailable) return false
         val now = nowMs()
         synchronized(lock) {

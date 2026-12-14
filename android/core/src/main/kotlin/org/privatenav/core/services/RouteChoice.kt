@@ -15,7 +15,7 @@ sealed interface RouteChoice {
 
     /**
      * A pack holds the trip but can't route it on this phone (the engine didn't load, or the pack failed its probe
-     * route), and no full server covers the start. Nothing is sent.
+     * route). Nothing is sent, even if a full server covers it, unless the user taps to use one for this trip.
      */
     data class LocalUnavailable(val pack: InstalledPack) : RouteChoice
 
@@ -27,7 +27,8 @@ sealed interface RouteChoice {
  * Spec §7.3, per request (a reroute or a faster-route check passes the current position first). [points] are the
  * start, then every stop.
  * 1. One pack's routing area holds every point: [RouteChoice.Local], if that pack can route here ([canRouteLocally]
- *    and not marked routing-broken). If it can't, a full server as in 2, else [RouteChoice.LocalUnavailable].
+ *    and not marked routing-broken), else [RouteChoice.LocalUnavailable]. Never a server: sending such a trip
+ *    needs the user's tap ("Route with {server} instead").
  * 2. Else the first full server (user order) whose area holds the start, the v1 rule: [RouteChoice.Server]. With no
  *    pack on the phone at all, v1's fallback to the primary full server also holds, so server-only use is unchanged.
  * 3. Else [RouteChoice.Outside].
@@ -42,8 +43,8 @@ fun chooseRoute(
     if (points.isEmpty()) return RouteChoice.Outside
     val full = ServerRegistry(servers.servers.filter { it.isFull })
     packs.packForTrip(points)?.let { p ->
-        if (!p.routingBroken && canRouteLocally(p)) return RouteChoice.Local(p)
-        return full.serverFor(points.first())?.let { RouteChoice.Server(it) } ?: RouteChoice.LocalUnavailable(p)
+        // A trip a pack covers never leaves the phone on its own (spec §4), even when it can't be routed here.
+        return if (!p.routingBroken && canRouteLocally(p)) RouteChoice.Local(p) else RouteChoice.LocalUnavailable(p)
     }
     full.serverFor(points.first())?.let { return RouteChoice.Server(it) }
     if (packs.isEmpty) full.primary?.let { return RouteChoice.Server(it) }

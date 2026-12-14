@@ -123,6 +123,8 @@ fun RoutePreviewScreen(
                             PreviewError.MAP_CANT_ROUTE ->
                                 s.outsideMapsName?.let { stringResource(R.string.route_error_map, it) } ?: stringResource(R.string.route_error_map_unnamed)
                             PreviewError.ENGINE_UNAVAILABLE -> stringResource(R.string.route_error_engine)
+                            PreviewError.LOCAL_FAILED ->
+                                s.outsideMapsName?.let { stringResource(R.string.route_error_local, it) } ?: stringResource(R.string.route_error_local_unnamed)
                             PreviewError.NO_ROUTE -> stringResource(R.string.route_error_none)
                             PreviewError.OUTSIDE_MAPS -> when {
                                 s.outsideMapsName == null -> stringResource(R.string.route_outside_maps_unnamed)
@@ -140,6 +142,24 @@ fun RoutePreviewScreen(
                             PreviewError.MAP_CANT_ROUTE -> Banner(body = text, action = stringResource(R.string.open_maps), onAction = onOpenMaps)
                             PreviewError.NO_ROUTE, PreviewError.OUTSIDE_MAPS, PreviewError.ENGINE_UNAVAILABLE -> Banner(body = text, action = null, onAction = vm::load)
                             else -> Banner(body = text, action = stringResource(R.string.try_again), onAction = vm::load)
+                        }
+                        // Only by tap, and only after its disclosure: a trip the maps hold never goes to a server alone.
+                        val server = s.serverInstead
+                        if (server != null && !s.serverDisclosure) {
+                            TextButton(onClick = vm::askServerInstead, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.route_server_instead, server), style = PnType.body)
+                            }
+                        }
+                        if (server != null && s.serverDisclosure) {
+                            Banner(
+                                title = stringResource(R.string.route_server_title, server),
+                                body = stringResource(R.string.route_server_sees, server),
+                                action = stringResource(R.string.route_server_confirm, server),
+                                onAction = vm::confirmServerInstead,
+                            )
+                            TextButton(onClick = vm::cancelServerInstead, modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.cancel), style = PnType.body)
+                            }
                         }
                     }
                     if (s.outside) {

@@ -86,10 +86,13 @@ class RouteChoiceTest {
         assertEquals(RouteChoice.Outside, chooseRoute(PackRegistry.EMPTY, ServerRegistry(emptyList()), listOf(atlanta)))
     }
 
-    @Test fun localUnavailableFallsBackToAFullServerOrSaysSo() {
+    @Test fun localUnavailableNeverGoesToAServerOnItsOwn() {
+        // A pack covers the trip: it never leaves the phone automatically, even with a full server saved (spec §4).
         val trip = listOf(atlanta, savannah)
         val broken = { _: InstalledPack -> false }
-        assertEquals(RouteChoice.Server(southeast), chooseRoute(packs, ServerRegistry(listOf(southeast)), trip, broken))
+        assertEquals(RouteChoice.LocalUnavailable(georgia), chooseRoute(packs, ServerRegistry(listOf(southeast)), trip, broken))
+        assertEquals(RouteChoice.LocalUnavailable(georgia.copy(routingBroken = true)),
+            chooseRoute(PackRegistry(listOf(georgia.copy(routingBroken = true))), ServerRegistry(listOf(southeast)), trip))
         assertEquals(RouteChoice.LocalUnavailable(georgia), chooseRoute(packs, ServerRegistry(listOf(hub)), trip, broken))
         assertEquals(RouteChoice.LocalUnavailable(georgia), chooseRoute(packs, ServerRegistry(emptyList()), trip, broken))
         // A pack marked routing-broken at install is skipped the same way.

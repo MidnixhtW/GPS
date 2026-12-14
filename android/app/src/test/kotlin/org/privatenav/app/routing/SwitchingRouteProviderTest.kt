@@ -98,19 +98,70 @@ class SwitchingRouteProviderTest {
         assertTrue(provider.allowReroute(atlanta, listOf(nashville)))
     }
 
-    @Test fun engineThatCantLoadFallsBackToTheChoiceMadeWithoutIt() = runBlocking {
+    @Test fun anEngineThatCantLoadNeverSendsTheTripToAServer() = runBlocking {
         val failing = object : CustomRouteProvider {
             var calls = 0
             override suspend fun getRoutes(userLocation: UserLocation, waypoints: List<Waypoint>): List<Route> {
                 calls++
-                choice = RouteChoice.Server(server) // the chooser now leaves the engine out
+                choice = RouteChoice.LocalUnavailable(pack) // what the chooser says from now on
                 throw EngineUnavailableException(UnsatisfiedLinkError("libvalhalla-wrapper.so"))
             }
         }
         val p = SwitchingRouteProvider(choose = { choice }, local = { failing }, server = { remote }, nowMs = { now })
-        assertEquals("server", p.getRoutes(at(atlanta), listOf(nashville).toWaypoints()).single().steps.first().roadName)
+        try {
+            p.getRoutes(at(atlanta), listOf(nashville).toWaypoints()); fail()
+        } catch (_: EngineUnavailableException) {
+        }
+        try {
+            p.getRoutes(at(atlanta), listOf(nashville).toWaypoints()); fail()
+        } catch (_: LocalRoutingUnavailableException) {
+        }
         assertEquals(1, failing.calls)
+        assertTrue("never sent to a server on its own (spec §4)", remote.calls.isEmpty())
+    }
+
+    @Test fun aServerRoutesATripOnlyAfterTheUserTapsForIt() = runBlocking {
+        choice = RouteChoice.LocalUnavailable(pack)
+        val stops = listOf(nashville).toWaypoints()
+        try {
+            provider.getRoutes(at(atlanta), stops); fail()
+        } catch (_: LocalRoutingUnavailableException) {
+        }
+        assertTrue(remote.calls.isEmpty())
+        assertFalse(provider.allowReroute(atlanta, listOf(nashville)))
+        // The user tapped "Route with {server} instead" and accepted what it sees: this trip only.
+        provider.useServerForTrip(server)
+        assertEquals("server", provider.getRoutes(at(atlanta), stops).single().steps.first().roadName)
         assertEquals(1, remote.calls.size)
+        assertEquals(15.seconds, provider.floorFor(atlanta, listOf(nashville)))
+        assertTrue(provider.allowReroute(atlanta, listOf(nashville)))
+        // Never outside that server's area.
+        try {
+            provider.getRoutes(at(nashville), listOf(atlanta).toWaypoints()); fail()
+        } catch (_: LocalRoutingUnavailableException) {
+        }
+        assertEquals(1, remote.calls.size)
+        // The next trip starts without it.
+        provider.endServerTrip()
+        try {
+            provider.getRoutes(at(atlanta), stops); fail()
+        } catch (_: LocalRoutingUnavailableException) {
+        }
+        assertEquals(1, remote.calls.size)
+    }
+
+    @Test fun theTapOnlyStandsInForLocalRoutingThatCantRun() = runBlocking {
+        provider.useServerForTrip(server)
+        choice = RouteChoice.Local(pack)
+        provider.getRoutes(at(atlanta), listOf(nashville).toWaypoints())
+        assertEquals(1, local.calls.size)
+        assertTrue(remote.calls.isEmpty())
+        choice = RouteChoice.Outside
+        try {
+            provider.getRoutes(at(atlanta), listOf(nashville).toWaypoints()); fail()
+        } catch (_: OutsideMapsException) {
+        }
+        assertTrue(remote.calls.isEmpty())
     }
 
     @Test fun localUnavailableSendsNothingAndNeverReroutes() = runBlocking {
