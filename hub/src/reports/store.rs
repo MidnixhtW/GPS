@@ -190,6 +190,10 @@ impl ReportStore {
         if is_expired(&r, now) || is_removed(&r) {
             return Ok(VoteOutcome::NotFound);
         }
+        if matches!(r.source, Source::Official(_)) {
+            // Official rows are managed by their feed; votes change nothing.
+            return Ok(VoteOutcome::Recorded);
+        }
         if still_there {
             confirm(&conn, &r, now)?;
         } else {
@@ -363,16 +367,48 @@ mod tests {
 
     #[test]
     fn boundary_report_in_exactly_one_tile() {
-        let edge_lon = round_coord(-180.0 + 360.0 * 1205.0 / 4096.0);
+        // Tile edge lon = -74.091796875 (tile 1205 starts here). Raw -74.09179 is in
+        // tile 1205, but it rounds to -74.0918 which is in tile 1204.
+        let raw_lon = -74.09179;
+        assert_eq!(tile_for(40.7128, raw_lon, 12).x, 1205);
+        let stored = tile_for(40.7128, round_coord(raw_lon), 12);
+        assert_eq!(stored.x, 1204);
         let s = store();
-        s.submit(ReportType::Crash, 40.7128, edge_lon, 100).unwrap();
-        s.submit(ReportType::Crash, 40.7128, edge_lon, 101).unwrap();
-        let own = tile_for(40.7128, edge_lon, 12);
-        assert_eq!(s.in_tile(own, 101).unwrap().len(), 1);
-        for dx in [-1i64, 1] {
-            let n = Tile { z: 12, x: (own.x as i64 + dx) as u32, y: own.y };
-            assert!(s.in_tile(n, 101).unwrap().is_empty());
+        s.submit(ReportType::Crash, 40.7128, raw_lon, 100).unwrap();
+        s.submit(ReportType::Crash, 40.7128, raw_lon, 101).unwrap();
+        assert_eq!(s.in_tile(stored, 101).unwrap().len(), 1);
+        assert!(s.in_tile(Tile { z: 12, x: 1205, y: stored.y }, 101).unwrap().is_empty());
+    }
+
+    #[test]
+    fn lat_boundary_report_in_exactly_one_tile() {
+        // Find a raw lat just around a tile row edge whose rounding crosses the edge.
+        let raw_lat = (0..2000)
+            .map(|i| 40.9 + i as f64 * 0.00001)
+            .find(|&l| tile_for(l, -74.0, 12).y != tile_for(round_coord(l), -74.0, 12).y)
+            .expect("a lat whose rounding crosses a tile edge");
+        let raw_tile = tile_for(raw_lat, -74.0, 12);
+        let stored = tile_for(round_coord(raw_lat), -74.0, 12);
+        let s = store();
+        s.submit(ReportType::Crash, raw_lat, -74.0, 100).unwrap();
+        s.submit(ReportType::Crash, raw_lat, -74.0, 101).unwrap();
+        assert_eq!(s.in_tile(stored, 101).unwrap().len(), 1);
+        assert!(s.in_tile(raw_tile, 101).unwrap().is_empty());
+    }
+
+    #[test]
+    fn votes_do_not_change_official_rows() {
+        let s = store();
+        let t = tile_for(40.7128, -74.006, 12);
+        let inc = OfficialIncident { kind: ReportType::Closed, lat: 40.7128, lon: -74.006 };
+        s.replace_official("wzdx", &[inc]).unwrap();
+        let before = s.in_tile(t, 100).unwrap();
+        let id = before[0].id;
+        for _ in 0..5 {
+            assert!(matches!(s.vote(id, false, 100).unwrap(), VoteOutcome::Recorded));
         }
+        assert!(matches!(s.vote(id, true, 100).unwrap(), VoteOutcome::Recorded));
+        assert_eq!(s.in_tile(t, 100).unwrap(), before);
     }
 
     #[test]
