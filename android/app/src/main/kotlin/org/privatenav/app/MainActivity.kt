@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     /** Volume-down twice or the headset button, only while the driving screen is shown. */
     private val keys by lazy {
         HandsFreeKeys(org.privatenav.core.nav.HandsFreeTrigger(android.os.SystemClock::uptimeMillis)) {
-            graph.handsFreeHandler?.let { h -> { h(false) } }
+            graph.handsFreeKeyHandler()
         }
     }
 

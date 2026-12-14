@@ -100,10 +100,23 @@ class AppGraph(
         if (nowMs() - at <= SHORTCUT_WAIT_MS) handler(true)
     }
 
-    /** The "Report hazard" shortcut: reports at once on the driving screen; while it opens, waits up to 10 s. */
-    fun shortcutReport() {
+    /**
+     * The "Report hazard" shortcut: reports at once on the driving screen; while a running trip's screen opens, waits
+     * up to 10 s. With no trip running it only opens the app, and nothing is kept for a trip started later.
+     */
+    fun shortcutReport(tripRunning: Boolean = tripRunning()) {
         val h = handsFreeHandler
-        if (h != null) h(true) else shortcutAtMs = nowMs()
+        when {
+            h != null -> h(true)
+            tripRunning -> shortcutAtMs = nowMs()
+        }
+    }
+
+    /** What volume-down and the headset button do: only on the driving screen with "Hands-free report" on. */
+    fun handsFreeKeyHandler(): (() -> Unit)? {
+        val h = handsFreeHandler ?: return null
+        if (!settings.value.handsFreeReport) return null
+        return { h(false) }
     }
 
     /** "Remember where I parked": one spot, on this phone only, gone after 7 days. Never sent. */

@@ -145,7 +145,7 @@ class HandsFreeReportTest {
 
     @Test fun shortcutTappedJustBeforeTheDrivingScreenStillReports() {
         val seen = mutableListOf<Boolean>()
-        graph.shortcutReport()
+        graph.shortcutReport(tripRunning = true)
         now += 3_000
         graph.registerHandsFree { seen += it }
         assertEquals(listOf(true), seen)
@@ -156,9 +156,30 @@ class HandsFreeReportTest {
 
     @Test fun staleShortcutIsDropped() {
         val seen = mutableListOf<Boolean>()
-        graph.shortcutReport()
+        graph.shortcutReport(tripRunning = true)
         now += 11_000
         graph.registerHandsFree { seen += it }
         assertTrue(seen.isEmpty())
+    }
+
+    /** Review fix: with no trip running the shortcut only opens the app; a trip started soon after must not report. */
+    @Test fun shortcutWithoutATripIsNotKept() {
+        val seen = mutableListOf<Boolean>()
+        graph.shortcutReport(tripRunning = false)
+        now += 2_000
+        graph.registerHandsFree { seen += it }
+        assertTrue(seen.isEmpty())
+    }
+
+    /** Review fix: with the setting off, keys on the driving screen are left alone (headset play/pause keeps working). */
+    @Test fun keysAreLeftAloneWhenTheSettingIsOff() {
+        vm(on = false)
+        graph.registerHandsFree { }
+        assertEquals(null, graph.handsFreeKeyHandler())
+        runBlocking { graph.settingsStore.update { it.copy(handsFreeReport = true) } }
+        awaitTrue { graph.settings.value.handsFreeReport }
+        assertTrue(graph.handsFreeKeyHandler() != null)
+        graph.registerHandsFree(null)
+        assertEquals(null, graph.handsFreeKeyHandler())
     }
 }
