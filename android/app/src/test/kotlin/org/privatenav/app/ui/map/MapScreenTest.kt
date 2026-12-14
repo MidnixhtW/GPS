@@ -1,0 +1,93 @@
+package org.privatenav.app.ui.map
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.privatenav.app.ui.theme.PrivateNavTheme
+import org.privatenav.core.hub.Report
+import org.privatenav.core.hub.ReportSource
+import org.privatenav.core.hub.ReportType
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class MapScreenTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val base = MapUiState(
+        serverName = "Georgia Community", reachable = true, hasLocation = true, gpsOn = true, reports = emptyList(),
+        traffic = emptyList(), selected = null, ownIds = emptySet(), insideCoverage = true, tripEnded = false, toast = null,
+    )
+    private val userCrash = Report("r1", ReportType.CRASH, 33.75, -84.39, ReportSource.USER, 1_000, 1_008)
+    private val officialClosure = Report("o1", ReportType.CLOSED, 33.75, -84.39, ReportSource.OFFICIAL, 1_000, 1_000)
+    private var state by mutableStateOf(base)
+
+    private fun show(s: MapUiState = base) {
+        state = s
+        compose.setContent { PrivateNavTheme(false) { MapContent(state = state, map = { Box(it) }, nowMinute = 1_012) } }
+    }
+
+    @Test fun serverChipNamesServer() {
+        show()
+        compose.onNodeWithContentDescription("Connected to Georgia Community. See what we send.").assertIsDisplayed()
+        compose.onNodeWithText("Where to?").assertIsDisplayed()
+        compose.onNodeWithText("© OpenStreetMap contributors").assertIsDisplayed()
+    }
+
+    @Test fun unreachableBanner() {
+        show(base.copy(reachable = false))
+        compose.onNodeWithText("Can't reach Georgia Community").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertHasClickAction()
+    }
+
+    @Test fun noLocationShowsLocationOffBanner() {
+        show(base.copy(hasLocation = false))
+        compose.onNodeWithText("Location is off. Turn it on to see where you are and get directions.").assertIsDisplayed()
+        compose.onNodeWithText("Open settings").assertHasClickAction()
+    }
+
+    @Test fun reportHiddenOutsideCoverage() {
+        show(base.copy(insideCoverage = false))
+        compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
+    }
+
+    @Test fun reportShownInside() {
+        show()
+        compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()
+    }
+
+    @Test fun officialHasNoVoteButtons() {
+        show(base.copy(selected = officialClosure))
+        compose.onNodeWithText("Gone").assertDoesNotExist()
+        compose.onNodeWithText("From official sources.").assertIsDisplayed()
+        compose.onNodeWithText("Road closed").assertIsDisplayed()
+    }
+
+    @Test fun userReportDetails() {
+        show(base.copy(selected = userCrash))
+        compose.onNodeWithText("Reported 12 min ago. Last confirmed 4 min ago.").assertIsDisplayed()
+        compose.onNodeWithText("From drivers.").assertIsDisplayed()
+        compose.onNodeWithText("Still there?").assertIsDisplayed()
+        compose.onNodeWithText("Gone").assertHasClickAction()
+        compose.onNodeWithText("Yes").assertHasClickAction()
+    }
+
+    @Test fun ownReportHasNoVote() {
+        show(base.copy(selected = userCrash, ownIds = setOf("r1")))
+        compose.onNodeWithText("Still there?").assertDoesNotExist()
+    }
+
+    @Test fun tripEndedOffersResume() {
+        show(base.copy(tripEnded = true))
+        compose.onNodeWithText("Trip ended").assertIsDisplayed()
+        compose.onNodeWithText("Resume").assertHasClickAction()
+    }
+}

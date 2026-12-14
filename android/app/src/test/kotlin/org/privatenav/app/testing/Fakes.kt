@@ -41,9 +41,43 @@ fun testGraph(checker: FakeChecker = FakeChecker(), nowMs: () -> Long = System::
 fun awaitTrue(timeoutMs: Long = 5_000, condition: () -> Boolean) {
     val end = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < end) {
-        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        // Advance the main looper's clock too, so delay() in viewModelScope moves on.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS)
         if (condition()) return
         Thread.sleep(20)
     }
     throw AssertionError("condition not met in $timeoutMs ms")
+}
+
+/** A MockWebServer playing a server's hub: records request paths, answers from [answer] (default: empty list). */
+class FakeHub(var answer: (mockwebserver3.RecordedRequest) -> mockwebserver3.MockResponse = { mockwebserver3.MockResponse.Builder().code(200).body("[]").build() }) {
+    val server = mockwebserver3.MockWebServer()
+    val paths: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+    val bodies: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    init {
+        server.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest): mockwebserver3.MockResponse {
+                paths += request.url.encodedPath + (request.url.query?.let { "?$it" } ?: "")
+                bodies += request.body?.utf8() ?: ""
+                return answer(request)
+            }
+        }
+        server.start()
+    }
+
+    val base: String get() = server.url("/").toString().trimEnd('/')
+
+    fun close() = server.close()
+}
+
+fun reply(code: Int, body: String = ""): mockwebserver3.MockResponse = mockwebserver3.MockResponse.Builder().code(code).body(body).build()
+
+/** Lets real time pass for background work and the main looper's clock with it. */
+fun pass(ms: Long) {
+    val end = System.currentTimeMillis() + ms
+    while (System.currentTimeMillis() < end) {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS)
+        Thread.sleep(20)
+    }
 }

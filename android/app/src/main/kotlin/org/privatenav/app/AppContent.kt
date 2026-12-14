@@ -6,6 +6,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.stadiamaps.ferrostar.core.NavigationUiState
+import com.stadiamaps.ferrostar.core.location.toUserLocation
+import com.stadiamaps.ferrostar.maplibreui.runtime.rememberNavigationMapState
+import org.privatenav.app.map.LiveMap
+import org.privatenav.app.ui.map.MapScreen
+import org.privatenav.app.ui.map.MapViewModel
 import org.privatenav.app.ui.onboarding.AllowLocationScreen
 import org.privatenav.app.ui.onboarding.ChooseServerScreen
 import org.privatenav.app.ui.onboarding.OnboardingViewModel
@@ -18,6 +26,7 @@ fun AppContent(graph: AppGraph, router: AppRouter, screen: Screen) {
         Screen.Welcome -> WelcomeScreen(onStart = { router.go(Screen.ChooseServer) })
         Screen.ChooseServer -> ChooseServerScreen(onboardingVm(graph, router))
         Screen.AllowLocation -> AllowLocationScreen(onboardingVm(graph, router), onWhatWeSend = { router.go(Screen.WhatWeSend) })
+        Screen.Map -> MapRoute(graph, router)
         else -> Box(Modifier.fillMaxSize()) { Text(screen.toString()) }
     }
 }
@@ -25,3 +34,34 @@ fun AppContent(graph: AppGraph, router: AppRouter, screen: Screen) {
 @Composable
 private fun onboardingVm(graph: AppGraph, router: AppRouter): OnboardingViewModel =
     viewModel(key = "onboarding", factory = factory { OnboardingViewModel(graph, router) })
+
+@Composable
+private fun MapRoute(graph: AppGraph, router: AppRouter) {
+    val vm: MapViewModel = viewModel(key = "map", factory = factory { MapViewModel(graph) })
+    val mapState = rememberNavigationMapState()
+    val state by vm.state.collectAsState()
+    val location by vm.location.collectAsState()
+    MapScreen(
+        vm = vm,
+        map = { m ->
+            LiveMap(
+                graph, mapState,
+                uiState = NavigationUiState.empty().copy(location = location?.toUserLocation()),
+                modifier = m,
+                reports = state.reports,
+                traffic = state.traffic,
+                onReportTap = vm::select,
+                onViewport = vm::onViewport,
+            )
+        },
+        nowMinute = { graph.nowMs() / 60_000 },
+        onSearch = { router.go(Screen.Search) },
+        onSettings = { router.go(Screen.Settings) },
+        onWhatWeSend = { router.go(Screen.WhatWeSend) },
+        onReport = {},
+        onLocate = { mapState.recenter(isNavigating = false) },
+        onResume = {
+            graph.endedTrip.value?.lastOrNull()?.let { router.go(Screen.Preview(it)) }
+        },
+    )
+}

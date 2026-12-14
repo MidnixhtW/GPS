@@ -16,6 +16,8 @@ import org.privatenav.app.data.ServerRepository
 import org.privatenav.app.data.SettingsStore
 import org.privatenav.app.data.asChecker
 import org.privatenav.app.location.GpsLocationProvider
+import org.privatenav.app.map.MapStyleLoader
+import org.privatenav.core.places.Place
 import org.privatenav.app.routing.NavigationEngine
 import org.privatenav.app.voice.AssetClipPlayer
 import org.privatenav.core.geo.LatLng
@@ -78,7 +80,7 @@ class AppGraph(
     val serverHealth = ServerHealth()
 
     val reportRepository = ReportRepository(
-        hub = { serverRepository.registry.value.primary?.let { HubClient(http, it.address) } },
+        hub = { hubFor(gps.lastFix) },
         health = serverHealth,
         nowMs = nowMs,
         random = Random.Default,
@@ -102,6 +104,17 @@ class AppGraph(
             },
         )
     }
+
+    /**
+     * The hub of the server whose area contains [p] (the primary when the position is unknown); null
+     * outside every saved server's area, so nothing is sent there.
+     */
+    fun hubFor(p: LatLng?): HubClient? = serverRepository.registry.value.serverFor(p)?.let { HubClient(http, it.address) }
+
+    val mapStyles = MapStyleLoader(http)
+
+    /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
+    val endedTrip = MutableStateFlow<List<Place>?>(null)
 
     val clipPlayer = AssetClipPlayer(app)
     val segmentTiles = SegmentTileCache(http)

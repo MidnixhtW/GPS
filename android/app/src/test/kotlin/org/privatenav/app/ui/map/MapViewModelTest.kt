@@ -1,0 +1,93 @@
+package org.privatenav.app.ui.map
+
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.privatenav.app.testing.FakeHub
+import org.privatenav.app.testing.awaitTrue
+import org.privatenav.app.testing.pass
+import org.privatenav.app.testing.reply
+import org.privatenav.app.testing.testGraph
+import org.privatenav.app.testing.testServer
+import org.privatenav.core.geo.BBox
+import org.privatenav.core.hub.Report
+import org.privatenav.core.hub.ReportSource
+import org.privatenav.core.hub.ReportType
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class MapViewModelTest {
+    private val hub = FakeHub()
+    private val graph = testGraph()
+    private val userCrash = Report("r1", ReportType.CRASH, 33.75, -84.39, ReportSource.USER, 1_000, 1_000)
+    private val smallBox = BBox(-84.40, 33.74, -84.38, 33.76)
+    private val hugeBox = BBox(-86.0, 32.0, -82.0, 35.0)
+
+    private fun vm(segments: Boolean = false): MapViewModel {
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base, segments = segments), makePrimary = true) }
+        return MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+    }
+
+    @After fun close() = hub.close()
+
+    @Test fun voteGoneSendsOnceAndThanks() {
+        hub.answer = { reply(204) }
+        val vm = vm()
+        vm.select(userCrash)
+        vm.vote(false)
+        awaitTrue { vm.state.value.toast != null }
+        assertEquals("Thanks. Marked gone.", vm.state.value.toast)
+        assertEquals(listOf("/v1/reports/r1/vote"), hub.paths)
+        assertEquals("""{"still_there":false}""", hub.bodies.single())
+        assertNull(vm.state.value.selected)
+    }
+
+    @Test fun voteOnMissingReportClosesSilently() {
+        hub.answer = { reply(404) }
+        val vm = vm()
+        vm.select(userCrash)
+        vm.vote(true)
+        awaitTrue { hub.paths.size == 1 }
+        pass(150)
+        assertNull(vm.state.value.toast)
+        assertNull(vm.state.value.selected)
+    }
+
+    @Test fun viewportRefreshUsesTilesOnly() {
+        val vm = vm()
+        vm.onViewport(smallBox)
+        awaitTrue { hub.paths.isNotEmpty() }
+        pass(200)
+        assertTrue(hub.paths.toString(), hub.paths.all { it.startsWith("/v1/reports?tile=12/") || it.startsWith("/v1/speeds?tile=12/") })
+    }
+
+    @Test fun trafficUsesSegmentsAndSpeeds() {
+        hub.answer = { r -> if (r.url.encodedPath.startsWith("/segments/")) reply(404) else reply(200, "[]") }
+        val vm = vm(segments = true)
+        vm.onViewport(smallBox)
+        awaitTrue { hub.paths.any { it.startsWith("/segments/2026-12-01/12/") } }
+        pass(200)
+        assertTrue(hub.paths.toString(), hub.paths.all { it.startsWith("/v1/reports?tile=12/") || it.startsWith("/segments/2026-12-01/12/") || it.startsWith("/v1/speeds?tile=12/") })
+    }
+
+    @Test fun zoomedOutFetchesNothing() {
+        val vm = vm(segments = true)
+        vm.onViewport(hugeBox)
+        pass(600)
+        assertTrue(hub.paths.toString(), hub.paths.isEmpty())
+    }
+
+    @Test fun debounceKeepsOnlyLastViewport() {
+        val vm = vm()
+        repeat(5) { vm.onViewport(BBox(-90.0 + it, 30.0, -89.99 + it, 30.01)) }
+        vm.onViewport(smallBox)
+        awaitTrue { hub.paths.isNotEmpty() }
+        pass(200)
+        val tiles = hub.paths.map { it.substringAfter("tile=") }.toSet()
+        assertTrue(tiles.size <= 4)
+    }
+}
