@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import org.privatenav.core.geo.LatLng
 
 /**
  * Location from the phone's own GPS only (LocationManager.GPS_PROVIDER). Never the fused or network
@@ -42,6 +43,10 @@ class GpsLocationProvider(context: Context) : NavigationLocationProviding {
         }
     }
 
+    /** The newest fix from [locationUpdates], kept in memory only. */
+    @Volatile var lastFix: LatLng? = null
+        private set
+
     fun refreshEnabled() {
         _gpsEnabled.value = isEnabled()
     }
@@ -67,6 +72,7 @@ class GpsLocationProvider(context: Context) : NavigationLocationProviding {
     override fun locationUpdates(intervalMillis: Long): Flow<Location> = callbackFlow {
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                lastFix = LatLng(location.latitude, location.longitude)
                 trySend(location)
             }
             override fun onProviderEnabled(provider: String) = refreshEnabled()

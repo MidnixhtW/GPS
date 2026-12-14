@@ -79,6 +79,10 @@ dependencies {
     implementation(libs.ferrostar.ui.maplibre)
     implementation(libs.maplibre.compose)
     implementation(libs.okhttp)
+    implementation(libs.datastore.preferences)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.coroutines.android)
     coreLibraryDesugaring(libs.desugar)
 
     testImplementation(libs.junit)
