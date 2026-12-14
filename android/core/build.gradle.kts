@@ -3,6 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
+    // Test helpers shared with :app's tests (fixture packs, a tar writer): src/testFixtures.
+    `java-test-fixtures`
 }
 
 java {
@@ -20,6 +22,8 @@ dependencies {
     api(libs.okhttp)
     // Ed25519 pack signatures, lightweight API only (no JCA provider is installed).
     implementation(libs.bcprov)
+    testFixturesImplementation(libs.bcprov)
+    testFixturesImplementation(libs.mockwebserver3)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver3)
     testImplementation(libs.coroutines.test)

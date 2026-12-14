@@ -1,0 +1,209 @@
+package org.privatenav.core.pack
+
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/** One installed pack version. */
+data class InstalledPack(val id: String, val version: String, val dir: File, val manifest: Manifest) {
+    /** dir/<PackFile.name>; the style role is the unpacked directory dir/style/. */
+    fun file(role: String): File = if (role == "style") styleDir else File(dir, manifest.file(role)?.name ?: role)
+
+    val styleDir: File get() = File(dir, "style")
+
+    /** The traffic file as shipped; the phone's working copy lives outside the pack (spec §7.2). */
+    val trafficPristine: File get() = File(dir, manifest.file("traffic")?.name ?: "valhalla/traffic.tar")
+}
+
+/** Where the store writes bytes; tests replace it to simulate a full disk. */
+interface FileOps {
+    fun write(input: InputStream, to: File)
+    fun copy(from: File, to: File)
+
+    object Real : FileOps {
+        override fun write(input: InputStream, to: File) {
+            to.parentFile?.mkdirs()
+            FileOutputStream(to).use { out -> input.copyTo(out, 64 * 1024); out.fd.sync() }
+        }
+
+        override fun copy(from: File, to: File) = from.inputStream().use { write(it, to) }
+    }
+}
+
+/**
+ * Packs on the phone (spec §7.2):
+ * ```
+ * root/<id>/<version>/          manifest.json, manifest.json.sig, the files, style/
+ * root/<id>/<version>.staging/  an install being assembled
+ * root/<id>/current             "<version>", replaced by an atomic rename
+ * root/<id>/previous            "<version>" kept until the new one is confirmed
+ * root/.partial/                resumable downloads
+ * ```
+ * A failed install never touches the current version: everything is assembled in staging, and only the last step,
+ * the rename of `current.tmp` over `current`, switches packs.
+ */
+class PackStore(private val root: File, private val ops: FileOps = FileOps.Real, private val nowMs: () -> Long = System::currentTimeMillis) {
+    val partialDir: File get() = File(root, ".partial")
+
+    fun installed(): List<InstalledPack> =
+        root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { current(it.name) }.sortedBy { it.id }
+
+    fun current(id: String): InstalledPack? = load(id, pointer(id, CURRENT))
+
+    fun previous(id: String): InstalledPack? = load(id, pointer(id, PREVIOUS))
+
+    fun staging(id: String, version: String): File = File(packDir(id), "$version$STAGING").also { it.mkdirs() }
+
+    /** A file in current(id) with the same installed hash as [f], checked by size; null when there is none. */
+    fun reusable(id: String, f: PackFile): File? {
+        val cur = current(id) ?: return null
+        val same = cur.manifest.phoneFiles.firstOrNull { it.installedSha256 == f.installedSha256 } ?: return null
+        val file = File(cur.dir, same.name)
+        return if (file.isFile && file.length() == f.installedBytes) file else null
+    }
+
+    /** Hard link when the filesystem allows, else a copy (so the old version can be deleted on its own). */
+    fun linkOrCopy(from: File, to: File) {
+        to.parentFile?.mkdirs()
+        to.delete()
+        try {
+            Files.createLink(to.toPath(), from.toPath())
+        } catch (_: Exception) {
+            ops.copy(from, to)
+        }
+    }
+
+    /** Writes manifest+sig into staging, unpacks style.tar to style/, renames staging→<version>, swaps the current pointer atomically. */
+    @Synchronized
+    fun commit(id: String, version: String, manifestBytes: ByteArray, sigBytes: ByteArray): InstalledPack {
+        val manifest = PackFormat.parseManifest(manifestBytes)
+        if (manifest.id != id || manifest.version != version) throw PackFormatException("manifest is for ${manifest.id} ${manifest.version}")
+        val staging = File(packDir(id), "$version$STAGING")
+        val target = File(packDir(id), version)
+        val old = pointer(id, CURRENT)
+        if (old == version) throw IOException("$id $version is already installed")
+        try {
+            if (!staging.isDirectory) throw IOException("nothing staged for $id $version")
+            for (f in manifest.phoneFiles) if (!File(staging, f.name).isFile) throw IOException("missing ${f.name}")
+            ops.write(manifestBytes.inputStream(), File(staging, MANIFEST))
+            ops.write(sigBytes.inputStream(), File(staging, SIG))
+            manifest.file("style")?.let { style ->
+                if (style.phone) File(staging, style.name).inputStream().use { unpackTar(it, File(staging, "style")) }
+            }
+            if (target.exists()) target.deleteRecursively()
+            move(staging, target)
+            if (old != null) writePointer(id, PREVIOUS, old) else File(packDir(id), PREVIOUS).delete()
+            writePointer(id, CURRENT, version)
+        } catch (e: Exception) {
+            staging.deleteRecursively()
+            if (pointer(id, CURRENT) != version) target.deleteRecursively()
+            throw e
+        }
+        return current(id)!!
+    }
+
+    /** The new version passed its checks: the previous one is deleted. */
+    @Synchronized
+    fun confirm(id: String) {
+        val prev = pointer(id, PREVIOUS) ?: return
+        File(packDir(id), PREVIOUS).delete()
+        if (prev != pointer(id, CURRENT)) File(packDir(id), prev).deleteRecursively()
+    }
+
+    /** The new version failed: the pointer goes back to the previous one, and the failed version is deleted. */
+    @Synchronized
+    fun rollback(id: String) {
+        val failed = pointer(id, CURRENT)
+        val prev = pointer(id, PREVIOUS)
+        if (prev != null && File(packDir(id), prev).isDirectory) writePointer(id, CURRENT, prev) else File(packDir(id), CURRENT).delete()
+        File(packDir(id), PREVIOUS).delete()
+        if (failed != null && failed != prev) File(packDir(id), failed).deleteRecursively()
+    }
+
+    @Synchronized
+    fun delete(id: String) {
+        packDir(id).deleteRecursively()
+    }
+
+    /** Removes *.staging, versions that are neither current nor previous, stray pointer temp files, and partials older than 7 days. */
+    @Synchronized
+    fun cleanStale() {
+        root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.forEach { dir ->
+            val keep = setOfNotNull(pointer(dir.name, CURRENT), pointer(dir.name, PREVIOUS))
+            dir.listFiles().orEmpty().forEach { f ->
+                when {
+                    f.isDirectory && f.name.endsWith(STAGING) -> f.deleteRecursively()
+                    f.isDirectory && f.name !in keep -> f.deleteRecursively()
+                    f.isFile && f.name.endsWith(".tmp") -> f.delete()
+                }
+            }
+            if (keep.isEmpty() && dir.listFiles().orEmpty().none { it.isDirectory }) dir.deleteRecursively()
+        }
+        val cutoff = nowMs() - PARTIAL_MAX_AGE_MS
+        partialDir.listFiles().orEmpty().filter { it.lastModified() < cutoff }.forEach { it.delete() }
+    }
+
+    private fun packDir(id: String): File {
+        if (!ID.matches(id)) throw IOException("bad pack id")
+        return File(root, id)
+    }
+
+    private fun load(id: String, version: String?): InstalledPack? {
+        if (version == null) return null
+        val dir = File(packDir(id), version)
+        val m = try { PackFormat.parseManifest(File(dir, MANIFEST).readBytes()) } catch (_: IOException) { return null }
+        if (m.id != id || m.version != version) return null
+        return InstalledPack(id, version, dir, m)
+    }
+
+    private fun pointer(id: String, name: String): String? {
+        val f = File(packDir(id), name)
+        if (!f.isFile) return null
+        val v = f.readText().trim()
+        return if (VERSION.matches(v)) v else null
+    }
+
+    private fun writePointer(id: String, name: String, version: String) {
+        val tmp = File(packDir(id), "$name.tmp")
+        ops.write(version.encodeToByteArray().inputStream(), tmp)
+        move(tmp, File(packDir(id), name))
+    }
+
+    private fun unpackTar(input: InputStream, into: File) {
+        into.mkdirs()
+        val tar = TarReader(input)
+        while (true) {
+            val e = tar.next() ?: break
+            val out = File(into, e.name)
+            if (e.isDirectory) out.mkdirs() else ops.write(tar.stream, out)
+        }
+    }
+
+    private fun move(from: File, to: File) {
+        try {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
+    companion object {
+        const val MANIFEST = "manifest.json"
+        const val SIG = "manifest.json.sig"
+        private const val CURRENT = "current"
+        private const val PREVIOUS = "previous"
+        private const val STAGING = ".staging"
+        private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 3600 * 1000
+        private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
+        private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")
+
+        /** Σ bytes + Σ installedBytes of the phone files not in [reused] (by name), plus 10 % (spec §7.7). */
+        fun requiredBytes(m: Manifest, reused: Set<String>): Long {
+            val need = m.phoneFiles.filter { it.name !in reused }.sumOf { it.bytes + it.installedBytes }
+            return need + need / 10
+        }
+    }
+}
