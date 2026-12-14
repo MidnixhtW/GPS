@@ -207,14 +207,17 @@ class MapViewModel(
         val tiles = Tile12.covering(b)
         if (tiles.size > MAX_TRAFFIC_TILES) return
         val at = local.value.position
-        val hub = graph.hubFor(at) ?: return
         val lines = mutableListOf<TrafficLine>()
         for (t in tiles) {
             try {
                 // From the pack covering the tile, else the server's segment tiles (spec §7.3).
                 val segs = graph.segments(at, t)
                 if (segs.isEmpty()) continue
-                lines += trafficLines(segs, hub.speedsInTile(t))
+                // Pack segments: speeds from the hub covering us; server segments: from that server (Task 40).
+                val hub = graph.speedHub(at, t) ?: break
+                val speeds = hub.speedsInTile(t)
+                graph.onHubSpeeds(t, speeds)
+                lines += trafficLines(segs, speeds)
             } catch (e: HubException) {
                 if (e.kind == HubException.Kind.UNREACHABLE || e.kind == HubException.Kind.RATE_LIMITED) break
             }

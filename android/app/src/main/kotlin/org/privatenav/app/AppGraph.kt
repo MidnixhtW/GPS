@@ -269,6 +269,7 @@ class AppGraph(
         if (!local && (server.info.services.segments == null || server.info.mapData?.version == null)) return emptyList()
         val segs = segments(at, tile)
         val speeds = HubClient(http, server.address).speedsInTile(tile)
+        onHubSpeeds(tile, speeds)
         return if (segs.isEmpty()) emptyList() else trafficLines(segs, speeds)
     }
 
@@ -279,6 +280,10 @@ class AppGraph(
      */
     private fun speedServerFor(at: LatLng?, local: Boolean): Server? =
         serverRepository.registry.value.let { if (local) it.hubFor(at) else it.fullServerFor(at) }
+
+    /** The hub whose speeds go with [tile]'s segments seen from [at] (see [speedServerFor]). */
+    fun speedHub(at: LatLng?, tile: Tile12): HubClient? =
+        speedServerFor(at, packFor(tile) != null || offPackFromInside(at, tile))?.let { HubClient(http, it.address) }
 
     /** The server a speed item sampled at [at] goes to (see [speedServerFor]); null means nothing is sampled. */
     fun speedServerAt(at: LatLng): Server? {
@@ -341,12 +346,18 @@ class AppGraph(
                         .filter { !it.name.endsWith(".tmp") && it.name.removeSuffix(".tar") !in live }.forEach { it.delete() }
                     // A version whose copy was deleted gets a fresh one if it becomes live again (after a rollback).
                     trafficFresh.retainAll(live)
+                    dropLiveTraffic { it !in live }
                 }
             }
         }
     }
 
-    private fun openEngine(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.routing.ValhallaEngine {
+    /**
+     * [p]'s traffic working copy (`noBackupFilesDir/<engines>/traffic/<id>@<version>.tar`), made fresh from the pack's
+     * pristine file the first time this process needs it (engine or live speeds), so live speeds never outlive the
+     * process (spec §8.3 rule 2: cleared at app start).
+     */
+    private fun trafficCopy(p: org.privatenav.core.pack.InstalledPack): File = synchronized(trafficFresh) {
         val key = "${p.id}@${p.version}"
         val traffic = File(engineDir, "traffic/$key.tar")
         if (trafficFresh.add(key) && p.trafficPristine.isFile) {
@@ -355,6 +366,59 @@ class AppGraph(
             p.trafficPristine.copyTo(tmp, overwrite = true)
             java.nio.file.Files.move(tmp.toPath(), traffic.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         }
+        traffic
+    }
+
+    /** One pack version's live speeds and its open working copy (opened when first written). */
+    private inner class PackTraffic(val pack: org.privatenav.core.pack.InstalledPack) {
+        private var open: org.privatenav.core.traffic.TrafficTar? = null
+        private var failed = false
+
+        @Synchronized fun tar(): org.privatenav.core.traffic.TrafficTar? {
+            if (open == null && !failed) {
+                open = try {
+                    trafficCopy(pack).takeIf { it.isFile }?.let { org.privatenav.core.traffic.TrafficTar(it) }
+                } catch (_: java.io.IOException) {
+                    failed = true // not a traffic file this code can write: traffic stays off for this pack version
+                    null
+                }
+            }
+            return open
+        }
+
+        @Synchronized fun close() {
+            open?.close()
+            open = null
+        }
+
+        val live = org.privatenav.core.traffic.LiveTraffic({ tar() }, { key -> packData(pack)?.segment(key)?.edgeId }, nowMs)
+    }
+
+    private val packTraffic = HashMap<String, PackTraffic>()
+
+    /** The live speeds of [p]'s version (spec §7.1); created on first use. */
+    fun liveTraffic(p: org.privatenav.core.pack.InstalledPack): org.privatenav.core.traffic.LiveTraffic =
+        synchronized(packTraffic) { packTraffic.getOrPut("${p.id}@${p.version}") { PackTraffic(p) } }.live
+
+    private fun dropLiveTraffic(gone: (String) -> Boolean) {
+        val dropped = synchronized(packTraffic) { packTraffic.filterKeys(gone).also { packTraffic.keys.removeAll(it.keys) } }
+        dropped.values.forEach { it.close() }
+    }
+
+    /**
+     * Speeds just read from a hub for [tile] (route tiles and decoys alike, spec §8.3 rule 3): written into the
+     * traffic copy of the pack covering the tile, and anything stale there is zeroed. Off-pack speeds touch no file.
+     */
+    fun onHubSpeeds(tile: Tile12, speeds: List<org.privatenav.core.hub.TileSpeed>) {
+        if (serverRepository.registry.value.servers.isEmpty()) return
+        val pack = packFor(tile) ?: return
+        val live = liveTraffic(pack)
+        live.update(speeds)
+        live.expire()
+    }
+
+    private fun openEngine(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.routing.ValhallaEngine {
+        val traffic = trafficCopy(p)
         val config = org.privatenav.core.routing.LocalValhallaConfig.write(valhallaBase, p, traffic, engineDir)
         return org.privatenav.app.routing.MobileValhallaEngine(config)
     }
@@ -502,6 +566,19 @@ class AppGraph(
 
     init {
         scope.launch { serverRepository.load() }
+        // No hub configured: every pack's live speeds are zeroed, and none are written until a server is added.
+        scope.launch {
+            serverRepository.registry.collect { reg ->
+                if (reg.servers.isEmpty()) synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.clear() }
+            }
+        }
+        // Speeds not read again for 15 minutes are zeroed even while no tile is fetched (spec §8.3 rule 2).
+        scope.launch(Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.expire() }
+            }
+        }
     }
 
     companion object {
