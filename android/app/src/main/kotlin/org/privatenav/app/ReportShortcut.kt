@@ -38,6 +38,12 @@ object ReportShortcut {
         }
     }
 
+    /**
+     * Syncs the launcher refused in this process (a rate limit, an immutable pinned copy, a launcher bug): counted,
+     * never thrown or logged, so a device check can read it (VERIFY-v2 §9).
+     */
+    val failures = java.util.concurrent.atomic.AtomicInteger()
+
     fun sync(context: Context, hub: Boolean, launcher: Launcher = Compat) {
         runCatching {
             if (hub) {
@@ -52,6 +58,6 @@ object ReportShortcut {
             } else {
                 launcher.withdraw(context, REPORT_SHORTCUT_ID, context.getString(R.string.shortcut_report_disabled))
             }
-        }
+        }.onFailure { failures.incrementAndGet() }
     }
 }

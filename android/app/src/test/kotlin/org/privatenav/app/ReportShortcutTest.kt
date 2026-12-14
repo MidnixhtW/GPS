@@ -36,6 +36,20 @@ class ReportShortcutTest {
         awaitTrue { ids().isEmpty() }
     }
 
+    /** Final review (P6 re-review 2 M3): a launcher that refuses is counted, never thrown. */
+    @Test fun aRefusedSyncIsCounted() {
+        val refusing = object : ReportShortcut.Launcher {
+            override fun publish(context: android.content.Context, info: androidx.core.content.pm.ShortcutInfoCompat) =
+                throw IllegalStateException("rate limited")
+            override fun withdraw(context: android.content.Context, id: String, disabledMessage: String) =
+                throw IllegalArgumentException("immutable")
+        }
+        val before = ReportShortcut.failures.get()
+        ReportShortcut.sync(app, hub = true, launcher = refusing)
+        ReportShortcut.sync(app, hub = false, launcher = refusing)
+        assertEquals(before + 2, ReportShortcut.failures.get())
+    }
+
     /** v1.1's manifest shortcut used "report_hazard"; a pinned copy of it is immutable, so v2 needs its own id. */
     @Test fun usesANewIdNotV11sManifestOne() = assertEquals("report_hazard_v2", REPORT_SHORTCUT_ID)
 
