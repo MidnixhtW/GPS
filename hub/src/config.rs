@@ -12,6 +12,8 @@ pub struct Config {
     pub database: String,
     /// GeoJSON Polygon or MultiPolygon describing the area this hub covers.
     pub coverage: serde_json::Value,
+    /// Map services this server publishes; all absent on a hub-only server (spec §7.1).
+    #[serde(default)]
     pub services: Services,
     #[serde(default)]
     pub feeds: Vec<FeedConfig>,
@@ -102,11 +104,15 @@ pub struct MapConfig {
     pub build_info: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct Services {
-    pub routing: String,
-    pub tiles: String,
-    pub search: String,
+    /// Routing, map tiles and search: set on a full server, absent on a hub-only one.
+    #[serde(default)]
+    pub routing: Option<String>,
+    #[serde(default)]
+    pub tiles: Option<String>,
+    #[serde(default)]
+    pub search: Option<String>,
     /// Base URL of the segment tiles for the running map build.
     #[serde(default)]
     pub segments: Option<String>,
@@ -114,6 +120,9 @@ pub struct Services {
     /// running map build.
     #[serde(default)]
     pub places: Option<String>,
+    /// A pack mirror's signed catalog on this server's own host (spec §7.1); absent when it mirrors none.
+    #[serde(default)]
+    pub packs: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -271,6 +280,16 @@ search = "https://s"
             ("s.csv", "t.tar", 120)
         );
         assert!(c.map.is_none() && c.services.segments.is_none());
+    }
+
+    #[test]
+    fn hub_only_config_needs_no_services() {
+        let text = BASE.split("[services]").next().unwrap();
+        let c: Config = toml::from_str(text).unwrap();
+        assert!(c.services.routing.is_none() && c.services.tiles.is_none() && c.services.search.is_none());
+        let c: Config = toml::from_str(&format!("{text}[services]\npacks = \"https://h/packs/catalog.json\"\n")).unwrap();
+        assert_eq!(c.services.packs.as_deref(), Some("https://h/packs/catalog.json"));
+        assert!(c.services.routing.is_none());
     }
 
     #[test]

@@ -54,7 +54,7 @@ fun LiveMap(
     var camera by remember { mutableStateOf<LatLng?>(null) }
     val center = camera ?: here
     val dark = LocalPnPalette.current.dark
-    val server = serving ?: registry.primary
+    val server = serving ?: registry.servingAt(null)
     val source = remember(packs, center, settings.lastPackId, server) { chooseMap(packs, center, settings.lastPackId, server) }
     val style by produceState<BaseStyle?>(null, source, dark) {
         value = try {

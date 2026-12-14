@@ -7,8 +7,17 @@ import org.privatenav.core.geo.Coverage
 
 /** One entry of the community server list bundled into the app (never downloaded). */
 @Serializable
-data class CommunityEntry(val name: String, val address: String, val area: String, val coverage: JsonObject) {
+data class CommunityEntry(
+    val name: String,
+    val address: String,
+    val area: String,
+    val coverage: JsonObject,
+    /** "full" (routes, map, search, hub) or "hub" (reports and speeds only); entries from before v2 are full. */
+    val kind: String = "full",
+) {
     val parsedCoverage: Coverage? get() = Coverage.parse(coverage)
+
+    val isHubOnly: Boolean get() = kind == "hub"
 }
 
 /** Parses the bundled list; entries that don't decode or whose coverage doesn't parse are dropped. */

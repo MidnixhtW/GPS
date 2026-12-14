@@ -198,7 +198,7 @@ class AppGraph(
         val pack = packFor(tile)
         if (pack != null) return synchronized(localSegments) { localSegments["${pack.id}@${pack.version}/${tile.path}"] }
         if (offPackFromInside(at, tile)) return emptyList()
-        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val server = serverRepository.registry.value.fullServerFor(at) ?: return emptyList()
         val base = server.info.services.segments ?: return emptyList()
         val version = server.info.mapData?.version ?: return emptyList()
         return segmentTiles.cached(base, version, tile)
@@ -227,7 +227,7 @@ class AppGraph(
             return segs
         }
         if (offPackFromInside(at, tile)) return emptyList()
-        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val server = serverRepository.registry.value.fullServerFor(at) ?: return emptyList()
         val base = server.info.services.segments ?: return emptyList()
         val version = server.info.mapData?.version ?: return emptyList()
         return segmentTiles.segments(base, version, tile)
@@ -252,7 +252,7 @@ class AppGraph(
             }
         }
         if (offPackFromInside(at, tile)) return PoiFetch.Found(emptyList())
-        val server = serverRepository.registry.value.serverFor(at) ?: return PoiFetch.Bad
+        val server = serverRepository.registry.value.fullServerFor(at) ?: return PoiFetch.Bad
         val base = server.info.services.places ?: return PoiFetch.Found(emptyList())
         return placeTiles.places(base, tile)
     }
@@ -264,12 +264,26 @@ class AppGraph(
      * with no pack and a server that publishes no segments is there no traffic to read.
      */
     private suspend fun trafficFor(at: LatLng?, tile: Tile12): List<TrafficLine> {
-        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
         val local = packFor(tile) != null || offPackFromInside(at, tile)
+        val server = speedServerFor(at, local) ?: return emptyList()
         if (!local && (server.info.services.segments == null || server.info.mapData?.version == null)) return emptyList()
         val segs = segments(at, tile)
         val speeds = HubClient(http, server.address).speedsInTile(tile)
         return if (segs.isEmpty()) emptyList() else trafficLines(segs, speeds)
+    }
+
+    /**
+     * Whose hub takes and publishes speeds for segments at [at]. With pack segments ([local]), any hub covering [at],
+     * hub-only ones included (they know pack keys from the signed lists). Off-pack, the full server whose segment
+     * tiles were used, so its own speeds match them.
+     */
+    private fun speedServerFor(at: LatLng?, local: Boolean): Server? =
+        serverRepository.registry.value.let { if (local) it.hubFor(at) else it.fullServerFor(at) }
+
+    /** The server a speed item sampled at [at] goes to (see [speedServerFor]); null means nothing is sampled. */
+    fun speedServerAt(at: LatLng): Server? {
+        val tile = Tile12.of(at)
+        return speedServerFor(at, packFor(tile) != null || offPackFromInside(at, tile))
     }
 
     /**
@@ -280,13 +294,13 @@ class AppGraph(
         val reg = packManager.registry.value
         val pack = if (at != null) reg.packAt(at) else reg.packs.firstOrNull { it.id == settings.value.lastPackId } ?: reg.packs.firstOrNull()
         if (pack != null) return CameraOffer(pack.manifest.features.cameraAlerts, pack.manifest.name)
-        val server = serverRepository.registry.value.serverFor(at)
+        val server = serverRepository.registry.value.fullServerFor(at)
         return CameraOffer(server?.info?.features?.cameraAlerts == true, server?.info?.name)
     }
 
     /**
      * The server for position-bearing requests the app makes anyway (routes, reroutes, map style and tiles):
-     * the one whose area contains the last fix, else the primary.
+     * the full server whose area contains the last fix, else the first full server; never a hub-only one.
      */
     val serving: StateFlow<Server?> = combine(serverRepository.registry, gps.fixes) { reg, at -> reg.servingAt(at) }
         .distinctUntilChanged { a, b -> a?.address == b?.address && a?.info == b?.info }
@@ -399,7 +413,7 @@ class AppGraph(
      * The hub of the server whose area contains [p] (the primary when the position is unknown); null
      * outside every saved server's area, so nothing is sent there.
      */
-    fun hubFor(p: LatLng?): HubClient? = serverRepository.registry.value.serverFor(p)?.let(::hubOf)
+    fun hubFor(p: LatLng?): HubClient? = serverRepository.registry.value.hubFor(p)?.let(::hubOf)
 
     /** The hub of the saved server at [address]; null when that server is no longer saved (nothing is sent). */
     fun hubAt(address: String?): HubClient? =

@@ -23,14 +23,20 @@ data class ServerInfo(
 
 /** What the server allows the app to offer in its area. */
 @Serializable
-data class Features(@SerialName("camera_alerts") val cameraAlerts: Boolean = false)
+data class Features(
+    @SerialName("camera_alerts") val cameraAlerts: Boolean = false,
+    /** v2 hubs say they take speed items and reports (spec §7.1). Informational: v1 servers omit both yet take them. */
+    val speeds: Boolean = false,
+    val reports: Boolean = false,
+)
 
 @Serializable
 data class Services(
     /** Null on a hub-only server (spec §7.1): it never routes. */
     val routing: String? = null,
-    val tiles: String,
-    val search: String,
+    /** Map style and search; null on a hub-only server too. */
+    val tiles: String? = null,
+    val search: String? = null,
     val segments: String? = null,
     /** Place tiles (fuel, charging, parking, cameras) for the running map data; ends in the map version. */
     val places: String? = null,
@@ -61,6 +67,9 @@ data class Server(val address: String, val info: ServerInfo, val coverage: Cover
 
     /** A full server routes (and serves tiles and search); a hub-only one only takes reports and speeds (spec §7.3). */
     val isFull: Boolean get() = info.services.routing != null
+
+    /** Every Private Nav server runs a hub (reports, speeds), full or hub-only. */
+    val isHub: Boolean get() = true
 
     /** True when the server publishes segment tiles for its running map data (traffic + speed sharing). */
     val hasSegments: Boolean get() = info.services.segments != null && info.mapData != null

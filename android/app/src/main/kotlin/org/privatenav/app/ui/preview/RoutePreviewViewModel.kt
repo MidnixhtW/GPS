@@ -118,7 +118,7 @@ class RoutePreviewViewModel(
 
     /** The full server whose area holds the start (v1's rule), if any: only ever offered, never used on its own. */
     private fun offerServer(from: LatLng?) {
-        offered = from?.let { p -> graph.serverRepository.registry.value.servers.firstOrNull { it.isFull && it.coverage.contains(p) } }
+        offered = from?.let { p -> graph.serverRepository.registry.value.fullServerFor(p) }
         _state.value = _state.value.copy(serverInstead = offered?.info?.name)
     }
 

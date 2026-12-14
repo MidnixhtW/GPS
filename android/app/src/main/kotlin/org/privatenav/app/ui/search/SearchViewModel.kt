@@ -23,7 +23,6 @@ import org.privatenav.core.places.PlaceKind
 import org.privatenav.core.search.PhotonClient
 import org.privatenav.core.search.SearchResult
 import org.privatenav.core.server.Server
-import org.privatenav.core.server.ServerRegistry
 import java.io.IOException
 import java.util.Locale
 
@@ -74,7 +73,7 @@ class SearchViewModel(
 
     /** The full server you're inside, else the first full one; hub-only servers have no search. */
     private fun target() =
-        ServerRegistry(graph.serverRepository.registry.value.servers.filter { it.isFull }).servingAt(graph.gps.lastFix)
+        graph.serverRepository.registry.value.servingAt(graph.gps.lastFix)
 
     private fun hasPacks() = graph.packManager.registry.value.packs.isNotEmpty()
 
@@ -150,7 +149,8 @@ class SearchViewModel(
 
     private suspend fun runServer(q: String, server: Server): SearchUi {
         return try {
-            val found = PhotonClient(graph.http, server.info.services.search).search(q)
+            val search = server.info.services.search ?: return SearchUi.NoResults(q.trim())
+            val found = PhotonClient(graph.http, search).search(q)
             if (found.isEmpty()) {
                 SearchUi.NoResults(q.trim())
             } else {

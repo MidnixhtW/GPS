@@ -83,6 +83,23 @@ class DiscoveryTest {
         assertEquals(CheckResult.NotPrivateNav, d.check(url))
     }
 
+    private fun hubOnly(packs: String) = """{"name":"Tiny hub","version":"0.5.0",
+        "coverage":{"type":"Polygon","coordinates":[[[-74.02,40.70],[-73.97,40.70],[-73.97,40.74],[-74.02,40.74],[-74.02,40.70]]]},
+        "services":{"packs":"$packs"},"privacy":{"access_logs":false,"accounts":false},"features":{"speeds":true,"reports":true}}"""
+
+    @Test fun hubOnlyIsFound() = runTest {
+        server.enqueue(ok(hubOnly(url.trimEnd('/') + "/packs/catalog.json")))
+        val r = d.check(url) as CheckResult.Found
+        assertFalse(r.server.isFull)
+    }
+
+    @Test fun packsOnOtherHostRefused() = runTest {
+        server.enqueue(ok(hubOnly("https://github.com/o/r/releases/download/packs/catalog.json")))
+        assertEquals(CheckResult.NotPrivateNav, d.check(url))
+        server.enqueue(ok(info().replace("\"places\":", "\"packs\": \"https://packs.example.net/catalog.json\", \"places\":")))
+        assertEquals(CheckResult.NotPrivateNav, d.check(url))
+    }
+
     @Test fun logsOnIsStillFound() = runTest {
         server.enqueue(ok(info().replace("\"access_logs\": false", "\"access_logs\": true")))
         val r = d.check(url) as CheckResult.Found

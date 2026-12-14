@@ -28,11 +28,12 @@ fn sample_config() -> Config {
             "coordinates": [[[-74.02, 40.70], [-73.97, 40.70], [-73.97, 40.74], [-74.02, 40.74], [-74.02, 40.70]]]
         }),
         services: Services {
-            routing: "https://routing.test".into(),
-            tiles: "https://tiles.test".into(),
-            search: "https://search.test".into(),
+            routing: Some("https://routing.test".into()),
+            tiles: Some("https://tiles.test".into()),
+            search: Some("https://search.test".into()),
             segments: None,
             places: None,
+            packs: None,
         },
         feeds: vec![],
         trust_proxy: false,
@@ -107,6 +108,26 @@ async fn info_describes_server() {
     assert_eq!(v["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(v["coverage"]["type"], "Polygon");
     assert!(v["services"]["routing"].is_string());
+}
+
+#[tokio::test]
+async fn info_hub_only_omits_services() {
+    let mut config = sample_config();
+    config.services = Services { packs: Some("https://hub.test/packs/catalog.json".into()), ..Services::default() };
+    let (app, _) = test_app_with(config);
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    let services = v["services"].as_object().unwrap();
+    for absent in ["routing", "tiles", "search", "segments", "places"] {
+        assert!(!services.contains_key(absent), "{absent} in {v}");
+    }
+    assert_eq!(services["packs"], "https://hub.test/packs/catalog.json");
+    assert_eq!(v["features"]["speeds"], true);
+    assert_eq!(v["features"]["reports"], true);
+    // A full server says the same about its hub, and has no packs entry unless set.
+    let (app, _) = test_app();
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert_eq!((v["features"]["speeds"].clone(), v["features"]["reports"].clone()), (true.into(), true.into()));
+    assert!(v["services"].get("packs").is_none());
 }
 
 #[tokio::test]

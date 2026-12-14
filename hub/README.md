@@ -27,7 +27,12 @@ Copy `hub.example.toml` and edit it. Fields:
 - `[services]`: `routing`, `tiles` and `search` URLs that apps should use with
   this hub, and optionally `segments` and `places`, the base URLs of the
   segment tiles and place tiles (fuel, charging, parking, cameras) for the
-  running map build (the server bundle sets them).
+  running map build (the server bundle sets them), and `packs`, a pack
+  mirror's signed catalog on this server's own host. Every entry is optional:
+  server info publishes only what is set, so a hub-only server (no
+  `[services]` at all, or only `packs`) tells apps it takes reports and
+  speeds (`features.speeds` and `features.reports`, true on every hub) but
+  never routes, serves map tiles or searches.
 - `camera_alerts` (optional, default false): whether apps may offer speed and
   red-light camera alerts in this area, published as
   `features.camera_alerts`. Leave it off where warning of cameras is illegal.

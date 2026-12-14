@@ -21,6 +21,9 @@ coordinates = [[
   [-74.02, 40.70],
 ]]
 
+# Map services of a full server. A hub-only server leaves out routing, tiles and
+# search (or the whole [services] table); packs = "https://hub.example.org/packs/catalog.json"
+# names a pack mirror on this server's own host.
 [services]
 routing = "https://routing.example.org"
 tiles = "https://tiles.example.org"

@@ -12,11 +12,7 @@ pub async fn info(State(state): State<AppState>) -> Json<Value> {
         "name": c.name,
         "version": env!("CARGO_PKG_VERSION"),
         "coverage": c.coverage,
-        "services": {
-            "routing": c.services.routing,
-            "tiles": c.services.tiles,
-            "search": c.services.search,
-        },
+        "services": {},
         "privacy": {
             "access_logs": false,
             "report_ttl_minutes": ttl_minutes(ReportType::Hazard),
@@ -26,16 +22,26 @@ pub async fn info(State(state): State<AppState>) -> Json<Value> {
         },
         "features": {
             "camera_alerts": c.camera_alerts,
+            "speeds": true,
+            "reports": true,
         },
     });
     if let Some(source) = &c.source {
         info["source"] = json!(source);
     }
-    if let Some(segments) = &c.services.segments {
-        info["services"]["segments"] = json!(segments);
-    }
-    if let Some(places) = &c.services.places {
-        info["services"]["places"] = json!(places);
+    // Publish only the services that are set: a hub-only server has no routing, tiles or search (spec §7.1).
+    let s = &c.services;
+    for (key, value) in [
+        ("routing", &s.routing),
+        ("tiles", &s.tiles),
+        ("search", &s.search),
+        ("segments", &s.segments),
+        ("places", &s.places),
+        ("packs", &s.packs),
+    ] {
+        if let Some(v) = value {
+            info["services"][key] = json!(v);
+        }
     }
     if let Some(b) = &state.status.build {
         info["map_data"] = json!({

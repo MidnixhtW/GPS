@@ -251,7 +251,7 @@ class NavigationViewModel(
      */
     private fun matchSpeed(fix: Fix) {
         // The hub the item would go to; none covering this spot means nothing is sampled.
-        val server = graph.serverRepository.registry.value.serverFor(fix.at) ?: return sampler.reset()
+        val server = graph.speedServerAt(fix.at) ?: return sampler.reset()
         // Inside a pack the segments come from its data.sqlite; elsewhere from the server's segment tiles (spec §7.3).
         val candidates = if (graph.settings.value.shareSpeeds) {
             val tile = Tile12.of(fix.at)
