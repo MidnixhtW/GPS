@@ -155,6 +155,21 @@ PACK_CATALOG=https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.js
 # against its manifest (tools/mirror-packs.sh), and the catalog's and every manifest's signature against the pack
 # signing key, as the hub-only setup does; phones verify every pack again themselves, whoever serves it.
 # PN_PACK_PUBKEY names another key file: it exists for the automated tests only; never set it for a real server.
+PACK_KEY="${PN_PACK_PUBKEY:-hub-only/pack-public-key.json}"
+
+# With pack_mirror = true, what the mirror needs is checked with the config, before any long build stage: the pack
+# signing key (not the placeholder) and OpenSSL 3, which tools/pack-key.sh needs to check signatures.
+check_pack_mirror() {
+    [ "$(sed -n 's/^PACK_MIRROR=//p' "$1" | tail -n 1)" = 1 ] || return 0
+    grep -Eqs '"public_key"[[:space:]]*:[[:space:]]*"[A-Za-z0-9+/]{43}="' "$PACK_KEY" \
+        || die "pack_mirror needs the pack signing key to check what it copies, and $PACK_KEY is still the placeholder. The project owner's public key comes with a later release of this bundle (spec §9). Turn pack_mirror off, or wait for that release."
+    command -v openssl >/dev/null 2>&1 || die "pack_mirror needs OpenSSL 3 or newer to check the packs' signatures, and openssl is not installed."
+    case "$(openssl version)" in
+        "OpenSSL 3"*|"OpenSSL 4"*) ;;
+        *) die "pack_mirror needs OpenSSL 3 or newer to check the packs' signatures (found: $(openssl version)). Install it, or turn pack_mirror off." ;;
+    esac
+}
+
 pack_mirror() {
     mkdir -p pack-mirror
     if [ "$(sed -n 's/^PACK_MIRROR=//p' data/bundle.env | tail -n 1)" != 1 ]; then
@@ -164,19 +179,26 @@ pack_mirror() {
         fi
         return
     fi
-    local key="${PN_PACK_PUBKEY:-hub-only/pack-public-key.json}"
-    grep -Eqs '"public_key"[[:space:]]*:[[:space:]]*"[A-Za-z0-9+/]{43}="' "$key" \
-        || die "pack_mirror needs the pack signing key to check what it copies, and $key is still the placeholder. The project owner's public key comes with a later release of this bundle (spec §9)."
+    check_pack_mirror data/bundle.env
+    local key="$PACK_KEY"
     echo "==> pack mirror"
     rm -rf pack-mirror.new
     ../tools/mirror-packs.sh "$PACK_CATALOG" pack-mirror.new \
         || { rm -rf pack-mirror.new; die "copying the packs for the mirror failed; the previous mirror is kept"; }
     [ -f pack-mirror.new/packs/catalog.json ] \
         || { rm -rf pack-mirror.new; die "the mirrored catalog is not at packs/catalog.json, where the hub says it is"; }
-    local f
+    local f rc err
     while IFS= read -r f; do
-        ../tools/pack-key.sh verify "$key" "$f" >/dev/null 2>&1 \
-            || { rm -rf pack-mirror.new; die "the mirrored ${f#pack-mirror.new/} does not verify; the previous mirror is kept"; }
+        # pack-key.sh exits 1 for a bad signature, 2 when it can't check at all (no OpenSSL 3, an unreadable key).
+        rc=0
+        err=$(../tools/pack-key.sh verify "$key" "$f" 2>&1 >/dev/null) || rc=$?
+        if [ "$rc" = 1 ]; then
+            rm -rf pack-mirror.new
+            die "the mirrored ${f#pack-mirror.new/} does not verify; the previous mirror is kept"
+        elif [ "$rc" != 0 ]; then
+            rm -rf pack-mirror.new
+            die "couldn't check the mirrored ${f#pack-mirror.new/}: ${err:-pack-key.sh failed}; the previous mirror is kept"
+        fi
     done < <(printf '%s\n' pack-mirror.new/packs/catalog.json; find pack-mirror.new -name manifest.json | sort)
     rm -rf pack-mirror.old
     mv pack-mirror pack-mirror.old
@@ -223,6 +245,7 @@ fi
 for stage in prepare download routing tiles www search finalize; do
     run_stage "$stage"
     if [ "$stage" = prepare ]; then
+        check_pack_mirror "$SETUP_DATA/bundle.env"
         built_state=$(cat "$SETUP_DATA/.done-download" 2>/dev/null || true)
         state=$(bundle_value STATE)
         if [ -n "$built_state" ] && [ "$built_state" != "$state" ]; then

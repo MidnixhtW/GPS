@@ -565,3 +565,37 @@ def test_pack_mirror_needs_the_signing_key(tmp_bundle):
     r = run_setup(tmp_bundle, check=False, extra_env=mirror_env(tmp_bundle, log))
     assert r.returncode != 0 and "signing key" in r.stderr
     assert not log.exists()
+    # Refused with the config, before any long build stage runs (P5 re-review Minor 3).
+    assert stages_run(tmp_bundle) == ["prepare"]
+
+
+def fake_openssl(b, version):
+    tool = b.parent / "bin/openssl"
+    tool.write_text(f"#!/bin/sh\necho '{version}'\n")
+    tool.chmod(0o755)
+
+
+def test_pack_mirror_needs_openssl_3_up_front(tmp_bundle):
+    # The mirror's signature check needs OpenSSL 3: an older one is named before anything is built.
+    log = fake_mirror_tool(tmp_bundle)
+    fake_openssl(tmp_bundle, "OpenSSL 1.1.1w  11 Sep 2023")
+    r = run_setup(tmp_bundle, check=False, extra_env=mirror_env(tmp_bundle, log))
+    assert r.returncode != 0 and "OpenSSL 3" in r.stderr, r.stderr
+    assert stages_run(tmp_bundle) == ["prepare"]
+    assert not log.exists()
+
+
+def test_pack_mirror_openssl_not_needed_when_off(tmp_bundle):
+    fake_openssl(tmp_bundle, "OpenSSL 1.1.1w  11 Sep 2023")
+    run_setup(tmp_bundle)
+
+
+def test_pack_mirror_check_failure_is_not_called_tampering(tmp_bundle):
+    # pack-key.sh exits 2 when it can't check at all (its own error): that is said as such, not "does not verify".
+    log = fake_mirror_tool(tmp_bundle)
+    tool = tmp_bundle.parent / "tools/pack-key.sh"
+    tool.write_text("#!/usr/bin/env bash\necho 'pack-key: needs OpenSSL 3 or newer (found: LibreSSL 3.3.6)' >&2\nexit 2\n")
+    r = run_setup(tmp_bundle, check=False, extra_env=mirror_env(tmp_bundle, log))
+    assert r.returncode != 0
+    assert "does not verify" not in r.stderr and "needs OpenSSL 3 or newer" in r.stderr, r.stderr
+    assert not (tmp_bundle / "pack-mirror.new").exists()

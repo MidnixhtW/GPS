@@ -226,6 +226,20 @@ def test_setup_refuses_unverified_catalog(served, hub_bundle, tmp_path):
     assert not toml_path.exists()
 
 
+def test_setup_names_an_old_openssl(hub_bundle, tmp_path):
+    # pack-key.sh needs OpenSSL 3; an older one is named up front, never reported as a catalog that "does not verify".
+    write_config(hub_bundle, "https://packs.example.org")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "openssl").write_text("#!/bin/sh\necho 'OpenSSL 1.1.1w  11 Sep 2023'\n")
+    (fake / "openssl").chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}
+    env.pop("PN_PACK_PUBKEY", None)
+    r = subprocess.run(["bash", str(hub_bundle / "setup.sh")], cwd=hub_bundle, env=env, capture_output=True, text=True)
+    assert r.returncode != 0 and "OpenSSL 3" in r.stderr and "does not verify" not in r.stderr, r.stderr
+    assert not (hub_bundle / "data/hub/hub.toml").exists()
+
+
 @pytest.mark.parametrize("bad, field", [
     ('domain = "https://hub.example.org"', "domain"),
     ('pack = "../x"', "pack"),

@@ -28,6 +28,11 @@ for tool in curl python3 openssl; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed (see README.md)."
 done
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "python3 is older than 3.11 (see README.md)."
+# tools/pack-key.sh checks signatures with OpenSSL 3; an older one is named here rather than read as a bad signature.
+case "$(openssl version)" in
+    "OpenSSL 3"*|"OpenSSL 4"*) ;;
+    *) die "OpenSSL 3 or newer is needed to check the packs' signatures (found: $(openssl version)); see README.md." ;;
+esac
 
 helper() { python3 -I "$here/hub_only.py" "$@"; }
 
@@ -49,7 +54,14 @@ helper key "$pubkey" 2>/dev/null \
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fetch() { curl -fsSL --retry 3 -A PrivateNav -o "$2" "$1"; }
-verify() { "$tools/pack-key.sh" verify "$pubkey" "$1" >/dev/null 2>&1; }
+# Exit 1: a bad signature. Any other failure means the check itself couldn't run, which is said as such and stops.
+verify() {
+    local rc=0 err
+    err=$("$tools/pack-key.sh" verify "$pubkey" "$1" 2>&1 >/dev/null) || rc=$?
+    [ "$rc" = 0 ] && return 0
+    [ "$rc" = 1 ] && return 1
+    die "couldn't check the signature of ${1##*/}: ${err:-pack-key.sh failed}"
+}
 
 echo "==> catalog"
 fetch "$CATALOG" "$tmp/catalog.json" || die "could not download the pack catalog"
