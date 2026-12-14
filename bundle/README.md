@@ -22,14 +22,33 @@ no third-party map, routing or search service sees your users.
    downloaded. Re-running skips stages that already finished.
 4. **Start:** `docker compose up -d`, then open `https://<domain>/status`.
 
+**Which user runs what.** Run `./setup.sh` and `docker compose` as the same
+user: either a user in the `docker` group, or root through `sudo` for both.
+Setup's containers run as root and own the build files under `data/`;
+everything that moves or deletes them (the refresh swap, removing
+`data/previous`) also runs as root inside a setup container, so a
+docker-group user never needs to touch root-owned files. `.env` is written
+for the user who ran setup (with `sudo`, the user who called sudo), so the
+same user can run `docker compose` afterwards.
+
 ### Server size
 
 Estimated, not yet measured, for one state the size of Georgia: 4 CPU cores,
-**16 GB RAM**, 100 GB SSD.
+**16 GB RAM**, 150 GB SSD.
 The memory is needed during setup (Nominatim import and the tile build);
-the running server needs about 4 GB. Larger states need more; measured
-numbers will be recorded in [VERIFY.md](VERIFY.md). Heap sizes can be set with
-`TILES_HEAP` and `PHOTON_HEAP` (default 3g).
+the running server needs about 5 GB. Search is imported with Nominatim's
+`full` style so places and points of interest (shops, hospitals, airports)
+are found, not only addresses; that makes the temporary Nominatim database
+(deleted after setup) and the Photon index several times larger than an
+address-only import. The disk figure also covers `data/previous`, the build a
+refresh keeps. Larger states need more; measured numbers will be recorded in
+[VERIFY.md](VERIFY.md).
+
+If a stage runs out of memory, raise the Java heap sizes in
+`private-nav.toml` (a `[memory]` table, see `private-nav.example.toml`):
+`tiles_heap` (tile build, default `3g`), `photon_heap` (the search server,
+default `1500m`) and `photon_import_heap` (search index build, default
+`3g`), then run `./setup.sh` again.
 
 ### What each stage does and downloads
 
@@ -48,8 +67,13 @@ Docker images are pinned by tag: `caddy:2.11.9`, `mediagis/nominatim:5.1`,
 `maven:3.10.2-eclipse-temurin-21-noble`. Photon 1.3.0 and the Caddy test
 binary are checked against recorded checksums.
 
-Everything setup writes is under `data/`; `.env` holds Caddy's settings and
-the temporary Nominatim password.
+Everything setup writes is under `data/`; `.env` holds Caddy's settings,
+the heap sizes and the temporary Nominatim password.
+
+Your feed API key is in `private-nav.toml` and in `data/hub/hub.toml`.
+Setup writes `hub.toml` readable only by root and the hub (mode 0640,
+group 10001) and warns if `private-nav.toml` is readable by other users. The
+router only sees `data/valhalla`.
 
 ### Changing the config, refreshing the map
 
@@ -57,7 +81,12 @@ the temporary Nominatim password.
 `data/next/` while the server keeps running, then swaps it into place and
 keeps the old build in `data/previous/` until the next refresh. Load the new
 build with `docker compose up -d --force-recreate`. An interrupted refresh
-resumes when you run `./setup.sh --refresh` again.
+resumes when you run `./setup.sh --refresh` again: during the build stages
+it continues in `data/next/`; during the swap (a `data/.swap-in-progress`
+file exists) it finishes the swap without rebuilding. The swap only renames,
+and the build kept in `data/previous/` is deleted only at the start of the
+next swap, so no build is lost if a swap is interrupted. Plain `./setup.sh`
+refuses to run while a swap is unfinished.
 
 After editing `private-nav.toml` (name, domain, feeds), run `./setup.sh`
 again: it notices the change, checks the file, rebuilds the map style and the
@@ -105,7 +134,17 @@ Logs:
   If an import fails, re-run it with logging on to see why
   (`docker compose --profile setup up nominatim`, without `-d`).
 - **hub** logs start-up, feed and traffic-writer messages; it never logs
-  client addresses, coordinates or request URLs.
+  client addresses, coordinates or request URLs, and a config error shows
+  only the line number, never the line (which may hold the feed key).
+- **caddy** and **hub** logs are rotated (json-file, 3 x 10 MB).
+
+Live traffic and a stopped hub: when the hub stops (`docker compose stop
+hub`, `down`, a restart), it first clears every live speed from the
+router's traffic file, so routes never use speeds nobody updates. If the
+hub dies without stopping cleanly, or cannot start (for example a broken
+`data/hub/hub.toml`), the router keeps the last speeds until the hub starts
+again. To clear them by hand:
+`docker compose run --rm --no-deps hub --clear-traffic /data/valhalla/traffic.tar`.
 
 Only Caddy publishes ports. Router, Photon and the hub are reachable only
 through Caddy, and only these paths: `/.well-known/private-nav`, `/v1/*`,

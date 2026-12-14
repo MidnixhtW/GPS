@@ -6,7 +6,8 @@ RUN cargo build --release
 
 # reqwest uses rustls with bundled webpki roots, so no system CA store is needed.
 FROM debian:stable-slim
-RUN useradd --system --no-create-home --uid 10001 hub \
+RUN groupadd --system --gid 10001 hub \
+    && useradd --system --no-create-home --uid 10001 --gid 10001 hub \
     && mkdir -p /var/lib/private-nav /etc/private-nav \
     && chown hub /var/lib/private-nav
 COPY --from=builder /build/target/release/hub /usr/local/bin/hub

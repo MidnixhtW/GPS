@@ -2,9 +2,21 @@
 # Only Caddy publishes ports. Router, Photon and Nominatim keep no logs.
 name: private-nav
 
+# Services that log keep at most 3 x 10 MB of logs.
+x-logs: &logs
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
 x-runtime: &runtime
   restart: unless-stopped
   networks: [internal]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
 
 x-no-logs: &no-logs
   logging:
@@ -12,8 +24,9 @@ x-no-logs: &no-logs
 
 services:
   caddy:
-    <<: *runtime
+    <<: [*runtime, *logs]
     image: caddy:2.11.9
+    cap_add: [NET_BIND_SERVICE]  # ports 80 and 443
     ports:
       - "80:80"
       - "443:443"
@@ -28,12 +41,15 @@ services:
       - caddy_config:/config
 
   hub:
-    <<: *runtime
+    <<: [*runtime, *logs]
     build: ../hub
     image: private-nav/hub:local
+    user: "10001:10001"  # hub.toml is 0640 root:10001
     volumes:
       - ./data/hub/hub.toml:/etc/private-nav/hub.toml:ro
-      - ./data:/data
+      # Reads the segment index and build facts; writes only traffic.tar.
+      - ./data:/data:ro
+      - ./data/valhalla/traffic.tar:/data/valhalla/traffic.tar
       - hub_db:/var/lib/private-nav
 
   router:
@@ -41,19 +57,24 @@ services:
     build: router
     image: private-nav/router:local
     volumes:
-      - ./data:/data:ro
+      # The routing graph only (not hub.toml, which holds the feed key).
+      - ./data/valhalla:/data/valhalla:ro
 
   photon:
     <<: [*runtime, *no-logs]
     build: photon
     image: private-nav/photon:local
+    environment:
+      PHOTON_HEAP: ${PHOTON_HEAP:-1500m}
     volumes:
       # Photon (OpenSearch) needs write access to its own data directory.
       - ./data/photon:/data/photon
 
   # --- setup only (./setup.sh runs these) ---
   builder:
+    <<: *logs
     profiles: [setup]
+    security_opt: ["no-new-privileges:true"]
     build: builder
     image: private-nav/builder:local
     networks: [internal]
@@ -63,16 +84,20 @@ services:
       - ./www-template:/www-template:ro
 
   tiles:
+    <<: *logs
     profiles: [setup]
+    security_opt: ["no-new-privileges:true"]
     build: tiles
     image: private-nav/tiles:local
     networks: [internal]
     environment:
       STATE: ${STATE:-}
+      TILES_HEAP: ${TILES_HEAP:-3g}
     volumes:
       - ${SETUP_DATA:-./data}:/data
 
   nominatim:
+    # No no-new-privileges: the image runs its tools through sudo.
     <<: *no-logs
     profiles: [setup]
     image: mediagis/nominatim:5.1
@@ -80,7 +105,9 @@ services:
     shm_size: 1g
     environment:
       PBF_PATH: /data/extract.osm.pbf
-      IMPORT_STYLE: address
+      # full: places and POIs (shops, hospitals, airports), not only
+      # addresses. The database is deleted after the Photon import.
+      IMPORT_STYLE: full
       NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-}
     volumes:
       - ${SETUP_DATA:-./data}/extract.osm.pbf:/data/extract.osm.pbf:ro
@@ -89,6 +116,7 @@ services:
   photon-import:
     <<: *no-logs
     profiles: [setup]
+    security_opt: ["no-new-privileges:true"]
     build: photon
     image: private-nav/photon:local
     networks: [internal]
@@ -96,6 +124,7 @@ services:
     user: "0"
     environment:
       NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-}
+      PHOTON_HEAP: ${PHOTON_IMPORT_HEAP:-3g}
     volumes:
       - ${SETUP_DATA:-./data}:/data
 

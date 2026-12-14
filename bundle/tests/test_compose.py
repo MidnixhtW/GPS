@@ -52,9 +52,68 @@ def test_hub_has_no_dependencies(cfg):
     assert "depends_on" not in cfg["services"]["hub"]
 
 
-def test_router_reads_data_read_only(cfg):
+def test_router_reads_only_valhalla(cfg):
+    """The router parses requests from the internet: it sees the routing
+    graph, read-only, and nothing else (not hub.toml with the feed key)."""
     vols = cfg["services"]["router"]["volumes"]
-    assert all(v.get("read_only") for v in vols), vols
+    assert [(v["source"].rsplit("/", 2)[-2:], v["target"], v.get("read_only")) for v in vols] == [
+        (["data", "valhalla"], "/data/valhalla", True)
+    ], vols
+
+
+def test_hub_writes_only_the_traffic_file(cfg):
+    vols = {v["target"]: v for v in cfg["services"]["hub"]["volumes"]}
+    assert vols["/data"].get("read_only") is True
+    assert vols["/data/valhalla/traffic.tar"].get("read_only") in (None, False)
+    assert vols["/etc/private-nav/hub.toml"].get("read_only") is True
+
+
+def test_nominatim_imports_pois(cfg):
+    # "address" leaves out shops, hospitals, airports: search must find places.
+    assert cfg["services"]["nominatim"]["environment"]["IMPORT_STYLE"] == "full"
+
+
+def test_heap_sizes_reach_the_containers(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("SITE_ADDRESS=nav.example.org\nTILES_HEAP=7g\nPHOTON_HEAP=2g\nPHOTON_IMPORT_HEAP=5g\n")
+    out = subprocess.run(
+        ["docker", "compose", "-f", str(BUNDLE / "docker-compose.yml"), "--env-file", str(env),
+         "--profile", "setup", "config", "--format", "json"],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    svc = json.loads(out)["services"]
+    assert svc["tiles"]["environment"]["TILES_HEAP"] == "7g"
+    assert svc["photon"]["environment"]["PHOTON_HEAP"] == "2g"
+    assert svc["photon-import"]["environment"]["PHOTON_HEAP"] == "5g"
+
+
+def test_heap_defaults(cfg):
+    assert cfg["services"]["tiles"]["environment"]["TILES_HEAP"] == "3g"
+    assert cfg["services"]["photon"]["environment"]["PHOTON_HEAP"] == "1500m"
+    assert cfg["services"]["photon-import"]["environment"]["PHOTON_HEAP"] == "3g"
+
+
+def test_logs_rotate(cfg):
+    for n, s in cfg["services"].items():
+        log = s.get("logging", {})
+        if log.get("driver") == "none":
+            continue
+        assert log.get("driver") == "json-file", n
+        assert log["options"]["max-size"] and log["options"]["max-file"], n
+
+
+def test_runtime_hardening(cfg):
+    for n in ("caddy", "hub", "router", "photon"):
+        s = cfg["services"][n]
+        assert "no-new-privileges:true" in s.get("security_opt", []), n
+        assert s.get("cap_drop") == ["ALL"], n
+        assert s.get("read_only") is True, n
+    assert cfg["services"]["caddy"].get("cap_add") == ["NET_BIND_SERVICE"]
+    # The hub reads hub.toml (0640 root:10001) through its group.
+    assert cfg["services"]["hub"].get("user") == "10001:10001"
+    # Not nominatim: its image runs its tools through sudo (setuid).
+    for n in ("builder", "tiles", "photon-import"):
+        assert "no-new-privileges:true" in cfg["services"][n].get("security_opt", []), n
 
 
 def test_caddy_email_option(tmp_path):

@@ -24,6 +24,26 @@ def _write(path: Path, text: str) -> None:
     tmp.replace(path)
 
 
+def _write_private(path: Path, text: str, gid: int) -> None:
+    """Write a file holding secrets: mode 0640, owner root, group `gid` when
+    running as root. The mode is set before any content is written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        if os.geteuid() == 0:
+            os.fchown(fd, 0, gid)
+        os.fchmod(fd, 0o640)
+        with os.fdopen(fd, "w") as f:
+            fd = -1
+            f.write(text)
+    finally:
+        if fd != -1:
+            os.close(fd)
+    tmp.replace(path)
+
+
 def stage_prepare(cfg, data: Path) -> None:
     _write(data / "urls.json", json.dumps(extract_urls(cfg), indent=2) + "\n")
     _write(data / "bundle.env", caddy_env(cfg))
@@ -112,7 +132,8 @@ def stage_finalize(cfg, data: Path) -> None:
     poly = data / "extract.poly"
     rings = parse_poly(poly.read_text()) if poly.exists() else _bounds_rings(data / "extract.osm.pbf")
     coverage = coverage_geojson(rings)
-    _write(data / "hub" / "hub.toml", hub_toml(cfg, coverage, bi["version"]))
+    # hub.toml holds the feed API key: root and the hub's group only.
+    _write_private(data / "hub" / "hub.toml", hub_toml(cfg, coverage, bi["version"]), HUB_UID)
     _write(data / "bundle.env", caddy_env(cfg))
     traffic = data / "valhalla" / "traffic.tar"
     # The hub (non-root) writes live speeds into this file in place.
@@ -141,6 +162,7 @@ STAGES = {
     "routing": stage_routing,
     "www": stage_www,
     "finalize": stage_finalize,
+    "swap": None,  # needs no config: see main()
 }
 
 
@@ -151,6 +173,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data", type=Path, default=Path("/data"))
     p.add_argument("--template", type=Path, default=Path("/www-template/style.json"))
     args = p.parse_args(argv)
+    if args.stage == "swap":
+        from .swap import SwapError, swap
+
+        try:
+            result = swap(args.data)
+        except SwapError as e:
+            print(f"swap: {e}", file=sys.stderr)
+            return 1
+        print("new build swapped in" + (" (finished an interrupted swap)" if result == "resumed" else ""))
+        return 0
     try:
         cfg = load_bundle_config(args.config)
     except ConfigError as e:
