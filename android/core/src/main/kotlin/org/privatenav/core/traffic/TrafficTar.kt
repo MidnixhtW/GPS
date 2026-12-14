@@ -22,7 +22,9 @@ class TrafficTarException(message: String) : IOException(message)
  *
  * The on-device router maps the same file and reads it as it routes, so every change is one aligned 8-byte write at
  * a slot's own offset (the hub uses atomic stores into its mapping; here each word goes through the file channel in
- * one positional write, which the kernel's page cache makes visible to the mapping). The file is never truncated,
+ * one positional write, which the kernel's page cache makes visible to the mapping). That a reader of the mapping
+ * never sees half a word is assumed, not guaranteed: an aligned 8-byte `pwrite` within one page is copied whole on
+ * Linux/Android in practice, and VERIFY-v2 check 4 checks it on a device. The file is never truncated,
  * resized, replaced or renamed here. Thread-safe (live speeds and the traffic probe may write at once).
  */
 class TrafficTar(file: File) : Closeable {

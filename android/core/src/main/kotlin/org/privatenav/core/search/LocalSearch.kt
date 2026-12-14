@@ -134,14 +134,17 @@ class LocalSearch(
             "lower(trim(e.name)) = lower(coalesce(e.housenumber, '') || ' ' || coalesce(e.street, ''))))"
 
         /**
-         * An address row whose name is only "{housenumber} {street}" (case aside), or that has no name: the pipeline
+         * An address row whose name is only "{housenumber} {street}" (ASCII case aside), or that has no name: the pipeline
          * names plain addresses that way. A named building ("South Tower") is not plain.
          */
         fun isPlainAddress(kind: String, name: String?, housenumber: String?, street: String?): Boolean {
             if (kind != "address") return false
             val n = name?.trim().orEmpty()
-            return n.isEmpty() || n.equals("${housenumber.orEmpty()} ${street.orEmpty()}", ignoreCase = true)
+            return n.isEmpty() || asciiLower(n) == asciiLower("${housenumber.orEmpty()} ${street.orEmpty()}")
         }
+
+        /** Lowercases A-Z only, as SQLite's lower() does, so [isPlainAddress] and [PLAIN_ADDRESS_SQL] agree. */
+        private fun asciiLower(s: String): String = String(CharArray(s.length) { i -> s[i].let { if (it in 'A'..'Z') it + 32 else it } })
         private const val SAME_PLACE_M = 100.0
 
         /**

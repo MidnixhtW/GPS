@@ -270,4 +270,11 @@ class LocalSearchTest {
         assertEquals("Piedmont Hospital", r.first().name)
         assertEquals("the broken pack is reported, not silently empty", 1, errors.size)
     }
+
+    @Test fun plainAddressFoldsAsciiCaseOnlyLikeSqlite() {
+        // SQLite's lower() folds ASCII only; the Kotlin test must agree, or the candidate cut and the sort disagree.
+        org.junit.Assert.assertTrue(LocalSearch.isPlainAddress("address", "123 MAIN st", "123", "Main St"))
+        org.junit.Assert.assertFalse(LocalSearch.isPlainAddress("address", "12 ÉCOLE St", "12", "école St"))
+        org.junit.Assert.assertTrue(LocalSearch.isPlainAddress("address", "12 École ST", "12", "École St"))
+    }
 }
