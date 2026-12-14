@@ -20,8 +20,11 @@ class SpeedUploadQueueTest {
     private var failKind: HubException.Kind? = null
     private var attempts = 0
 
+    private val v2Hubs = mutableSetOf<String>()
+
     private fun TestScope.queue(seed: Int = 1) = SpeedUploadQueue(
         backgroundScope, Random(seed), { testScheduler.currentTime }, { canSend },
+        takesKeys = { it in v2Hubs },
     ) { item, server -> attempts++; servers += server; if (fail) throw HubException(HubException.Kind.UNREACHABLE); failKind?.let { throw HubException(it) }; sent += testScheduler.currentTime to item }
 
     private val servers = mutableListOf<String?>()
@@ -157,5 +160,53 @@ class SpeedUploadQueueTest {
             assertEquals(kind.name, 3, attempts)
             assertTrue(kind.name, !q.stoppedForTrip("https://old.example"))
         }
+    }
+
+    @Test fun v2UnknownSegmentDropsOneItem() = runTest {
+        // A v2 hub (features.speeds) refuses a key it doesn't know (400 "unknown segment"): only that item is dropped.
+        v2Hubs += "https://old.example"
+        failKind = HubException.Kind.REJECTED
+        val q = queue(); q.tripStarted()
+        drive(q, 3)
+        assertEquals(3, attempts)
+        assertTrue(!q.stoppedForTrip("https://old.example"))
+        failKind = null
+        drive(q, 2, from = 10_000.0)
+        assertEquals(5, attempts)
+        assertEquals(2, sent.size)
+    }
+
+    @Test fun v2SpeedRejectedDropsOneItem() = runTest {
+        // 400 "speed rejected" (above the road-class cap) from a v2 hub: the next item still goes.
+        v2Hubs += "https://old.example"
+        val q = queue(); q.tripStarted()
+        failKind = HubException.Kind.REJECTED
+        drive(q, 1)
+        failKind = null
+        drive(q, 1, from = 5_000.0)
+        assertEquals(2, attempts)
+        assertEquals(1, sent.size)
+        assertEquals(0, q.pendingCount)
+    }
+
+    @Test fun v1HubStopsOnEitherRefusal() = runTest {
+        // A hub without features.speeds (v1) is stopped for the trip by its first 400, whatever the reason.
+        failKind = HubException.Kind.REJECTED
+        val q = queue(); q.tripStarted()
+        drive(q, 3)
+        assertEquals(1, attempts)
+        assertTrue(q.stoppedForTrip("https://old.example"))
+    }
+
+    @Test fun itemThatFinishesAtOnceLeavesNoBookkeeping() = runTest {
+        // On an immediate dispatcher a due item can finish inside launch; nothing may stay tracked for it.
+        val q = SpeedUploadQueue(
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined), Random(1),
+            { 1_000_000L }, { true },
+        ) { item, _ -> sent += 0L to item }
+        q.onOdometer(10_000.0)
+        q.onCompleted(done(odo = 1_000.0, at = 1_000_000L - 400_000L))
+        assertEquals(1, sent.size)
+        assertEquals(0, q.trackedJobs)
     }
 }

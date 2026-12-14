@@ -120,6 +120,7 @@ class NavigationViewModel(
         random = random,
         nowMs = nowMs,
         canSend = { speedSharingAllowed() },
+        takesKeys = { server -> graph.serverRepository.registry.value.servers.firstOrNull { it.address == server }?.info?.features?.speeds == true },
         // To the server whose area covered the segment, over a fresh connection; dropped if it's no longer saved.
         send = { item, server -> graph.hubAt(server)?.submitSpeed(item) },
     )

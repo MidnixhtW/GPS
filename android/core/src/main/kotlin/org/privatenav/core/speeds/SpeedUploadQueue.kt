@@ -19,15 +19,19 @@ import kotlin.random.Random
  * sent: sharing off, outside coverage, not navigating, send failure, or older than the hub's 15 min window. An item
  * is the segment's stable key and the speed; a segment without a key is never sent.
  *
- * A hub from before v2 answers a key item with 400 ([HubException.Kind.REJECTED], spec §10): from then on nothing more
- * is sent to that hub until the next trip, so an old hub costs one refused request per trip. Rate limits and
- * unreachable hubs drop only the one item.
+ * A hub from before v2 (one whose info lacks `features.speeds`, see [takesKeys]) answers a key item with 400
+ * ([HubException.Kind.REJECTED], spec §10): from then on nothing more is sent to that hub until the next trip, so an
+ * old hub costs one refused request per trip. A v2 hub refuses single items for its own reasons ("unknown segment"
+ * for a key from a pack version it lacks, "speed rejected" above the road-class cap): that drops the one item only.
+ * Rate limits and unreachable hubs drop only the one item too.
  */
 class SpeedUploadQueue(
     private val scope: CoroutineScope,
     private val random: Random,
     private val nowMs: () -> Long,
     private val canSend: () -> Boolean,
+    /** True when the hub at the given address publishes `features.speeds` (a v2 hub that takes key items). */
+    private val takesKeys: (String?) -> Boolean = { false },
     /** Sends one item to the server at the given address (the one whose area covered the segment). */
     private val send: suspend (SpeedItem, String?) -> Unit,
 ) {
@@ -38,6 +42,8 @@ class SpeedUploadQueue(
 
     /** True once the hub at [server] refused a key item this trip (see the class comment). */
     fun stoppedForTrip(server: String?): Boolean = stopped.contains(server ?: NO_SERVER)
+
+    internal val trackedJobs: Int get() = synchronized(jobs) { jobs.size + pendingFor.size }
 
     val pendingCount: Int get() = synchronized(jobs) { jobs.count { it.isActive } }
 
@@ -68,8 +74,8 @@ class SpeedUploadQueue(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HubException) {
-                // Dropped: never retried, never queued. A refused key item means an old hub: stop for this trip.
-                if (e.kind == HubException.Kind.REJECTED) stopForTrip(c.server)
+                // Dropped: never retried, never queued. A v1 hub refusing a key item can't take any: stop for this trip.
+                if (e.kind == HubException.Kind.REJECTED && !takesKeys(c.server)) stopForTrip(c.server)
             } catch (_: Exception) {
                 // Dropped: never retried, never queued.
             }
@@ -79,6 +85,7 @@ class SpeedUploadQueue(
             jobs += job
             pendingFor[job] = c.server ?: NO_SERVER
         }
+        // Registered after the bookkeeping: on a job that already finished it runs at once, so nothing stays tracked.
         job.invokeOnCompletion { synchronized(jobs) { jobs.remove(job); pendingFor.remove(job) } }
     }
 
