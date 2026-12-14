@@ -94,5 +94,9 @@ emulator before a release:
 - Font scaling: planning screens at 200 %, driving screen capped at 130 %.
 - The R8 release build at runtime: Ferrostar's JNA/uniffi bridge and MapLibre's native callbacks must
   survive shrinking (keep rules in `app/proguard-rules.pro`).
+- v1.1: volume-down twice and the headset button reaching the app while driving (and the first press still
+  changing the volume), the "Report hazard" launcher shortcut, the heads-up display reflected in a windshield
+  at night and its full brightness, camera alerts against a server built with `camera_alerts = true`, and the
+  Find sheet adding a stop on a real route.
 - A network capture showing traffic only to the chosen server's hosts, for example with PCAPdroid in
   no-root mode (also on F-Droid).

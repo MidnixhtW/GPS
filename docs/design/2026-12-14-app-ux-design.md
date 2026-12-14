@@ -287,3 +287,75 @@ All logged in docs/decisions/owner-proxy-log.md. Summary: speed sharing on by de
 - **Community list contents.** Server names in the mockup are placeholders on `.example` addresses.
 - **Speed sharing default.** Chosen "on" by the stand-in because traffic depends on it and the spec already makes it unlinkable; the real owner may prefer off.
 - **Device testing.** Sunlight and night legibility, TalkBack order, and font scaling need checking on real phones once the app exists.
+
+## 12. v1.1 additions
+
+Spec: `docs/superpowers/specs/2026-12-14-v1.1-upgrade-design.md`. The driving screen keeps its two rooms (guidance on top, actions at the bottom); everything new either sits under the turn sign or opens from one new button.
+
+### Components
+
+| Component | Where | Size and look | States |
+|---|---|---|---|
+| Find button | Driving, bottom row, left of Report | 64 dp circle, surface fill, 1.5 dp outline, fuel-pump glyph and "Find" | Hidden while the report sheet or a report card is up |
+| Along the route sheet | Bottom, like the report sheet; scrim behind | 2 × 2 tiles (112 dp): Fuel, Charging, Parking, Heads-up display; Cancel 64 dp | Menu → list (up to 3 rows of 72 dp) → closes on choice; closes after 10 s untouched; Back returns to tiles |
+| Camera sign | Under the turn sign | White card, 4 dp red border, black camera glyph, "Speed camera" / "Red-light camera", distance, "Limit 35 mph" when tagged | Shown 0-500 m before a camera on the route; gone once passed |
+| Junction view | Under the turn sign | 140 dp guide-green card: road in grey, branch to take in white, lanes with arrows (lanes to use filled white) | Within 800 m of a maneuver with 2+ lanes and the setting on; the turn sign's own lane row hides meanwhile |
+| Heads-up display | Full screen | Black, mirrored left-right, white arrow 160 dp, distance at twice drive-xl (96 sp), speed, camera line; brightness at maximum | Tap anywhere to leave; brightness returns to the phone's setting |
+| Save parking spot | Arrival card, under Done | Secondary button, 64 dp | Hidden once saved; toast "Parking spot saved on this phone." |
+| Parking badge | Map, above the bottom row; also a "P" symbol at the spot | 56 dp blue "P" sign (white on #1F4FC4) | Shown while a spot is saved (7 days at most) |
+| Parking sheet | Map, bottom | Title, "Saved at 9:55. Kept on this phone only.", Forget (secondary) and Directions (primary), 56 dp | Forget deletes the file; Directions opens route preview to the spot |
+| Settings rows | Settings › Driving | Switch rows with one-line subtitles; "Report type" radio list under Hands-free when on | Camera alerts disabled with the server sentence when the server says no |
+
+### Interaction rules
+
+- Find: one tap opens, one tap picks a kind, one tap picks a place. Fuel and charging become the next stop; parking becomes the last stop. The route only changes once the new route has arrived; a failed request keeps the old route and says "Couldn't add the stop. Try again."
+- Camera alerts: spoken once per camera per trip (`speed_camera_ahead` / `red_light_camera_ahead`), as an alert that waits for any turn instruction. Off by default; offered only when the server's info says `features.camera_alerts`.
+- Hands-free report: volume-down twice within 600 ms (both presses still change the volume) or one headset-button press, only on the driving screen with the setting on. It says the type and "sending in 5 seconds; press again to cancel", and shows the usual "Hazard reported [Undo]" card. A press during those 5 s is Undo ("Report canceled"). No fix or outside the area: nothing happens. The launcher shortcut "Report hazard" always reports a hazard while a trip runs, and only opens the app otherwise.
+- HUD: entered from the Find sheet; a mode the driver can always see (the whole screen changes) and leave with one tap anywhere.
+
+### Copy
+
+| Place | Text |
+|---|---|
+| Find button label | "Find along the route" |
+| Sheet title | "Along the route" |
+| Rows | "Corner Fuel / 1.2 mi ahead", "Charging station / 0.4 mi ahead · CCS, Type 2", "Parking / 0.1 mi from the end" |
+| Empty | "No fuel stations found along the next part of your route." / "No charging stations found along the next part of your route." / "No parking found near your destination." |
+| Outside the area | "You're outside {server}'s area, so there's nothing to show here." |
+| After a choice | "Stop added: Corner Fuel" / "Parking set as your destination" |
+| Camera sign | "Speed camera" / "Red-light camera", "0.2 mi", "Limit 35 mph" |
+| Parking | "Save parking spot", "Parking spot saved on this phone.", "Your parking spot", "Saved at 9:55. Kept on this phone only.", "Forget", "Directions", "Parking spot forgotten." |
+| Settings | "Camera alerts / Warns you of speed and red-light cameras on your route." · "{server} doesn't offer camera alerts in its area." · "Junction view / Shows the lanes and the road to take before a junction." · "Hands-free report / Press volume down twice, or the headset button, to report while driving. Press again within 5 seconds to cancel." · "Report type" |
+| What We Send | Reports row adds "The same squares bring fuel, charging, parking and cameras along your route." Never sent adds "Your parking spot. It stays on this phone." |
+| Shortcut | "Report hazard" (long: "Report a hazard while driving") |
+
+New voice clips (placeholder tones only in this build; wording for the real recording): `speed_camera_ahead` "Speed camera ahead", `red_light_camera_ahead` "Red-light camera ahead", `report_type_crash` … `report_type_stalled` "Crash" … "Stalled car", `report_sending_undo` "Sending in 5 seconds. Press again to cancel.", `report_canceled` "Report canceled."
+
+### TalkBack labels
+
+| Element | Label |
+|---|---|
+| Find button | "Find along the route", button |
+| Find tiles | "Find fuel", "Find charging", "Find parking", "Heads-up display" |
+| Find rows | "Corner Fuel, 1.2 miles ahead. Add as a stop." / "Charging station, 1.2 miles ahead, CCS, Type 2. Add as a stop." / "Parking, 0.1 miles from the end. Make it your destination." |
+| Camera sign | Polite live region: "Speed camera in 0.2 miles" |
+| Junction view | "Junction: Use the right 2 lanes" (the turn sign's lane sentence) |
+| HUD | "Heads-up display. Tap to leave." (click label "Leave heads-up display") |
+| Parking badge | "Your parking spot", button |
+
+### Accessibility results (v1.1)
+
+Method: Robolectric tests for every new control (size, label, click action, live region), WCAG contrast math for every new color pair, and a review of states and copy against the ux-writing and interaction-design checklists.
+
+| Check | Result |
+|---|---|
+| Targets ≥ 64 dp while driving | Pass: Find 64, tiles 112, rows 72, Back/Cancel 64, Save parking spot 64 |
+| Targets ≥ 48 dp elsewhere | Pass: parking badge 56, sheet buttons 56, map symbol 48 dp hit area |
+| Accessible names | Pass: every new control has one (tests above) |
+| Text contrast | Camera sign black on white 16.7; parking "P" white on blue 7.1; junction white on guide 6.6 day / 7.2 night; HUD white on black 21; Find tile text 14.8 day / 11.8 night |
+| Non-text contrast | Camera sign red border on white 6.5; inactive lane arrows ~4:1 (shared with the turn sign). The grey road in the junction view is 1.4 on green and decorative only: the branch to take is drawn in white (6.6) and the lanes carry the information |
+| Color not the only signal | Camera kind is spelled out; lanes to use are filled, not only colored; parking is a "P" shape plus label |
+| Time limits | The Find sheet closes after 10 s and does nothing on timeout; Undo stays 5 s for hands-free reports |
+| Mode visibility | HUD changes the whole screen and is left with one tap; no hidden modes |
+
+Open items for a device: hands-free key delivery (some phones route volume and headset keys to the media session, and keys don't reach a backgrounded app), the launcher shortcut, HUD reflection legibility and brightness, and TalkBack order with the camera sign and junction card present (turn sign → junction → camera → prompt → trip bar → Find → Report).

@@ -224,7 +224,7 @@
     <string name="wws_map_t">To draw the map</string>
     <string name="wws_map">Which map squares you\'re looking at, for the map and the traffic on it.</string>
     <string name="wws_reports_t">To show reports</string>
-    <string name="wws_reports">Map squares along your route plus a few random ones nearby, so the list doesn\'t trace where you\'re going.</string>
+    <string name="wws_reports">Map squares along your route plus a few random ones nearby, so the list doesn\'t trace where you\'re going. The same squares bring fuel, charging, parking and cameras along your route.</string>
     <string name="wws_report_t">When you report</string>
     <string name="wws_report">What it is, where (rounded to %1$s), and when (rounded to the minute).</string>
     <string name="wws_round_imperial">about 30 feet</string>
@@ -243,6 +243,7 @@
     <string name="wws_never_2">Any ID for you or this phone.</string>
     <string name="wws_never_3">Your trip history. The app doesn\'t keep one.</string>
     <string name="wws_never_4">Anything to advertisers, analytics or Google.</string>
+    <string name="wws_never_5">Your parking spot. It stays on this phone.</string>
     <string name="wws_see_t">What the server could see</string>
     <string name="wws_see">The server sees your searches and route requests when you make them.</string>
     <string name="wws_logs_off">%1$s says it\'s set to keep no logs, but whoever runs it could change that. Choose a server run by people you trust.</string>
@@ -286,4 +287,13 @@
     <string name="shortcut_report_long">Report a hazard while driving</string>
     <string name="hud_label">Heads-up display. Tap to leave.</string>
     <string name="hud_leave">Leave heads-up display</string>
+    <string name="camera_alerts">Camera alerts</string>
+    <string name="camera_alerts_sub">Warns you of speed and red-light cameras on your route.</string>
+    <string name="camera_alerts_unavailable">%1$s doesn\'t offer camera alerts in its area.</string>
+    <string name="your_server">Your server</string>
+    <string name="junction_view">Junction view</string>
+    <string name="junction_view_sub">Shows the lanes and the road to take before a junction.</string>
+    <string name="hands_free">Hands-free report</string>
+    <string name="hands_free_sub">Press volume down twice, or the headset button, to report while driving. Press again within 5 seconds to cancel.</string>
+    <string name="hands_free_type">Report type</string>
 </resources>

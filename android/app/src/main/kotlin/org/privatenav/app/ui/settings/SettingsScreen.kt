@@ -58,7 +58,8 @@ import org.privatenav.core.voice.VoiceMode
 fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onServers: () -> Unit, onWhatWeSend: () -> Unit) {
     val s by vm.settings.collectAsState()
     val servers by vm.servers.collectAsState()
-    SettingsContent(s, servers.firstOrNull()?.info?.name, vm::set, onBack, onServers, onWhatWeSend)
+    val primary = servers.firstOrNull()
+    SettingsContent(s, primary?.info?.name, vm::set, onBack, onServers, onWhatWeSend, camerasOffered = primary?.info?.features?.cameraAlerts == true)
 }
 
 @Composable
@@ -69,6 +70,8 @@ fun SettingsContent(
     onBack: () -> Unit,
     onServers: () -> Unit,
     onWhatWeSend: () -> Unit,
+    /** The server says camera alerts are allowed in its area; otherwise the switch is off and disabled. */
+    camerasOffered: Boolean = false,
 ) = SubPage(stringResource(R.string.settings_title), onBack) {
     Section(stringResource(R.string.section_server))
     NavRow(primaryName ?: stringResource(R.string.servers_title), stringResource(R.string.servers_title).takeIf { primaryName != null }, onServers)
@@ -100,6 +103,23 @@ fun SettingsContent(
         listOf(ThemeMode.AUTO to R.string.theme_auto, ThemeMode.DAY to R.string.theme_day, ThemeMode.NIGHT to R.string.theme_night),
         s.theme,
     ) { v -> set { it.copy(theme = v) } }
+    SwitchRow(
+        stringResource(R.string.camera_alerts),
+        s.cameraAlerts && camerasOffered,
+        { v -> set { it.copy(cameraAlerts = v) } },
+        if (camerasOffered) stringResource(R.string.camera_alerts_sub)
+        else stringResource(R.string.camera_alerts_unavailable, primaryName ?: stringResource(R.string.your_server)),
+        enabled = camerasOffered,
+    )
+    SwitchRow(stringResource(R.string.junction_view), s.junctionView, { v -> set { it.copy(junctionView = v) } }, stringResource(R.string.junction_view_sub))
+    SwitchRow(stringResource(R.string.hands_free), s.handsFreeReport, { v -> set { it.copy(handsFreeReport = v) } }, stringResource(R.string.hands_free_sub))
+    if (s.handsFreeReport) {
+        Choice(
+            stringResource(R.string.hands_free_type),
+            org.privatenav.app.ui.report.REPORT_TILES.map { it to org.privatenav.app.ui.components.typeLabel(it) },
+            s.handsFreeType,
+        ) { v -> set { it.copy(handsFreeType = v) } }
+    }
     Text(stringResource(R.string.route_options), style = PnType.label, modifier = Modifier.padding(top = 8.dp))
     val o = s.routeOptions
     SwitchRow(stringResource(R.string.avoid_tolls), o.avoidTolls, { v -> set { it.copy(routeOptions = it.routeOptions.copy(avoidTolls = v)) } })

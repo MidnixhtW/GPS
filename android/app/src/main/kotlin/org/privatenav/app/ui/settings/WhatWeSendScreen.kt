@@ -68,7 +68,7 @@ fun WhatWeSendContent(servers: List<WwsServer>, units: Units, shareSpeeds: Boole
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(stringResource(R.string.wws_never_t), style = PnType.title, modifier = Modifier.semantics { heading() })
-            listOf(R.string.wws_never_1, R.string.wws_never_2, R.string.wws_never_3, R.string.wws_never_4).forEach {
+            listOf(R.string.wws_never_1, R.string.wws_never_2, R.string.wws_never_3, R.string.wws_never_4, R.string.wws_never_5).forEach {
                 Text(stringResource(it), style = PnType.body)
             }
         }
