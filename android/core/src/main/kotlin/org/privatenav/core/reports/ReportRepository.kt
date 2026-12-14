@@ -12,6 +12,7 @@ import org.privatenav.core.hub.HubClient
 import org.privatenav.core.hub.HubException
 import org.privatenav.core.hub.Report
 import org.privatenav.core.hub.ReportType
+import org.privatenav.core.poi.Poi
 import org.privatenav.core.server.ServerHealth
 import org.privatenav.core.speeds.TrafficLine
 import kotlin.random.Random
@@ -30,6 +31,8 @@ class ReportRepository(
     private val random: Random,
     private val maxAgeMs: Long = 180_000,
     private val routeTraffic: (suspend (Tile12) -> List<TrafficLine>)? = null,
+    /** Places (fuel, charging, parking, cameras) for one planned tile; asked for the same tiles as reports. */
+    private val routePlaces: (suspend (Tile12) -> List<Poi>)? = null,
 ) {
     private data class TileResult(val fetchedMs: Long, val reports: List<Report>)
 
@@ -50,11 +53,18 @@ class ReportRepository(
     /** Traffic on the tiles of the current trip's route plan (route tiles plus decoys). */
     val traffic: StateFlow<List<TrafficLine>> = _traffic.asStateFlow()
 
-    /** Starts a new trip: forgets the decoys and the route traffic of the previous one. */
+    private val placeTiles = HashMap<Tile12, List<Poi>>()
+    private val _places = MutableStateFlow<List<Poi>>(emptyList())
+    /** Places on the tiles of the current trip's route plan (route tiles plus decoys). Cleared by [beginTrip]. */
+    val places: StateFlow<List<Poi>> = _places.asStateFlow()
+
+    /** Starts a new trip: forgets the decoys, route traffic and places of the previous one. */
     fun beginTrip() {
         synchronized(decoys) { decoys.clear() }
         synchronized(trafficTiles) { trafficTiles.clear() }
         _traffic.value = emptyList()
+        synchronized(placeTiles) { placeTiles.clear() }
+        _places.value = emptyList()
     }
 
     suspend fun refreshForRoute(route: Polyline) {
@@ -70,6 +80,17 @@ class ReportRepository(
         val planned = (routeTiles.toList().sortedWith(compareBy({ it.x }, { it.y })) + chosen).shuffled(random)
         fetch(planned)
         routeTraffic?.let { fetchTraffic(planned, it) }
+        routePlaces?.let { fetchPlaces(planned, it) }
+    }
+
+    /** Place tiles never change within a map version, so each planned tile is asked once per trip. */
+    private suspend fun fetchPlaces(planned: List<Tile12>, get: suspend (Tile12) -> List<Poi>) {
+        for (tile in planned) {
+            if (synchronized(placeTiles) { tile in placeTiles }) continue
+            val found = get(tile)
+            synchronized(placeTiles) { placeTiles[tile] = found }
+        }
+        _places.value = synchronized(placeTiles) { placeTiles.values.flatten().distinct() }
     }
 
     private suspend fun fetchTraffic(planned: List<Tile12>, get: suspend (Tile12) -> List<TrafficLine>) {

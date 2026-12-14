@@ -17,10 +17,23 @@ data class ServerInfo(
     val privacy: Privacy,
     val source: String? = null,
     @SerialName("map_data") val mapData: MapData? = null,
+    /** Absent on servers from before v1.1: then nothing optional is offered. */
+    val features: Features = Features(),
 )
 
+/** What the server allows the app to offer in its area. */
 @Serializable
-data class Services(val routing: String, val tiles: String, val search: String, val segments: String? = null)
+data class Features(@SerialName("camera_alerts") val cameraAlerts: Boolean = false)
+
+@Serializable
+data class Services(
+    val routing: String,
+    val tiles: String,
+    val search: String,
+    val segments: String? = null,
+    /** Place tiles (fuel, charging, parking, cameras) for the running map data; ends in the map version. */
+    val places: String? = null,
+)
 
 @Serializable
 data class Privacy(@SerialName("access_logs") val accessLogs: Boolean, val accounts: Boolean)

@@ -1,0 +1,8 @@
+{"version":"georgia-202612140000","places":[
+{"k":"fuel","lat":33.75123,"lon":-84.38988,"n":"Peach Fuel"},
+{"k":"charging","lat":33.756,"lon":-84.381,"n":"Mid St Chargers","s":["ccs","type2"]},
+{"k":"parking","lat":33.7575,"lon":-84.3865},
+{"k":"speed_camera","lat":33.7505,"lon":-84.386,"m":50},
+{"k":"red_light_camera","lat":33.755,"lon":-84.3852},
+{"k":"car_wash","lat":33.7,"lon":-84.3}
+]}

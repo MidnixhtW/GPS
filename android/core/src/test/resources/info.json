@@ -6,7 +6,8 @@
     "routing": "https://nav.example.org/routing",
     "tiles": "https://nav.example.org/tiles/style.json",
     "search": "https://nav.example.org/search",
-    "segments": "https://nav.example.org/segments"
+    "segments": "https://nav.example.org/segments",
+    "places": "https://nav.example.org/places/georgia-202612140000"
   },
   "privacy": {
     "access_logs": false,
@@ -15,6 +16,7 @@
     "speed_min_reports": 3,
     "accounts": false
   },
+  "features": {"camera_alerts": true},
   "source": "https://github.com/MidnixhtW/GPS",
   "map_data": {"version": "georgia-202612140000", "state": "georgia", "osm_timestamp": "2026-12-13T21:00:00Z", "built_at": "2026-12-14T00:00:00Z"}
 }

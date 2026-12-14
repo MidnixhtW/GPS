@@ -160,4 +160,18 @@ class ReportRepositoryTest {
         r.refreshForRoute(twoTileLine())
         assertEquals(tilesOf(requests).toSet(), asked.map { it.path }.toSet())
     }
+
+    @Test fun placesFollowTheReportTilePlan() = runTest {
+        val asked = ArrayList<Tile12>()
+        val poi = org.privatenav.core.poi.Poi(org.privatenav.core.poi.PoiKind.FUEL, LatLng(33.75, -84.39), null, null, emptyList())
+        val hub = HubClient(OkHttpClient(), server.url("/").toString())
+        val r = ReportRepository({ hub }, health, { now }, Random(3), routePlaces = { t -> asked += t; listOf(poi) })
+        r.refreshForRoute(twoTileLine())
+        val reportTiles = requests.map { it.url.queryParameter("tile") }
+        // Same tiles, same order, as the report requests: places add no request pattern of their own.
+        assertEquals(reportTiles, asked.map { it.path })
+        assertEquals(listOf(poi), r.places.value)
+        r.beginTrip()
+        assertTrue(r.places.value.isEmpty())
+    }
 }

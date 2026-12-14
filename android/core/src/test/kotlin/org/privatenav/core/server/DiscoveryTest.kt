@@ -78,6 +78,11 @@ class DiscoveryTest {
         assertEquals(CheckResult.NotPrivateNav, d.check(url))
     }
 
+    @Test fun rejectsPlacesOnAnotherHost() = runTest {
+        server.enqueue(ok(info().replace(url.trimEnd('/') + "/places", "https://pois.example.net/places")))
+        assertEquals(CheckResult.NotPrivateNav, d.check(url))
+    }
+
     @Test fun logsOnIsStillFound() = runTest {
         server.enqueue(ok(info().replace("\"access_logs\": false", "\"access_logs\": true")))
         val r = d.check(url) as CheckResult.Found

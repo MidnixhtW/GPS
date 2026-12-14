@@ -38,6 +38,8 @@ import org.privatenav.core.speeds.trafficLines
 import org.privatenav.app.routing.cueForUtterance
 import org.privatenav.app.voice.ClipInstructionObserver
 import org.privatenav.core.places.PlacesStore
+import org.privatenav.core.poi.Poi
+import org.privatenav.core.poi.PoiTileCache
 import org.privatenav.core.reports.ReportRepository
 import org.privatenav.core.routing.ValhallaOptions
 import org.privatenav.core.server.CommunityEntry
@@ -105,7 +107,17 @@ class AppGraph(
         nowMs = nowMs,
         random = Random.Default,
         routeTraffic = { tile -> trafficFor(gps.lastFix, tile) },
+        routePlaces = { tile -> placesFor(gps.lastFix, tile) },
     )
+
+    val placeTiles = PoiTileCache(http, nowMs = nowMs)
+
+    /** Places for one planned tile from the server covering [at]; none when it publishes no place tiles. */
+    private suspend fun placesFor(at: LatLng?, tile: Tile12): List<Poi> {
+        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val base = server.info.services.places ?: return emptyList()
+        return placeTiles.places(base, tile)
+    }
 
     /** Traffic for one planned tile from the server covering [at]: its segment tile plus its speeds. */
     private suspend fun trafficFor(at: LatLng?, tile: Tile12): List<TrafficLine> {
