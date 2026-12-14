@@ -381,7 +381,7 @@ Publishing is owner-only. Until the real key is pasted into `PackKeys.kt` and an
 - **The app becomes 2.0.0.** Existing installs keep their saved servers. On first start after the update, a card on the map says: "Maps can now run on this phone. Download the Georgia map so your searches and routes stay here. [Get the map] [Not now]". Until a pack is installed, everything works as v1.1 did.
 - **Settings decoding.** New keys get defaults: `autoUpdateChecks=false`, `wifiOnly=true`, `packSource=default`, `trustedKeys=[]`.
 - **Server info.** Servers from before v2 parse with routing/tiles/search present, as now. Hub-only servers parse with those fields absent and are treated as hubs.
-- **Hub.** v2 phones send keys. The hub must be v2 to accept them. Against an old hub, a v2 phone's key-style speed items are refused with 400. The phone notices on the first refusal and stops sending speeds to that hub for the trip, which is a safe failure. The full bundle's `./setup.sh --refresh` rebuilds the index with keys.
+- **Hub.** v2 phones send keys. The hub must be v2 to accept them. Against an old hub, a v2 phone's key-style speed items are refused with 400. The phone notices on the first refusal and stops sending speeds to that hub for the trip, which is a safe failure. An old hub is one whose info lacks `features.speeds`; a v2 hub's refusal of one item ("unknown segment" for a key from a pack version it lacks, "speed rejected" above the road-class cap) drops that item only (amended in P5 fix round 1). The full bundle's `./setup.sh --refresh` rebuilds the index with keys.
 - **Old apps against a v2 hub.** Legacy items still work where the bundle index is loaded.
 
 ## 11. Testing
@@ -445,7 +445,7 @@ The builder check read this document as a fresh builder would. These are its que
 5. **The stub tile step.** It writes a valid PMTiles v3 file with one z0 tile and a minimal `protomaps`-layer MVT, using the `pmtiles` PyPI package (BSD). The manifest, hashes and style rewriting are tested exactly as for a real build. Only the tile contents are fake. (Call.)
 6. **The androidTest fixture pack.** `tools/make-fixture-pack.sh` builds it from `bundle/tests/fixtures/sample.osm` with stub tiles. It is committed (expected well under 2 MB), and the test trusts its runtime-generated public key, which is written next to it. The private key is discarded after signing. (Call.)
 7. **Hubs in the bundled community list.** `community.json` entries gain `"kind": "hub"` or `"kind": "full"`. Older entries default to full. (Call.)
-8. **Speed refusals from an old hub.** The phone stops speed items to that hub for the rest of the trip after one 400 "unknown segment" answer to a key-style item. It does not fall back to `(way_id, index)`, because that id is meaningless across builds. (Call.)
+8. **Speed refusals from an old hub.** The phone stops speed items to that hub for the rest of the trip after one 400 answer to a key-style item from a hub whose info lacks `features.speeds` (a v1 hub). A v2 hub's 400 drops only that item (amended in P5 fix round 1). It does not fall back to `(way_id, index)`, because that id is meaningless across builds. (Call.)
 
 Nothing in the check needed the real owner beyond section 14.
 
