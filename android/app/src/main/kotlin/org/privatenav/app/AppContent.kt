@@ -1,5 +1,9 @@
 package org.privatenav.app
 
+import org.privatenav.app.ui.settings.ServersScreen
+import org.privatenav.app.ui.settings.SettingsScreen
+import org.privatenav.app.ui.settings.SettingsViewModel
+import org.privatenav.app.ui.settings.WhatWeSendScreen
 import org.privatenav.app.ui.report.ReportSheet
 import org.privatenav.app.ui.report.hidesReportButton
 import org.privatenav.core.reports.ReportFlowState
@@ -46,9 +50,20 @@ fun AppContent(graph: AppGraph, router: AppRouter, screen: Screen) {
         )
         is Screen.Preview -> PreviewRoute(graph, router, screen)
         Screen.Navigating -> NavRoute(graph, router)
-        else -> Box(Modifier.fillMaxSize()) { Text(screen.toString()) }
+        Screen.Settings -> SettingsScreen(
+            settingsVm(graph),
+            onBack = { router.back() },
+            onServers = { router.go(Screen.Servers) },
+            onWhatWeSend = { router.go(Screen.WhatWeSend) },
+        )
+        Screen.Servers -> ServersScreen(settingsVm(graph), onBack = { router.back() })
+        Screen.WhatWeSend -> WhatWeSendScreen(settingsVm(graph), onBack = { router.back() })
     }
 }
+
+@Composable
+private fun settingsVm(graph: AppGraph): SettingsViewModel =
+    viewModel(key = "settings", factory = factory { SettingsViewModel(graph) })
 
 @Composable
 private fun onboardingVm(graph: AppGraph, router: AppRouter): OnboardingViewModel =
