@@ -1,0 +1,142 @@
+//! WZDx v4 feed adapter.
+
+use super::{FeedAdapter, OfficialIncident};
+use crate::geo::{round_coord, valid_lat_lon};
+use crate::reports::model::ReportType;
+use anyhow::{bail, Context};
+use async_trait::async_trait;
+use serde_json::Value;
+use std::time::Duration;
+
+/// Responses larger than this are rejected.
+const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
+
+/// Parse a WZDx v4 FeatureCollection. Features that are unusable are skipped.
+pub fn parse_wzdx(json: &str) -> anyhow::Result<Vec<OfficialIncident>> {
+    let root: Value = serde_json::from_str(json).context("invalid JSON")?;
+    if root.get("type").and_then(Value::as_str) != Some("FeatureCollection") {
+        bail!("not a FeatureCollection");
+    }
+    let features = root
+        .get("features")
+        .and_then(Value::as_array)
+        .context("missing features")?;
+    Ok(features.iter().filter_map(parse_feature).collect())
+}
+
+fn parse_feature(f: &Value) -> Option<OfficialIncident> {
+    let props = f.get("properties")?;
+    let kind = match props.pointer("/core_details/event_type")?.as_str()? {
+        "work-zone" => {
+            if props.get("vehicle_impact").and_then(Value::as_str) == Some("all-lanes-closed") {
+                ReportType::Closed
+            } else {
+                ReportType::Construction
+            }
+        }
+        "detour" => ReportType::Closed,
+        _ => return None,
+    };
+    let geom = f.get("geometry")?;
+    let coords = geom.get("coordinates")?.as_array()?;
+    let pos = match geom.get("type")?.as_str()? {
+        "LineString" => coords.get(coords.len() / 2)?,
+        "MultiPoint" => coords.first()?,
+        _ => return None,
+    };
+    let pos = pos.as_array()?;
+    let (lon, lat) = (pos.first()?.as_f64()?, pos.get(1)?.as_f64()?);
+    if !valid_lat_lon(lat, lon) {
+        return None;
+    }
+    Some(OfficialIncident {
+        kind,
+        lat: round_coord(lat),
+        lon: round_coord(lon),
+    })
+}
+
+pub struct WzdxFeed {
+    name: String,
+    url: String,
+    api_key: Option<String>,
+    client: reqwest::Client,
+}
+
+impl WzdxFeed {
+    pub fn new(name: String, url: String, api_key: Option<String>) -> anyhow::Result<Self> {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .user_agent(concat!("private-nav-hub/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .context("building HTTP client")?;
+        Ok(WzdxFeed {
+            name,
+            url,
+            api_key,
+            client,
+        })
+    }
+}
+
+#[async_trait]
+impl FeedAdapter for WzdxFeed {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn fetch(&self) -> anyhow::Result<Vec<OfficialIncident>> {
+        let mut req = self.client.get(&self.url);
+        if let Some(key) = &self.api_key {
+            req = req.query(&[("api_key", key)]);
+        }
+        let mut resp = req.send().await?.error_for_status()?;
+        if resp.content_length().is_some_and(|n| n > MAX_BODY_BYTES as u64) {
+            bail!("response too large");
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if body.len() + chunk.len() > MAX_BODY_BYTES {
+                bail!("response too large");
+            }
+            body.extend_from_slice(&chunk);
+        }
+        parse_wzdx(std::str::from_utf8(&body)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_sample() {
+        let v = parse_wzdx(include_str!("../../tests/fixtures/wzdx_sample.geojson")).unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].kind, ReportType::Construction);
+        assert_eq!(v[1].kind, ReportType::Closed);
+        // LineString: middle coordinate; MultiPoint: first point ([lon, lat] order).
+        assert_eq!((v[0].lat, v[0].lon), (47.601, -122.331));
+        assert_eq!((v[1].lat, v[1].lon), (47.62, -122.35));
+    }
+
+    #[test]
+    fn garbage_is_error() {
+        assert!(parse_wzdx("not json").is_err());
+        assert!(parse_wzdx(r#"{"type":"Feature"}"#).is_err());
+    }
+
+    #[test]
+    fn detour_is_closed_and_bad_coords_skipped() {
+        let json = r#"{"type":"FeatureCollection","features":[
+          {"properties":{"core_details":{"event_type":"detour"}},
+           "geometry":{"type":"MultiPoint","coordinates":[[10.0,50.0]]}},
+          {"properties":{"core_details":{"event_type":"detour"}},
+           "geometry":{"type":"MultiPoint","coordinates":[[10.0,95.0]]}},
+          {"properties":{"core_details":{"event_type":"other"}},
+           "geometry":{"type":"MultiPoint","coordinates":[[10.0,50.0]]}}]}"#;
+        let v = parse_wzdx(json).unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].kind, ReportType::Closed);
+    }
+}
