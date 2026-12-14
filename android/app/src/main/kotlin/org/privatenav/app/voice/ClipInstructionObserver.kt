@@ -10,7 +10,7 @@ import uniffi.ferrostar.SpokenInstruction
 import java.util.UUID
 
 /**
- * Speaks Ferrostar's instruction triggers with bundled clips instead of text-to-speech: maneuver + distance,
+ * Speaks Ferrostar's instruction triggers with bundled clips instead of text-to-speech: distance + maneuver,
  * only in [VoiceMode.ALL] and unmuted. Alerts (hazards, still there, left area, overspeed) are played by the
  * navigation view model in ALL and ALERTS_ONLY.
  *

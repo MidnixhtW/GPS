@@ -69,14 +69,14 @@ class VoiceCueOrderingTest {
         // … then the new state.
         published = nav(listOf(rightStep, arriveStep), rightSpoken)
         posted.removeFirst().run()
-        assertEquals(listOf(listOf("turn_right", "in_500_feet")), player.played)
+        assertEquals(listOf(listOf("in_500_feet", "turn_right")), player.played)
     }
 
     @Test fun matchesByUtteranceEvenIfTheStateHasNotMovedYet() {
         val player = FakePlayer()
         val o = ClipInstructionObserver(player, { id -> cueForUtterance(published, id) }, { Units.MILES }, { VoiceMode.ALL })
         o.onSpokenInstructionTrigger(rightSpoken) // state still on the left-turn step
-        assertEquals(listOf(listOf("turn_right", "in_500_feet")), player.played)
+        assertEquals(listOf(listOf("in_500_feet", "turn_right")), player.played)
     }
 
     @Test fun unknownUtteranceSaysNothing() {

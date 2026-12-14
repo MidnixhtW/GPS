@@ -12,7 +12,7 @@ import android.util.Log
  * audio for the whole phrase. A new phrase replaces one that is playing; which phrase may cut off which is
  * decided by [SpeechArbiter]. Nothing is ever downloaded.
  */
-class AssetClipPlayer(context: Context, private val voiceDir: String = "voice/placeholder") : PhraseOutput {
+class AssetClipPlayer(context: Context, private val voiceDir: String = SHIPPING_VOICE_DIR) : PhraseOutput {
     private val appContext = context.applicationContext
     private val audio = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder()
@@ -90,6 +90,8 @@ class AssetClipPlayer(context: Context, private val voiceDir: String = "voice/pl
     }
 
     companion object {
+        /** The voice bundled in the APK. */
+        const val SHIPPING_VOICE_DIR = "voice/en-us"
         private const val TAG = "AssetClipPlayer"
     }
 }

@@ -83,7 +83,7 @@ fun SettingsContent(
         listOf(VoiceMode.ALL to R.string.voice_all, VoiceMode.ALERTS_ONLY to R.string.voice_alerts, VoiceMode.OFF to R.string.voice_off_option),
         s.voiceMode,
     ) { v -> set { it.copy(voiceMode = v) } }
-    InfoRow(stringResource(R.string.voice), stringResource(R.string.voice_placeholder))
+    InfoRow(stringResource(R.string.voice), stringResource(R.string.voice_name))
     Choice(
         stringResource(R.string.speed_alert),
         listOf(

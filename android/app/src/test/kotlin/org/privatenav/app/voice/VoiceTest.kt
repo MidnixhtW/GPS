@@ -30,9 +30,14 @@ class FakePlayer : ControllableClipPlayer {
 
 @RunWith(RobolectricTestRunner::class)
 class AssetClipsTest {
-    @Test fun everyClipHasAPlaceholder() {
-        val files = ApplicationProvider.getApplicationContext<Application>().assets.list("voice/placeholder")!!.toSet()
-        ClipIds.ALL.forEach { assertTrue(it, "$it.wav" in files) }
+    // The shipping voice is the recorded en-us one; the player uses it unless told otherwise.
+    @Test fun playerDefaultsToTheRecordedVoice() = assertEquals("voice/en-us", AssetClipPlayer.SHIPPING_VOICE_DIR)
+
+    // A missing clip fails the build instead of going silent on the road.
+    @Test fun everyClipIsInTheShippingVoice() {
+        val files = ApplicationProvider.getApplicationContext<Application>().assets.list(AssetClipPlayer.SHIPPING_VOICE_DIR)!!.toSet()
+        val missing = ClipIds.ALL.filter { "$it.wav" !in files }
+        assertTrue("missing clips: $missing", missing.isEmpty())
     }
 }
 
@@ -45,7 +50,7 @@ class ClipInstructionObserverTest {
         var haptics = 0
         val o = ClipInstructionObserver(player, { ManeuverCue(CueManeuver.TURN, CueModifier.LEFT) }, { Units.MILES }, { mode }, onManeuver = { haptics++ })
         o.onSpokenInstructionTrigger(instruction())
-        assertEquals(listOf(listOf("turn_left", "in_500_feet")), player.played)
+        assertEquals(listOf(listOf("in_500_feet", "turn_left")), player.played)
         mode = VoiceMode.ALERTS_ONLY; o.onSpokenInstructionTrigger(instruction())
         mode = VoiceMode.OFF; o.onSpokenInstructionTrigger(instruction())
         assertEquals(1, player.played.size)

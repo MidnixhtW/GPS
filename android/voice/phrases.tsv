@@ -1,0 +1,60 @@
+turn_left	Turn left.
+turn_right	Turn right.
+turn_slight_left	Turn slightly left.
+turn_slight_right	Turn slightly right.
+turn_sharp_left	Make a sharp left.
+turn_sharp_right	Make a sharp right.
+make_uturn	Make a U-turn.
+continue_straight	Continue straight.
+keep_left	Keep left.
+keep_right	Keep right.
+take_exit_left	Take the exit on the left.
+take_exit_right	Take the exit on the right.
+merge_left	Merge left.
+merge_right	Merge right.
+merge	Merge.
+at_end_turn_left	At the end of the road, turn left.
+at_end_turn_right	At the end of the road, turn right.
+roundabout_exit_1	At the roundabout, take the first exit.
+roundabout_exit_2	At the roundabout, take the second exit.
+roundabout_exit_3	At the roundabout, take the third exit.
+roundabout_exit_4	At the roundabout, take the fourth exit.
+roundabout_exit_5	At the roundabout, take the fifth exit.
+roundabout_exit_6	At the roundabout, take the sixth exit.
+roundabout_exit_7	At the roundabout, take the seventh exit.
+roundabout_exit_8	At the roundabout, take the eighth exit.
+arrived	You have arrived.
+arrived_at_stop	You've reached your stop.
+in_500_feet	In five hundred feet,
+in_1000_feet	In one thousand feet,
+in_quarter_mile	In a quarter mile,
+in_half_mile	In half a mile,
+in_1_mile	In one mile,
+in_2_miles	In two miles,
+in_100_meters	In one hundred meters,
+in_200_meters	In two hundred meters,
+in_300_meters	In three hundred meters,
+in_500_meters	In five hundred meters,
+in_1_kilometer	In one kilometer,
+in_2_kilometers	In two kilometers,
+crash_reported_ahead	Crash reported ahead.
+police_reported_ahead	Police reported ahead.
+hazard_reported_ahead	Hazard reported ahead.
+road_closed_ahead	Road closed ahead.
+construction_ahead	Construction ahead.
+stalled_car_ahead	Stalled car reported ahead.
+still_there	Is it still there?
+rerouting	Rerouting.
+left_area	You've left your server's area.
+back_in_area	You're back in your server's area.
+faster_route_found	Faster route found.
+speed_camera_ahead	Speed camera ahead.
+red_light_camera_ahead	Red-light camera ahead.
+report_type_crash	Crash.
+report_type_police	Police.
+report_type_hazard	Hazard.
+report_type_closed	Road closed.
+report_type_construction	Construction.
+report_type_stalled	Stalled car.
+report_sending_undo	Sending in five seconds. Press again to cancel.
+report_canceled	Report canceled.

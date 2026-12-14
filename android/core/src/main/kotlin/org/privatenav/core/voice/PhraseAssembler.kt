@@ -7,8 +7,9 @@ import kotlin.math.abs
 enum class VoiceMode { ALL, ALERTS_ONLY, OFF }
 
 /**
- * Builds spoken phrases from bundled clips: maneuver, then distance ("Turn left in 500 feet"). No street
- * names (v1). When unsure, says less rather than something wrong.
+ * Builds spoken phrases from bundled clips: distance, then maneuver ("In 500 feet, turn left"), matching how the
+ * clips are recorded (distance clips end on a comma). No street names (v1). When unsure, says less rather than
+ * something wrong.
  */
 object PhraseAssembler {
     /** Distance clips snap only within this fraction of the clip's value. */
@@ -33,9 +34,9 @@ object PhraseAssembler {
             // Nothing snaps: say the largest distance not past the turn ("in 500 meters" at 700 m), else nothing.
             val table = if (units == Units.MILES) milesClips else kmClips
             val below = table.lastOrNull { it.first <= distanceM }?.second ?: return emptyList()
-            return listOf(clip, below)
+            return listOf(below, clip)
         }
-        return listOfNotNull(clip, dist)
+        return listOfNotNull(dist, clip)
     }
 
     fun distanceClip(distanceM: Double?, units: Units): String? {

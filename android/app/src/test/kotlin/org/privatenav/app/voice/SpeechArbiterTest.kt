@@ -33,7 +33,7 @@ class FakeOutput : PhraseOutput {
 class SpeechArbiterTest {
     private val out = FakeOutput()
     private val speech = SpeechArbiter(out)
-    private val turn = listOf("turn_left", "in_500_feet")
+    private val turn = listOf("in_500_feet", "turn_left")
 
     @Test fun overspeedToneWaitsForTheTurnInstruction() {
         speech.play(turn)

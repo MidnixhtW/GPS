@@ -111,9 +111,10 @@ Voice prompts are **pre-recorded once**, using existing voices from the ElevenLa
 
 The app assembles prompts from clips: maneuvers ("turn left", "keep right", "take the exit", "at the roundabout, take the third exit"), distances ("in 500 feet", "in a quarter mile", "in 2 kilometers"), arrivals, reroutes, and hazard alerts ("police reported ahead"). Clip list, naming, and a script to regenerate them live in the repo, so a contributor with their own ElevenLabs access can add a voice or language.
 
-**No street names in v1 (decided by the user).** Prompts are maneuver + distance only ("Turn left in 500 feet"), all in the ElevenLabs voice. Reading street names with the phone's offline text-to-speech is a possible later setting.
+**No street names in v1 (decided by the user).** Prompts are distance + maneuver only ("In 500 feet, turn left"), all in the ElevenLabs voice. Reading street names with the phone's offline text-to-speech is a possible later setting.
 
 **License check needed:** before shipping clips, confirm ElevenLabs' terms allow redistributing generated audio inside an open-source app (this normally requires a paid plan, and the free plan requires attribution).
+Done 2026-12-14: the owner recorded the v1 clips under a paid ElevenLabs plan (Creator), which grants commercial use. The audio is not under the code license; see `android/voice/README.md`.
 
 ## Anti-abuse (without identity)
 

@@ -140,7 +140,7 @@ Each screen is in the mockup (left rail) in Day and Night.
 [Guiding] --off route, inside area--> [Rerouting] --> [Guiding]
 [Guiding] --cross coverage edge--> [Notice: left area] --OK--> [Outside]
 [Outside] --off route--> [Outside: "Head back to the blue line"] (no reroute)
-[Outside] --re-enter area--> [Guiding] (spoken: "You're back in Georgia Community's area")
+[Outside] --re-enter area--> [Guiding] (spoken: "You're back in your server's area"; see Spoken wording below)
 [Guiding|Outside] --server unreachable--> same state + pill "Can't reach Georgia Community. Reports and traffic paused." (directions continue)
 [Guiding|Outside] --arrive--> [Arrived] --Done--> [Map]
 [Guiding|Outside] --End--> [Map + "Trip ended" Resume 8 s]
@@ -207,7 +207,7 @@ Voice: plain, calm, specific, never cute. Sentence case. Name the server, not "t
 | Faster route | Faster route / Saves 6 min. Crash on your route. [Keep] [Switch] → Switched to faster route |
 | Off route | Rerouting… / Outside your server's area: You're off route. Rerouting isn't available here. Head back to the blue line. |
 | Left area | **You've left Georgia Community's area** / Directions continue. Reports, traffic and rerouting are paused until you're back. [OK] / pill: Outside your server's area |
-| Back in area | (spoken and pill for 4 s) You're back in Georgia Community's area. |
+| Back in area | (pill for 4 s) You're back in Georgia Community's area. Spoken: "You're back in your server's area." |
 | Arrived | Arrived / Piedmont Park / You've arrived / Private Nav keeps no record of this trip. [Done] |
 | Trip ended | Trip ended [Resume] |
 | Settings | Server / What we send: Exactly what leaves this phone, and where it goes / Driving / Voice guidance: All, Alerts only, Off / Voice / Units: Miles, Kilometers / Map colors: Auto, Day, Night / Privacy / Share road speeds: Helps everyone see traffic. Never tied to you or your trip. / Remember recent places: Kept on this phone only. Off by default. / About / Map data: © OpenStreetMap contributors / Source code: GPL-3.0 |
@@ -283,7 +283,8 @@ All logged in docs/decisions/owner-proxy-log.md. Summary: speed sharing on by de
 ## 11. Left to the owner or the build
 
 - **Project name.** "Private Nav" is the working name; the welcome sign is built to take any short name.
-- **Voice names.** Settings lists voices by character ("Calm, US English") because the ElevenLabs library voices are not yet chosen (and their license check is open per the main spec).
+- **Voice names.** Settings lists voices by character ("Calm, US English"). The one v1 voice is the ElevenLabs library voice Odette, recorded 2026-12-14 under the owner's paid plan; see `android/voice/README.md`.
+- **Spoken wording.** Voice prompts are prerecorded clips, so they cannot say a server's name. Where this doc has a spoken line naming the server, the clip says "your server" instead: "You're back in Georgia Community's area" is spoken as "You're back in your server's area", and "You've left Georgia Community's area. Directions continue." is spoken as "You've left your server's area." The on-screen text still names the server. Clip texts are in `android/voice/phrases.tsv`.
 - **Community list contents.** Server names in the mockup are placeholders on `.example` addresses.
 - **Speed sharing default.** Chosen "on" by the stand-in because traffic depends on it and the spec already makes it unlinkable; the real owner may prefer off.
 - **Device testing.** Sunlight and night legibility, TalkBack order, and font scaling need checking on real phones once the app exists.
@@ -329,7 +330,7 @@ Spec: `docs/superpowers/specs/2026-12-14-v1.1-upgrade-design.md`. The driving sc
 | What We Send | Reports row adds "The same squares bring fuel, charging, parking and cameras along your route." Never sent adds "Your saved parking spot, unless you ask for directions to it. Then it goes to your server like any destination." |
 | Shortcut | "Report hazard" (long: "Report a hazard while driving") |
 
-New voice clips (placeholder tones only in this build; wording for the real recording): `speed_camera_ahead` "Speed camera ahead", `red_light_camera_ahead` "Red-light camera ahead", `report_type_crash` … `report_type_stalled` "Crash" … "Stalled car", `report_sending_undo` "Sending in 5 seconds. Press again to cancel.", `report_canceled` "Report canceled."
+New voice clips (recorded in the en-us voice, `android/voice/phrases.tsv` has the exact spoken text): `speed_camera_ahead` "Speed camera ahead", `red_light_camera_ahead` "Red-light camera ahead", `report_type_crash` … `report_type_stalled` "Crash" … "Stalled car", `report_sending_undo` "Sending in five seconds. Press again to cancel.", `report_canceled` "Report canceled."
 
 ### TalkBack labels
 

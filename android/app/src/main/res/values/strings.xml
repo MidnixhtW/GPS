@@ -174,7 +174,7 @@
     <string name="voice_alerts">Alerts only</string>
     <string name="voice_off_option">Off</string>
     <string name="voice">Voice</string>
-    <string name="voice_placeholder">Placeholder tones</string>
+    <string name="voice_name">Calm, US English</string>
     <string name="speed_alert">Speed alert</string>
     <string name="speed_alert_off">Off</string>
     <string name="speed_alert_visual">On screen</string>

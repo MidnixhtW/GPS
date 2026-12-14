@@ -157,7 +157,7 @@ class SettingsTest {
         showSettings()
         compose.onNodeWithText("Avoid tolls").performScrollTo().performClick()
         awaitTrue { settings().routeOptions.avoidTolls }
-        compose.onNodeWithText("Placeholder tones").performScrollTo().assertExists()
+        compose.onNodeWithText("Calm, US English").performScrollTo().assertExists()
         compose.onNodeWithText("Map data: © OpenStreetMap contributors").performScrollTo().assertExists()
         compose.onNodeWithText("Source code: GPL-3.0", substring = true).performScrollTo().assertExists()
     }
