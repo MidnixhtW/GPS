@@ -64,6 +64,8 @@ class PackManager(
     private val workManager: () -> WorkManager = { WorkManager.getInstance(context) },
     /** Checks a committed pack before it is confirmed; false rolls it back (spec §7.7 "Checking the new map"). */
     private val check: suspend (InstalledPack) -> Boolean = PackChecks::basic,
+    /** Routes the manifest's probe pair on the phone once the basic check passes (spec §7.7). */
+    private val probe: suspend (InstalledPack) -> PackProbe.Result = { PackProbe.Result.OK },
 ) {
     private val _registry = MutableStateFlow(PackRegistry(store.installed()))
     val registry: StateFlow<PackRegistry> = _registry.asStateFlow()
@@ -208,13 +210,19 @@ class PackManager(
     }
 
     /**
-     * After commit: the databases and the style must open, and (from P2) the probe trip must route. Passing confirms
-     * the new version (the previous one is deleted); failing rolls back to it.
+     * After commit: the databases and the style must open, and the probe trip must route ([PackProbe]). Passing
+     * confirms the new version (the previous one is deleted); failing rolls back to it.
      */
     suspend fun checkAndConfirm(pack: InstalledPack): Boolean = withContext(Dispatchers.IO) {
-        val ok = try { check(pack) } catch (_: Exception) { false }
+        val basic = try { check(pack) } catch (_: Exception) { false }
+        val routed = if (!basic) PackProbe.Result.FAILED else try { probe(pack) } catch (_: Exception) { PackProbe.Result.FAILED }
+        // A probe that fails with a version to fall back to rolls back. With nothing to fall back to, the map and search
+        // are kept and local routing is off for this version (it says so on route preview). An engine that can't load
+        // on this phone is not the pack's fault.
+        val keepWithoutRouting = basic && routed == PackProbe.Result.FAILED && !store.hasPrevious(pack.id)
+        val ok = basic && (routed != PackProbe.Result.FAILED || keepWithoutRouting)
         if (ok) {
-            store.confirm(pack.id)
+            store.confirm(pack.id, routingBroken = keepWithoutRouting)
             settingsStore.update { it.copy(lastPackId = pack.id) }
         } else {
             store.rollback(pack.id)

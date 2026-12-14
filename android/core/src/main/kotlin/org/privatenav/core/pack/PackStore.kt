@@ -8,7 +8,14 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 /** One installed pack version. */
-data class InstalledPack(val id: String, val version: String, val dir: File, val manifest: Manifest) {
+data class InstalledPack(
+    val id: String,
+    val version: String,
+    val dir: File,
+    val manifest: Manifest,
+    /** This version failed its install-time probe route but was kept (nothing to fall back to): no local routes. */
+    val routingBroken: Boolean = false,
+) {
     /** dir/<PackFile.name>; the style role is the unpacked directory dir/style/. */
     fun file(role: String): File = if (role == "style") styleDir else File(dir, manifest.file(role)?.name ?: role)
 
@@ -142,9 +149,18 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         return current(id)!!
     }
 
-    /** The new version passed its checks: the previous one is deleted. */
+    /** Whether a version to fall back to is kept (the current one is not confirmed yet). */
+    fun hasPrevious(id: String): Boolean = pointer(id, PREVIOUS)?.let { File(packDir(id), it).isDirectory } == true
+
+    /**
+     * The new version passed its checks: the previous one is deleted. [routingBroken]: it passed, but its probe route
+     * failed and there was nothing to fall back to, so the map and search are kept and local routing is off for it.
+     */
     @Synchronized
-    fun confirm(id: String) {
+    fun confirm(id: String, routingBroken: Boolean = false) {
+        val cur = pointer(id, CURRENT)
+        if (routingBroken && cur != null) ops.write(cur.encodeToByteArray().inputStream(), File(packDir(id), ROUTING_BROKEN))
+        else File(packDir(id), ROUTING_BROKEN).delete()
         File(packDir(id), UNCHECKED).delete()
         File(packDir(id), PREVIOUS_UNCHECKED).delete()
         val prev = pointer(id, PREVIOUS) ?: return
@@ -208,7 +224,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         val dir = File(packDir(id), version)
         val m = try { PackFormat.parseManifest(File(dir, MANIFEST).readBytes()) } catch (_: IOException) { return null }
         if (m.id != id || m.version != version) return null
-        return InstalledPack(id, version, dir, m)
+        return InstalledPack(id, version, dir, m, routingBroken = pointer(id, ROUTING_BROKEN) == version)
     }
 
     private fun pointer(id: String, name: String): String? {
@@ -252,6 +268,8 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         private const val UNCHECKED = "unchecked"
         /** Present while [PREVIOUS] names a version that was itself never checked. */
         private const val PREVIOUS_UNCHECKED = "previous-unchecked"
+        /** "<version>" whose probe route failed at install (see [confirm]). */
+        private const val ROUTING_BROKEN = "routing-broken"
         private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 3600 * 1000
         private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
         private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")

@@ -97,4 +97,40 @@ class SwitchingRouteProviderTest {
         now = 25_000
         assertTrue(provider.allowReroute(atlanta, listOf(nashville)))
     }
+
+    @Test fun engineThatCantLoadFallsBackToTheChoiceMadeWithoutIt() = runBlocking {
+        val failing = object : CustomRouteProvider {
+            var calls = 0
+            override suspend fun getRoutes(userLocation: UserLocation, waypoints: List<Waypoint>): List<Route> {
+                calls++
+                choice = RouteChoice.Server(server) // the chooser now leaves the engine out
+                throw EngineUnavailableException(UnsatisfiedLinkError("libvalhalla-wrapper.so"))
+            }
+        }
+        val p = SwitchingRouteProvider(choose = { choice }, local = { failing }, server = { remote }, nowMs = { now })
+        assertEquals("server", p.getRoutes(at(atlanta), listOf(nashville).toWaypoints()).single().steps.first().roadName)
+        assertEquals(1, failing.calls)
+        assertEquals(1, remote.calls.size)
+    }
+
+    @Test fun localUnavailableSendsNothingAndNeverReroutes() = runBlocking {
+        choice = RouteChoice.LocalUnavailable(pack)
+        try {
+            provider.getRoutes(at(atlanta), listOf(nashville).toWaypoints()); fail()
+        } catch (e: LocalRoutingUnavailableException) {
+            assertEquals(pack, e.pack)
+        }
+        assertTrue(local.calls.isEmpty())
+        assertTrue(remote.calls.isEmpty())
+        assertFalse(provider.allowReroute(atlanta, listOf(nashville)))
+    }
+
+    @Test fun aNewTripStartsWithoutTheLastTripsFloor() {
+        choice = RouteChoice.Server(server)
+        assertTrue(provider.allowReroute(atlanta, listOf(nashville)))
+        now = 1_000
+        assertFalse(provider.allowReroute(atlanta, listOf(nashville)))
+        provider.newTrip()
+        assertTrue("the first reroute of a new trip isn't held by the previous trip's", provider.allowReroute(atlanta, listOf(nashville)))
+    }
 }

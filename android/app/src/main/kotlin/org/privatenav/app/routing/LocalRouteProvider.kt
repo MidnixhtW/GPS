@@ -42,6 +42,15 @@ class FerrostarValhallaCodec(optionsJson: String) : RouteCodec {
     }
 }
 
+/**
+ * On-device routing with [pack] failed (the engine threw, or its library or Ferrostar's adapter couldn't load). The
+ * user is pointed at the map, never at a server: nothing was sent.
+ */
+open class LocalRoutingException(val pack: InstalledPack?, message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** The native engine can't load on this phone ([EngineCache.available] is now false for the process). */
+class EngineUnavailableException(cause: Throwable) : LocalRoutingException(null, "on-device routing engine unavailable", cause)
+
 /** Valhalla answered with an error (its `error_code`, for instance 442 "no path could be found"). */
 class EngineRouteException(code: Int, message: String) : RouteHttpException(code, message)
 
@@ -58,17 +67,32 @@ class LocalRouteProvider(
 ) : CustomRouteProvider {
     override suspend fun getRoutes(userLocation: UserLocation, waypoints: List<Waypoint>): List<Route> {
         val p = pack() ?: throw NoRouterException()
-        codec(optionsJson(waypoints.size)).use { c ->
-            val body = c.requestBody(userLocation, waypoints)
+        val c = try {
+            codec(optionsJson(waypoints.size))
+        } catch (e: LinkageError) {
+            throw LocalRoutingException(p, "route adapter unavailable", e)
+        }
+        c.use {
             val reply = try {
+                val body = c.requestBody(userLocation, waypoints)
                 engines.use(p) { it.route(body) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: LocalRoutingException) {
+                throw e
             } catch (e: Exception) {
-                throw IOException("on-device routing failed", e)
+                throw LocalRoutingException(p, "on-device routing failed", e)
+            } catch (e: LinkageError) {
+                throw LocalRoutingException(p, "route adapter unavailable", e)
             }
             errorCode(reply)?.let { (code, msg) -> throw EngineRouteException(code, msg) }
-            return c.parse(reply.encodeToByteArray())
+            return try {
+                c.parse(reply.encodeToByteArray())
+            } catch (e: Exception) {
+                throw LocalRoutingException(p, "couldn't read the engine's reply", e)
+            } catch (e: LinkageError) {
+                throw LocalRoutingException(p, "route adapter unavailable", e)
+            }
         }
     }
 

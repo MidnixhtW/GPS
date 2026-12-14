@@ -86,7 +86,10 @@ manifest = {
     "format": 1, "id": ID, "name": NAME, "version": VERSION, "built_at": BUILT, "osm_timestamp": "2026-12-13T21:00:00Z",
     "pipeline_commit": "fixture", "valhalla_version": valhalla.__version__,
     "coverage": poly(-84.395, 33.745, -84.375, 33.765), "routing_area": poly(-84.40, 33.74, -84.37, 33.77),
-    "features": {"camera_alerts": False}, "attribution": "(c) OpenStreetMap contributors (ODbL).", "files": files,
+    "features": {"camera_alerts": False},
+    # The install check routes this pair (PackProbe); no segments, as the fixture has no traffic keys.
+    "probe": {"from": list(FROM), "to": list(TO), "segments": []},
+    "attribution": "(c) OpenStreetMap contributors (ODbL).", "files": files,
 }
 mbytes = (json.dumps(manifest, indent=1) + "\n").encode()
 key = Ed25519PrivateKey.generate()  # runtime key: only its public half is kept

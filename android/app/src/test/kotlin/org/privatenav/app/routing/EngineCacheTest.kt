@@ -110,6 +110,54 @@ class EngineCacheTest {
         call.await()
         assertTrue(made[0].closed)
     }
+
+    @Test fun nativeLibraryThatFailsToLoadNeverCrashesAndFailsFast() = runBlocking {
+        val errors = listOf<() -> Throwable>(
+            { UnsatisfiedLinkError("dlopen failed: libvalhalla-wrapper.so") },
+            { NoClassDefFoundError("com/valhalla/valhalla/ValhallaKotlin") },
+            { ExceptionInInitializerError(RuntimeException("static init")) },
+        )
+        for (error in errors) {
+            val tries = AtomicInteger()
+            val broken = EngineCache { _ -> tries.incrementAndGet(); throw error() }
+            assertTrue(broken.available)
+            repeat(3) {
+                try {
+                    broken.use(pack("2027-01-02")) { it.route("{}") }
+                    org.junit.Assert.fail()
+                } catch (e: EngineUnavailableException) {
+                    assertTrue(e is java.io.IOException)
+                }
+            }
+            assertFalse("unavailable for the rest of the session", broken.available)
+            assertEquals("the native engine isn't tried again", 1, tries.get())
+        }
+    }
+
+    @Test fun aLinkErrorDuringARouteAlsoMarksTheEngineUnavailable() = runBlocking {
+        val cache = EngineCache { _ ->
+            object : ValhallaEngine {
+                override fun route(requestJson: String): String = throw UnsatisfiedLinkError("route")
+                override fun close() {}
+            }
+        }
+        try {
+            cache.use(pack("2027-01-02")) { it.route("{}") }
+            org.junit.Assert.fail()
+        } catch (_: EngineUnavailableException) {
+        }
+        assertFalse(cache.available)
+    }
+
+    @Test fun anOrdinaryEngineFailureLeavesTheEngineAvailable() = runBlocking {
+        val cache = EngineCache { _ -> throw IllegalStateException("createActor returned 0") }
+        try {
+            cache.use(pack("2027-01-02")) { it.route("{}") }
+            org.junit.Assert.fail()
+        } catch (_: IllegalStateException) {
+        }
+        assertTrue(cache.available)
+    }
 }
 
 class OfflineValhallaTest {

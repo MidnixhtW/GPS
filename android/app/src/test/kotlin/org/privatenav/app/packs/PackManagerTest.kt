@@ -52,6 +52,7 @@ class PackManagerTest {
     private val settingsStore = SettingsStore(context, name)
     private lateinit var settings: StateFlow<Settings>
     private var check: suspend (InstalledPack) -> Boolean = PackChecks::basic
+    private var probe: suspend (InstalledPack) -> PackProbe.Result = { PackProbe.Result.OK }
     private val atlanta = LatLng(33.75, -84.39)
 
     private val manager by lazy {
@@ -64,6 +65,7 @@ class PackManagerTest {
             allowCleartextLocal = true,
             freeBytes = { Long.MAX_VALUE },
             check = { check(it) },
+            probe = { probe(it) },
         )
     }
 
@@ -274,6 +276,48 @@ class PackManagerTest {
         assertEquals(listOf("2027-02-02", "2027-01-02"), checked)
         assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
         assertTrue(manager.store.unconfirmed().isEmpty())
+    }
+
+    @Test fun aProbeThatFailsOnAnUpdateRollsBack() = runBlocking {
+        server.publish(fx, listOf(fx.pack(version = "2027-01-02")))
+        accept()
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        probe = { if (it.version == "2027-02-02") PackProbe.Result.FAILED else PackProbe.Result.OK }
+        server.publish(fx, listOf(fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1))), updated = "2027-02-02T05:00:00Z")
+        assertFalse(manager.runInstall(manager.availablePacks().single()) {})
+        assertEquals(PackJob.RolledBack("georgia", "2027-01-02"), manager.job.value)
+        assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
+        assertFalse(manager.store.current("georgia")!!.routingBroken)
+    }
+
+    @Test fun aProbeThatFailsOnAFirstInstallKeepsTheMapWithoutLocalRouting() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        accept()
+        probe = { PackProbe.Result.FAILED }
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        val p = manager.store.current("georgia")!!
+        assertTrue(p.routingBroken)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+        assertTrue(manager.registry.value.packAt(atlanta)!!.routingBroken)
+    }
+
+    @Test fun anEngineThatCantLoadNeverFailsAMapsCheck() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        accept()
+        probe = { PackProbe.Result.NO_ENGINE }
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        assertFalse(manager.store.current("georgia")!!.routingBroken)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+    }
+
+    @Test fun theProbeRunsOnlyAfterTheBasicCheckPasses() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        accept()
+        var probed = 0
+        probe = { probed++; PackProbe.Result.OK }
+        check = { false }
+        assertFalse(manager.runInstall(manager.availablePacks().single()) {})
+        assertEquals(0, probed)
     }
 
     @Test fun backupRulesExcludePacks() {

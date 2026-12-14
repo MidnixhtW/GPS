@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,7 +65,11 @@ class LocalRoutingDeviceTest {
             override fun get(url: String): String? = null
             override fun put(url: String, updated: String) {}
         }
-        val installer = PackInstaller(store, { SignatureVerifier.withTrusted(listOf(key)) }, { error("the fixture is imported, never downloaded") }, { Long.MAX_VALUE }, seen)
+        val installer = PackInstaller(
+            store, { SignatureVerifier.withTrusted(listOf(key)) }, { error("the fixture is imported, never downloaded") }, { Long.MAX_VALUE }, seen,
+            // As the app installs: refused unless the tiles' Valhalla major.minor is the bundled engine's.
+            engineValhallaVersion = org.privatenav.app.routing.EngineVersions.VALHALLA,
+        )
         testAssets.open("fixture-pack/fixture.pnpack").use { installer.importTar(it) }
     }
 
@@ -90,6 +95,38 @@ class LocalRoutingDeviceTest {
         assertTrue("a route", routes.isNotEmpty())
         val d = routes.first().distance
         assertTrue("on-device $d m vs server $serverDistance m", abs(d - serverDistance) <= 0.05 * serverDistance)
+        engines.close(pack.id)
+    }
+
+    /** Request parity on the device: a closure (exclude_polygons) is honoured by the native engine. */
+    @Test fun closureIsHonouredOnDevice() = runBlocking {
+        val pack = install()
+        val cfg = config(pack)
+        val expected = json { testAssets.open("fixture-pack/expected-route.json") }
+        val from = expected["from"]!!.jsonArray.let { LatLng(it[0].jsonPrimitive.double, it[1].jsonPrimitive.double) }
+        val to = expected["to"]!!.jsonArray.let { LatLng(it[0].jsonPrimitive.double, it[1].jsonPrimitive.double) }
+        val serverDistance = expected["distance_m"]!!.jsonPrimitive.double
+        val closure = LatLng((from.lat + to.lat) / 2, (from.lon + to.lon) / 2) // mid-way along way 100
+        val engines = EngineCache { MobileValhallaEngine(cfg) }
+        val provider = LocalRouteProvider(engines, { pack }, { n -> ValhallaOptions.build(RouteOptions(), listOf(closure), Units.KILOMETERS, n).toString() })
+        val here = UserLocation(GeographicCoordinate(from.lat, from.lon), 5.0, null, Instant.now(), null)
+        val avoided = try {
+            val d = provider.getRoutes(here, listOf(to).toWaypoints()).first().distance
+            abs(d - serverDistance) > 0.05 * serverDistance
+        } catch (_: org.privatenav.app.routing.EngineRouteException) {
+            true // no way around the closure on the fixture: also honoured
+        }
+        assertTrue("the closed stretch of way 100 is avoided", avoided)
+        engines.close(pack.id)
+    }
+
+    /** The install check (spec §7.7) passes on a good pack with the real engine. */
+    @Test fun probePassesOnFixture() = runBlocking {
+        val pack = install()
+        val cfg = config(pack)
+        val engines = EngineCache { MobileValhallaEngine(cfg) }
+        assertEquals(org.privatenav.app.packs.PackProbe.Result.OK, org.privatenav.app.packs.PackProbe.run(engines, pack))
+        assertTrue("the native engine loaded", engines.available)
         engines.close(pack.id)
     }
 

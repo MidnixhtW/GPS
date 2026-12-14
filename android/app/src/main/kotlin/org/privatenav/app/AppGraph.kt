@@ -217,8 +217,13 @@ class AppGraph(
                 packManager.registry.collect { reg ->
                     cache.retain(reg.packs)
                     val live = reg.packs.map { "${it.id}@${it.version}" }.toSet()
-                    engineDir.listFiles().orEmpty().filter { it.isFile && it.name.removeSuffix(".json") !in live }.forEach { it.delete() }
-                    File(engineDir, "traffic").listFiles().orEmpty().filter { it.name.removeSuffix(".tar") !in live }.forEach { it.delete() }
+                    // A .tmp may be a config or traffic copy being written right now: those are left for its writer.
+                    engineDir.listFiles().orEmpty()
+                        .filter { it.isFile && !it.name.endsWith(".tmp") && it.name.removeSuffix(".json") !in live }.forEach { it.delete() }
+                    File(engineDir, "traffic").listFiles().orEmpty()
+                        .filter { !it.name.endsWith(".tmp") && it.name.removeSuffix(".tar") !in live }.forEach { it.delete() }
+                    // A version whose copy was deleted gets a fresh one if it becomes live again (after a rollback).
+                    trafficFresh.retainAll(live)
                 }
             }
         }
@@ -243,9 +248,12 @@ class AppGraph(
      */
     val routeProvider = org.privatenav.app.routing.SwitchingRouteProvider(
         choose = { points ->
-            org.privatenav.core.services.chooseRoute(packManager.registry.value, serverRepository.registry.value, points)
+            org.privatenav.core.services.chooseRoute(packManager.registry.value, serverRepository.registry.value, points) { engineCache.available }
         },
-        local = { p -> org.privatenav.app.routing.LocalRouteProvider(engineCache, { p }, optionsJson) },
+        // The pack is looked up again when the route runs, so an update confirmed in between never reopens the old one.
+        local = { p ->
+            org.privatenav.app.routing.LocalRouteProvider(engineCache, { packManager.registry.value.packs.firstOrNull { it.id == p.id } ?: p }, optionsJson)
+        },
         server = { s ->
             org.privatenav.app.routing.PrivateNavRouteProvider(http, { s.info.services.routing?.trimEnd('/')?.plus("/route") }, optionsJson)
         },
@@ -257,10 +265,11 @@ class AppGraph(
             http = http,
             location = gps,
             routes = routeProvider,
-            // Navigation features follow the maps on the phone and the servers' areas together (spec §7.3).
+            // Rerouting works anywhere a route could come from (spec §7.3 "same rule"): a pack's routing area (its
+            // coverage plus the buffer) or a full server's area. Where it goes is the route chooser's answer.
             insideCoverage = {
                 val here = gps.lastFix
-                here == null || packManager.registry.value.covers(here) || serverRepository.registry.value.covers(here)
+                here == null || org.privatenav.core.services.canRerouteFrom(packManager.registry.value, serverRepository.registry.value, here)
             },
         ).also { engine ->
             // Installed before any trip starts, so the first instruction of the first trip is spoken too.
@@ -307,6 +316,8 @@ class AppGraph(
             settings = settings,
             scope = scope,
             allowCleartextLocal = BuildConfig.DEBUG,
+            engineValhallaVersion = org.privatenav.app.routing.EngineVersions.VALHALLA,
+            probe = { p -> org.privatenav.app.packs.PackProbe.run(engineCache, p) },
         )
     }
 

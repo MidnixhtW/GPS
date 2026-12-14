@@ -20,24 +20,27 @@ valhalla-mobile 0.6.6, `libvalhalla-wrapper.so`, stripped by AGP with NDK r30 (3
 | 16 KB page device or emulator (Android 15+) | | 16 KB | | |
 | Real mid-range phone | | | | |
 
-**Also check:** the Valhalla version inside valhalla-mobile 0.6.6 reads tiles built by pyvalhalla 3.9.3 (the pack's
-`valhalla_version`). The container couldn't read the wrapped Valhalla version from the AAR, so the app doesn't set
-`engineValhallaVersion` yet (the installer's engine check stays off). Check 2 answers this: if the fixture routes,
-the tile formats match. Then set `engineValhallaVersion` in `PackManager`.
+**Engine version (settled 2026-12-14):** valhalla-mobile 0.6.6's `src/valhalla` submodule is commit a919bb6, Valhalla's
+3.9.2 release tag (its README badge also says 3.9.2). Packs are built with pyvalhalla 3.9.3. 3.9.3 changes no tile-format
+code (`baldr/` untouched; the `graphtilebuilder.cc` change is an atomic temp-file write; the rest is narrative locales,
+the wheel build and a multithreaded `GraphFilter`). The app sets `engineValhallaVersion = 3.9.2`, so the installer
+refuses a pack from another major.minor (`EngineVersions`, `EngineVersionTest`). Check 2 confirms on a device that
+3.9.2 reads the 3.9.3 tiles.
 
 ## 2. Fixture-pack route matches server mode (androidTest)
 
-`LocalRoutingDeviceTest`: installs `app/src/androidTest/assets/fixture-pack/fixture.pnpack` with `importTar`,
+`LocalRoutingDeviceTest`: installs (with the app's engine-version check on) `app/src/androidTest/assets/fixture-pack/fixture.pnpack` with `importTar`,
 trusting `test-key.json`, and routes way 100 of `bundle/tests/fixtures/sample.osm` end to end through Ferrostar's
 real adapter and the native engine. Expected: the distance is within 5 % of `expected-route.json` (pyvalhalla 3.9.3,
-926 m). `configHasNoTileUrl` reads the written config.
+926 m). `probePassesOnFixture` runs the install check's probe route (spec §7.7) with the real engine.
+`configHasNoTileUrl` reads the written config.
 
 - `:app:compileDebugAndroidTestKotlin`: BUILD SUCCESSFUL in the container, 2026-12-14.
 - `:app:connectedDebugAndroidTest`: **not run** (no device or emulator in the container), 2026-12-14.
 
-| Device | routesOnFixture | configHasNoTileUrl | Date |
-|---|---|---|---|
-| | | | |
+| Device | routesOnFixture | probePassesOnFixture | configHasNoTileUrl | Date |
+|---|---|---|---|---|
+| | | | | |
 
 Also on a device: a trip inside the pack makes no network request (`adb shell dumpsys netstats` or a proxy log), and
 a trip leaving the pack with only a hub saved shows "This trip goes outside your maps…" and sends nothing.

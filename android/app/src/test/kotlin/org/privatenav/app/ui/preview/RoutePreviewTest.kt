@@ -204,6 +204,53 @@ class RoutePreviewTest {
         compose.onNodeWithText("This trip goes outside your maps. Directions work within Georgia and up to about 25 km past its border.").assertIsDisplayed()
     }
 
+    @Test fun aLocalRoutingFailureNamesTheMapAndPointsAtMaps() {
+        val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
+        val vm = vm()
+        var openedMaps = 0
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}, onOpenMaps = { openedMaps++ }) } }
+        val mapCopy = "Your Georgia map couldn't give directions. Open Maps to update it or download it again."
+        for (failure in listOf<Exception>(
+            org.privatenav.app.routing.LocalRoutingException(pack, "engine failed"),
+            org.privatenav.app.routing.LocalRoutingUnavailableException(pack.copy(routingBroken = true)),
+        )) {
+            fake.fail = failure
+            vm.loadAndWait()
+            assertEquals(PreviewError.MAP_CANT_ROUTE, vm.state.value.error)
+            compose.waitForIdle()
+            compose.onNodeWithText(mapCopy).assertIsDisplayed()
+            compose.onNodeWithText("didn't answer", substring = true).assertDoesNotExist()
+        }
+        compose.onNodeWithText("Open Maps").performClick()
+        assertEquals(1, openedMaps)
+    }
+
+    @Test fun anEngineThatCantRunOnThisPhoneSaysSo() {
+        val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
+        val vm = vm()
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        for (failure in listOf<Exception>(
+            org.privatenav.app.routing.LocalRoutingUnavailableException(pack),
+            org.privatenav.app.routing.EngineUnavailableException(UnsatisfiedLinkError("libvalhalla-wrapper.so")),
+        )) {
+            fake.fail = failure
+            vm.loadAndWait()
+            assertEquals(PreviewError.ENGINE_UNAVAILABLE, vm.state.value.error)
+            compose.waitForIdle()
+            compose.onNodeWithText("Directions from your maps aren't working on this phone. The map and search still work.").assertIsDisplayed()
+            compose.onNodeWithText("didn't answer", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun noServerNameIsNeverLeftBlank() {
+        val vm = RoutePreviewViewModel(graph, fake, dest, onGo = { _, _ -> }, here = { start })
+        fake.fail = java.io.IOException("timeout")
+        vm.loadAndWait()
+        assertEquals(PreviewError.SERVER_DIDNT_ANSWER, vm.state.value.error)
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("Couldn't find a route. The server didn't answer.").assertIsDisplayed()
+    }
+
     @Test fun stopsCappedAtFive() {
         val vm = vm()
         fake.routes = listOf(summary(lineA, 600.0))

@@ -87,9 +87,9 @@ class LocalRouteProviderTest {
         val sent = engine.inputs.single()
         val codec = codecs.single()
         assertEquals("the codec's body, unchanged", codec.requestBody(here, stops), sent)
+        // costing and format come from the codec (Ferrostar's adapter on a device); what matters here is that the
+        // options, closures included, reach the engine unchanged.
         val body = Json.parseToJsonElement(sent).jsonObject
-        assertEquals("auto", body["costing"]!!.jsonPrimitive.content)
-        assertEquals("osrm", body["format"]!!.jsonPrimitive.content)
         assertEquals(Json.parseToJsonElement(options(1)).jsonObject["exclude_polygons"], body["exclude_polygons"])
         assertTrue(body["exclude_polygons"]!!.jsonArray.isNotEmpty())
     }
@@ -129,7 +129,26 @@ class LocalRouteProviderTest {
         val p = LocalRouteProvider(EngineCache { crashing }, { pack }, options) { o -> FakeCodec(o) }
         try {
             p.getRoutes(here, stops); fail()
-        } catch (_: java.io.IOException) {
+        } catch (e: LocalRoutingException) {
+            assertEquals("a local failure names the map, never a server", pack, e.pack)
         }
+    }
+
+    @Test fun nativeLoadFailureBecomesEngineUnavailable() = runBlocking {
+        val p = LocalRouteProvider(EngineCache { throw UnsatisfiedLinkError("no libvalhalla-wrapper.so") }, { pack }, options) { o -> FakeCodec(o) }
+        try {
+            p.getRoutes(here, stops); fail()
+        } catch (e: EngineUnavailableException) {
+            assertTrue(e is LocalRoutingException)
+        }
+    }
+
+    @Test fun codecThatCantLoadNeverCrashes() = runBlocking {
+        val p = LocalRouteProvider(EngineCache { engine }, { pack }, options) { throw NoClassDefFoundError("uniffi/ferrostar/RouteAdapter") }
+        try {
+            p.getRoutes(here, stops); fail()
+        } catch (_: LocalRoutingException) {
+        }
+        assertTrue(engine.inputs.isEmpty())
     }
 }

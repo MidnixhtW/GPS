@@ -85,4 +85,28 @@ class RouteChoiceTest {
         assertEquals(RouteChoice.Server(ny), chooseRoute(PackRegistry.EMPTY, ServerRegistry(listOf(hub, ny)), listOf(atlanta, savannah)))
         assertEquals(RouteChoice.Outside, chooseRoute(PackRegistry.EMPTY, ServerRegistry(emptyList()), listOf(atlanta)))
     }
+
+    @Test fun localUnavailableFallsBackToAFullServerOrSaysSo() {
+        val trip = listOf(atlanta, savannah)
+        val broken = { _: InstalledPack -> false }
+        assertEquals(RouteChoice.Server(southeast), chooseRoute(packs, ServerRegistry(listOf(southeast)), trip, broken))
+        assertEquals(RouteChoice.LocalUnavailable(georgia), chooseRoute(packs, ServerRegistry(listOf(hub)), trip, broken))
+        assertEquals(RouteChoice.LocalUnavailable(georgia), chooseRoute(packs, ServerRegistry(emptyList()), trip, broken))
+        // A pack marked routing-broken at install is skipped the same way.
+        val marked = georgia.copy(routingBroken = true)
+        assertEquals(RouteChoice.LocalUnavailable(marked), chooseRoute(PackRegistry(listOf(marked)), ServerRegistry(emptyList()), trip))
+    }
+
+    @Test fun rerouteAllowedAnywhereInTheRoutingArea() {
+        // Chattanooga is past Georgia's border (not in its coverage) but inside the buffer: rerouting works there.
+        assertFalse(packs.covers(chattanooga))
+        assertTrue(canRerouteFrom(packs, ServerRegistry(emptyList()), chattanooga))
+        assertTrue(canRerouteFrom(packs, ServerRegistry(emptyList()), atlanta))
+        assertFalse(canRerouteFrom(packs, ServerRegistry(emptyList()), nashville))
+        assertFalse(canRerouteFrom(packs, ServerRegistry(listOf(hub)), nashville))
+        // Servers keep the v1 rule: rerouting only inside a full server's area.
+        assertTrue(canRerouteFrom(PackRegistry.EMPTY, ServerRegistry(listOf(southeast)), nashville))
+        val ny = server("ny", listOf(-75.0, 40.0, -73.0, 41.5))
+        assertFalse(canRerouteFrom(PackRegistry.EMPTY, ServerRegistry(listOf(ny)), atlanta))
+    }
 }

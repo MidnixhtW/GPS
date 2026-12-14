@@ -27,7 +27,7 @@ import uniffi.ferrostar.stepAdvanceDistanceToEndOfStep
 
 /**
  * Ferrostar wired to [routes]: on the phone inside a pack, else the user's full server (spec §7.3). Rerouting after a
- * deviation happens only inside coverage ([insideCoverage]) and where [routes] allows it; faster routes are never
+ * deviation happens only where a route could come from ([insideCoverage]: a pack's routing area or a full server's area) and where [routes] allows it; faster routes are never
  * switched to silently (they're offered by the trip logic).
  */
 class NavigationEngine(
@@ -84,7 +84,10 @@ class NavigationEngine(
     suspend fun routes(from: Location, stops: List<LatLng>): List<RouteSummary> =
         core.getRoutes(from.toUserLocation(), stops.toWaypoints()).map { it.toSummary() }
 
-    fun start(route: RouteSummary) = core.startNavigation(route.route)
+    fun start(route: RouteSummary) {
+        routes.newTrip()
+        core.startNavigation(route.route)
+    }
 
     fun replace(route: RouteSummary) = core.replaceRoute(route.route)
 

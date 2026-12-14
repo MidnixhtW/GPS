@@ -13,19 +13,55 @@ import org.privatenav.core.pack.InstalledPack
  *
  * A newer version of a pack replaces the older version's engine. [close] (pack deleted or replaced) closes the engine
  * at once when no call is running, else as soon as the running call returns.
+ *
+ * If the native library can't load ([LinkageError]: UnsatisfiedLinkError, NoClassDefFoundError,
+ * ExceptionInInitializerError), on-device routing is off for the rest of the process ([available] false): every call
+ * throws [EngineUnavailableException] at once, and the route chooser falls back to a server or says so. Never a crash.
  */
 class EngineCache(private val factory: (InstalledPack) -> ValhallaEngine) {
+    @Volatile private var unavailable: Throwable? = null
+
+    /** False once the native engine failed to load in this process. */
+    val available: Boolean get() = unavailable == null
+
     private val mutex = Mutex()
     private val lock = Any()
     private val engines = HashMap<String, Pair<String, ValhallaEngine>>() // id -> (version, engine)
     private val retired = ArrayList<ValhallaEngine>() // dropped while a call ran; closed when it ends
 
     suspend fun <T> use(pack: InstalledPack, block: (ValhallaEngine) -> T): T = withContext(Dispatchers.Default) {
+        unavailable?.let { throw EngineUnavailableException(it) }
+        try {
+            call(pack, block)
+        } finally {
+            drain()
+        }
+    }
+
+    private suspend fun <T> call(pack: InstalledPack, block: (ValhallaEngine) -> T): T =
         mutex.withLock {
+            unavailable?.let { throw EngineUnavailableException(it) }
             try {
                 block(engineFor(pack))
+            } catch (e: LinkageError) {
+                unavailable = e
+                synchronized(lock) { engines.values.forEach { retired += it.second }; engines.clear() }
+                throw EngineUnavailableException(e)
             } finally {
                 closeRetired()
+            }
+        }
+
+    /**
+     * Closes engines retired after the running call's own cleanup but before it let go of the mutex (a [close] whose
+     * tryLock failed in that gap), so a dropped engine and its cache never outlive the call.
+     */
+    private fun drain() {
+        while (synchronized(lock) { retired.isNotEmpty() } && mutex.tryLock()) {
+            try {
+                closeRetired()
+            } finally {
+                mutex.unlock()
             }
         }
     }
@@ -79,6 +115,7 @@ class EngineCache(private val factory: (InstalledPack) -> ValhallaEngine) {
             try {
                 e.close()
             } catch (_: Exception) {
+            } catch (_: LinkageError) {
             }
         }
     }

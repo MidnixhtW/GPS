@@ -105,6 +105,23 @@ class PackStoreTest {
         assertTrue(s.unconfirmed().isEmpty())
     }
 
+    @Test fun confirmCanMarkAVersionRoutingBroken() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        assertFalse(s.hasPrevious("georgia"))
+        s.confirm("georgia", routingBroken = true)
+        assertTrue(s.current("georgia")!!.routingBroken)
+        assertTrue(s.installed().single().routingBroken)
+        assertTrue(s.unconfirmed().isEmpty())
+        // A new version starts unmarked, and confirming it normally clears the mark.
+        s.commit("georgia", "2027-02-02", stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2))), sig)
+        assertTrue(s.hasPrevious("georgia"))
+        assertFalse(s.current("georgia")!!.routingBroken)
+        s.confirm("georgia")
+        assertFalse(s.current("georgia")!!.routingBroken)
+        assertFalse(s.hasPrevious("georgia"))
+    }
+
     @Test fun unconfirmedListsCommittedButUncheckedPacks() {
         val s = store()
         s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)

@@ -16,6 +16,12 @@ import kotlin.time.Duration.Companion.seconds
 class OutsideMapsException : IOException("this trip goes outside the maps on this phone")
 
 /**
+ * [pack] holds the trip but can't route on this phone (its probe failed at install, [InstalledPack.routingBroken], or
+ * the engine didn't load), and no full server covers the start. Nothing was sent.
+ */
+class LocalRoutingUnavailableException(val pack: InstalledPack) : IOException("on-device routing unavailable for ${pack.id}")
+
+/**
  * Picks, per request, where a route comes from (spec §7.3): the pack's engine on the phone, a full server, or
  * neither ([OutsideMapsException], nothing sent). Reroutes and faster-route checks go through here too, with the
  * current position first, so a trip that drifts out of a pack falls back to a server only if one covers it, and a
@@ -37,12 +43,23 @@ class SwitchingRouteProvider(
     override suspend fun getRoutes(userLocation: UserLocation, waypoints: List<Waypoint>): List<Route> {
         val points = listOf(LatLng(userLocation.coordinates.lat, userLocation.coordinates.lng)) +
             waypoints.map { LatLng(it.coordinate.lat, it.coordinate.lng) }
-        return when (val c = choose(points)) {
-            is RouteChoice.Local -> local(c.pack).getRoutes(userLocation, waypoints)
-            is RouteChoice.Server -> server(c.server).getRoutes(userLocation, waypoints)
+        return route(choose(points), points, userLocation, waypoints, retry = true)
+    }
+
+    private suspend fun route(c: RouteChoice, points: List<LatLng>, at: UserLocation, waypoints: List<Waypoint>, retry: Boolean): List<Route> =
+        when (c) {
+            is RouteChoice.Local -> try {
+                local(c.pack).getRoutes(at, waypoints)
+            } catch (e: EngineUnavailableException) {
+                // The engine just failed to load: choose again without it (a full server, or a clear message).
+                val again = choose(points)
+                if (!retry || again is RouteChoice.Local) throw e
+                route(again, points, at, waypoints, retry = false)
+            }
+            is RouteChoice.Server -> server(c.server).getRoutes(at, waypoints)
+            is RouteChoice.LocalUnavailable -> throw LocalRoutingUnavailableException(c.pack)
             RouteChoice.Outside -> throw OutsideMapsException()
         }
-    }
 
     /** The recalculation floor for a reroute from [here] to [remaining]: 5 s on the phone, else 15 s. */
     fun floorFor(here: LatLng, remaining: List<LatLng>): Duration = floorOf(choose(listOf(here) + remaining))
@@ -53,7 +70,7 @@ class SwitchingRouteProvider(
      */
     fun allowReroute(here: LatLng, remaining: List<LatLng>): Boolean {
         val c = choose(listOf(here) + remaining)
-        if (c == RouteChoice.Outside) return false
+        if (c == RouteChoice.Outside || c is RouteChoice.LocalUnavailable) return false
         val now = nowMs()
         synchronized(lock) {
             val last = lastRerouteMs
@@ -61,6 +78,11 @@ class SwitchingRouteProvider(
             lastRerouteMs = now
             return true
         }
+    }
+
+    /** A new trip: its first reroute isn't held back by the last trip's (which only ever erred on the safe side). */
+    fun newTrip() {
+        synchronized(lock) { lastRerouteMs = null }
     }
 
     companion object {

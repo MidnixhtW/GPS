@@ -114,6 +114,11 @@
     <string name="route_outside_body">Directions keep working there. Reports, traffic and rerouting stop at the edge.</string>
     <string name="add_another_server">Add another server</string>
     <string name="route_error_server">Couldn\'t find a route. %1$s didn\'t answer.</string>
+    <string name="route_error_server_unnamed">Couldn\'t find a route. The server didn\'t answer.</string>
+    <string name="route_error_map">Your %1$s map couldn\'t give directions. Open Maps to update it or download it again.</string>
+    <string name="route_error_map_unnamed">Your map couldn\'t give directions. Open Maps to update it or download it again.</string>
+    <string name="route_error_engine">Directions from your maps aren\'t working on this phone. The map and search still work.</string>
+    <string name="open_maps">Open Maps</string>
     <string name="route_error_none">No route found to this place by car.</string>
     <string name="route_error_approximate">Precise location is off. Turn it on in settings to get directions.</string>
     <string name="route_error_location">Location is off. Turn it on to get directions.</string>

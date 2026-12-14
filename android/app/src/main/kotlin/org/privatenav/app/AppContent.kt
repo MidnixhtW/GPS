@@ -160,6 +160,7 @@ private fun PreviewRoute(graph: AppGraph, router: AppRouter, screen: Screen.Prev
         onBack = { router.back() },
         onAddStop = { router.go(Screen.Search(pickStop = true)) },
         onAddServer = { router.go(Screen.Servers) },
+        onOpenMaps = { router.go(Screen.Maps) },
     )
 }
 

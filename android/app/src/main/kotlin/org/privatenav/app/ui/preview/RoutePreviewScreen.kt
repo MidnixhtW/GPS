@@ -62,6 +62,7 @@ fun RoutePreviewScreen(
     onBack: () -> Unit,
     onAddStop: () -> Unit,
     onAddServer: () -> Unit,
+    onOpenMaps: () -> Unit = {},
 ) {
     val p = LocalPnPalette.current
     val s by vm.state.collectAsState()
@@ -117,7 +118,11 @@ fun RoutePreviewScreen(
                     }
                     s.error?.let { e ->
                         val text = when (e) {
-                            PreviewError.SERVER_DIDNT_ANSWER -> stringResource(R.string.route_error_server, name)
+                            PreviewError.SERVER_DIDNT_ANSWER ->
+                                if (name.isBlank()) stringResource(R.string.route_error_server_unnamed) else stringResource(R.string.route_error_server, name)
+                            PreviewError.MAP_CANT_ROUTE ->
+                                s.outsideMapsName?.let { stringResource(R.string.route_error_map, it) } ?: stringResource(R.string.route_error_map_unnamed)
+                            PreviewError.ENGINE_UNAVAILABLE -> stringResource(R.string.route_error_engine)
                             PreviewError.NO_ROUTE -> stringResource(R.string.route_error_none)
                             PreviewError.OUTSIDE_MAPS -> when {
                                 s.outsideMapsName == null -> stringResource(R.string.route_outside_maps_unnamed)
@@ -131,8 +136,11 @@ fun RoutePreviewScreen(
                                     stringResource(R.string.route_error_location)
                                 }
                         }
-                        val retry = e != PreviewError.NO_ROUTE && e != PreviewError.OUTSIDE_MAPS
-                        Banner(body = text, action = if (retry) stringResource(R.string.try_again) else null, onAction = vm::load)
+                        when (e) {
+                            PreviewError.MAP_CANT_ROUTE -> Banner(body = text, action = stringResource(R.string.open_maps), onAction = onOpenMaps)
+                            PreviewError.NO_ROUTE, PreviewError.OUTSIDE_MAPS, PreviewError.ENGINE_UNAVAILABLE -> Banner(body = text, action = null, onAction = vm::load)
+                            else -> Banner(body = text, action = stringResource(R.string.try_again), onAction = vm::load)
+                        }
                     }
                     if (s.outside) {
                         Banner(

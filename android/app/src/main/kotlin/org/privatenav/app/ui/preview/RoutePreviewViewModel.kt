@@ -26,7 +26,15 @@ import org.privatenav.core.routing.reportsOn
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-enum class PreviewError { SERVER_DIDNT_ANSWER, NO_ROUTE, NO_LOCATION, OUTSIDE_MAPS }
+enum class PreviewError {
+    SERVER_DIDNT_ANSWER, NO_ROUTE, NO_LOCATION, OUTSIDE_MAPS,
+
+    /** On-device routing failed with this map (named in [PreviewUi.outsideMapsName]); points at Maps. */
+    MAP_CANT_ROUTE,
+
+    /** The on-device engine can't run on this phone; no server covers the trip. */
+    ENGINE_UNAVAILABLE,
+}
 
 data class RouteCardUi(
     val minutes: Int,
@@ -48,6 +56,7 @@ data class PreviewUi(
     /** The server whose area the selected route leaves (for "Part of this trip is outside <name>'s area"). */
     val outsideOf: String? = null,
     val error: PreviewError? = null,
+    /** The map named by OUTSIDE_MAPS and MAP_CANT_ROUTE. */
     val outsideMapsName: String? = null,
     val options: RouteOptions = RouteOptions(),
 )
@@ -130,6 +139,13 @@ class RoutePreviewViewModel(
             val packs = graph.packManager.registry.value
             val name = (packs.packAt(from) ?: packs.packs.firstOrNull())?.manifest?.name
             _state.value = _state.value.copy(loading = false, refreshing = false, cards = emptyList(), error = PreviewError.OUTSIDE_MAPS, outsideMapsName = name)
+        } catch (e: org.privatenav.app.routing.LocalRoutingUnavailableException) {
+            // Nothing was sent. A pack that failed its probe at install is the map's fault; otherwise the engine's.
+            if (e.pack.routingBroken) failLocal(e.pack) else fail(PreviewError.ENGINE_UNAVAILABLE)
+        } catch (_: org.privatenav.app.routing.EngineUnavailableException) {
+            fail(PreviewError.ENGINE_UNAVAILABLE)
+        } catch (e: org.privatenav.app.routing.LocalRoutingException) {
+            failLocal(e.pack)
         } catch (_: org.privatenav.app.routing.EngineRouteException) {
             // The on-device engine answered: there is no route (for instance Valhalla's 442).
             fail(PreviewError.NO_ROUTE)
@@ -139,6 +155,13 @@ class RoutePreviewViewModel(
         } catch (_: Exception) {
             fail(PreviewError.SERVER_DIDNT_ANSWER)
         }
+    }
+
+    private fun failLocal(pack: org.privatenav.core.pack.InstalledPack?) {
+        _state.value = _state.value.copy(
+            loading = false, refreshing = false, cards = emptyList(), error = PreviewError.MAP_CANT_ROUTE,
+            outsideMapsName = pack?.manifest?.name,
+        )
     }
 
     private fun fail(e: PreviewError) {
