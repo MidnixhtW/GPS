@@ -8,5 +8,5 @@ neighbors = []
 buffer_km = 1
 camera_alerts = true
 extract = "sample.osm"
-extra_extracts = ["places.osm"]
+extra_extracts = ["places.osm", "search.osm"]
 poly = "sample.poly"

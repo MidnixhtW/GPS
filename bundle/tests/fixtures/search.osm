@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic data written for the Private Nav project: invented places, POIs, addresses and streets for the search builder tests. Not OpenStreetMap data. -->
+<osm version="0.6" generator="private-nav-fixture">
+  <node id="501" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7550" lon="-84.3830">
+    <tag k="place" v="city"/>
+    <tag k="name" v="Fixtureville"/>
+    <tag k="population" v="120000"/>
+  </node>
+  <node id="502" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7420" lon="-84.3980">
+    <tag k="place" v="town"/>
+    <tag k="name" v="Gridtown"/>
+    <tag k="population" v="8000"/>
+  </node>
+  <node id="503" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.9000" lon="-84.6000">
+    <tag k="place" v="hamlet"/>
+    <tag k="name" v="Little Hamlet"/>
+    <tag k="population" v="50"/>
+  </node>
+  <node id="504" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7600" lon="-84.3900">
+    <tag k="place" v="neighbourhood"/>
+    <tag k="name" v="North End"/>
+  </node>
+  <node id="510" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7580" lon="-84.3860">
+    <tag k="amenity" v="hospital"/>
+    <tag k="name" v="Piedmont Hospital"/>
+  </node>
+  <node id="511" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7520" lon="-84.3840">
+    <tag k="amenity" v="restaurant"/>
+    <tag k="name" v="Grid Diner"/>
+    <tag k="addr:city" v="Peachville"/>
+  </node>
+  <node id="512" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7480" lon="-84.3920">
+    <tag k="shop" v="convenience"/>
+    <tag k="name" v="Corner Shop"/>
+  </node>
+  <node id="513" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7540" lon="-84.3810">
+    <tag k="tourism" v="hotel"/>
+    <tag k="name" v="Grid Hotel"/>
+  </node>
+  <node id="514" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7560" lon="-84.3880">
+    <tag k="healthcare" v="clinic"/>
+    <tag k="name" v="Grid Clinic"/>
+  </node>
+  <node id="515" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7530" lon="-84.3870">
+    <tag k="office" v="lawyer"/>
+    <tag k="name" v="Grid Law Office"/>
+  </node>
+  <node id="516" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7610" lon="-84.3800">
+    <tag k="aeroway" v="aerodrome"/>
+    <tag k="name" v="Fixture Field"/>
+  </node>
+  <node id="517" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7505" lon="-84.3800">
+    <tag k="railway" v="station"/>
+    <tag k="name" v="Grid Station"/>
+  </node>
+  <node id="518" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7590" lon="-84.3830">
+    <tag k="historic" v="mill"/>
+    <tag k="name" v="Old Mill"/>
+  </node>
+  <node id="519" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7570" lon="-84.3850">
+    <tag k="amenity" v="bench"/>
+  </node>
+  <node id="520" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7430" lon="-84.3970">
+    <tag k="amenity" v="cafe"/>
+    <tag k="name" v="Gridtown Café"/>
+  </node>
+  <node id="521" version="1" timestamp="2026-12-13T20:00:00Z" lat="34.1000" lon="-84.0000">
+    <tag k="shop" v="fishing"/>
+    <tag k="name" v="Faraway Bait Shop"/>
+  </node>
+  <node id="522" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7545" lon="-84.3845">
+    <tag k="shop" v="yes"/>
+    <tag k="name" v="Mystery Store"/>
+    <tag k="addr:housenumber" v="7"/>
+    <tag k="addr:street" v="Mid St"/>
+  </node>
+  <node id="530" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7570" lon="-84.3820"/>
+  <node id="531" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7570" lon="-84.3800"/>
+  <node id="532" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7590" lon="-84.3800"/>
+  <node id="533" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7590" lon="-84.3820"/>
+  <node id="540" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7501" lon="-84.3875">
+    <tag k="addr:housenumber" v="123"/>
+    <tag k="addr:street" v="South Ave"/>
+  </node>
+  <node id="541" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7501" lon="-84.3865">
+    <tag k="addr:housenumber" v="125"/>
+    <tag k="addr:street" v="South Ave"/>
+  </node>
+  <node id="542" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7552" lon="-84.3872"/>
+  <node id="543" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7552" lon="-84.3868"/>
+  <node id="544" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7556" lon="-84.3868"/>
+  <node id="545" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7556" lon="-84.3872"/>
+  <node id="546" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7552" lon="-84.3832"/>
+  <node id="547" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7552" lon="-84.3828"/>
+  <node id="548" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7556" lon="-84.3828"/>
+  <node id="549" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7556" lon="-84.3832"/>
+  <node id="560" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7470" lon="-84.3930"/>
+  <node id="561" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7470" lon="-84.3770"/>
+  <node id="562" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7630" lon="-84.3770"/>
+  <node id="563" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7630" lon="-84.3930"/>
+  <node id="570" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7480" lon="-84.3780"/>
+  <node id="571" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7500" lon="-84.3780"/>
+  <node id="572" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7560" lon="-84.3780"/>
+  <node id="573" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7620" lon="-84.3780"/>
+  <node id="574" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7410" lon="-84.3995"/>
+  <node id="575" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7440" lon="-84.3995"/>
+  <node id="576" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7465" lon="-84.3900"/>
+  <node id="577" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7465" lon="-84.3880"/>
+  <node id="578" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7455" lon="-84.3950"/>
+  <node id="579" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7455" lon="-84.3780"/>
+  <node id="580" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7620" lon="-84.3950"/>
+  <node id="581" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7620" lon="-84.3790"/>
+  <node id="582" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7610" lon="-84.3950"/>
+  <node id="583" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7610" lon="-84.3900"/>
+  <way id="610" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="570"/>
+    <nd ref="571"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Peachtree St NE"/>
+  </way>
+  <way id="611" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="571"/>
+    <nd ref="572"/>
+    <nd ref="573"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Peachtree St NE"/>
+  </way>
+  <way id="612" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="574"/>
+    <nd ref="575"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Peachtree St NE"/>
+  </way>
+  <way id="613" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="576"/>
+    <nd ref="577"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <way id="614" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="578"/>
+    <nd ref="579"/>
+    <tag k="highway" v="motorway"/>
+    <tag k="ref" v="I 75"/>
+    <tag k="oneway" v="yes"/>
+  </way>
+  <way id="615" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="580"/>
+    <nd ref="581"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="Ponce Ave"/>
+    <tag k="ref" v="GA 78"/>
+  </way>
+  <way id="616" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="582"/>
+    <nd ref="583"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Grid Trail"/>
+  </way>
+  <way id="650" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="560"/>
+    <nd ref="561"/>
+    <nd ref="562"/>
+    <nd ref="563"/>
+    <nd ref="560"/>
+  </way>
+  <way id="651" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="530"/>
+    <nd ref="531"/>
+    <nd ref="532"/>
+    <nd ref="533"/>
+    <nd ref="530"/>
+    <tag k="leisure" v="park"/>
+    <tag k="name" v="Grid Park"/>
+  </way>
+  <way id="652" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="542"/>
+    <nd ref="543"/>
+    <nd ref="544"/>
+    <nd ref="545"/>
+    <nd ref="542"/>
+    <tag k="building" v="yes"/>
+    <tag k="addr:housenumber" v="200"/>
+    <tag k="addr:street" v="Mid St"/>
+  </way>
+  <way id="653" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="546"/>
+    <nd ref="547"/>
+    <nd ref="548"/>
+    <nd ref="549"/>
+    <nd ref="546"/>
+    <tag k="building" v="office"/>
+    <tag k="name" v="Grid Tower"/>
+    <tag k="addr:housenumber" v="300"/>
+    <tag k="addr:street" v="Mid St"/>
+  </way>
+  <relation id="700" version="1" timestamp="2026-12-13T20:00:00Z">
+    <member type="way" ref="650" role="outer"/>
+    <tag k="type" v="boundary"/>
+    <tag k="boundary" v="administrative"/>
+    <tag k="admin_level" v="8"/>
+    <tag k="name" v="Fixtureville"/>
+  </relation>
+</osm>
