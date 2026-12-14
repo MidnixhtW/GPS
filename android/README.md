@@ -49,8 +49,9 @@ Release builds are shrunk with R8 (`app/proguard-rules.pro`) and split per ABI: 
 - "Check automatically" is off by default. When on, `UpdateCheckWorker` runs every 30 days on unmetered Wi-Fi with
   the battery not low, reads only the signed catalog, and offers an update in a notification; it never downloads.
 - First run lists the packs from a snapshot built into the app (`app/src/main/assets/packs-catalog.json`), so
-  choosing one contacts no one; the download reads the source's live catalog first. Refresh the snapshot with
-  `tools/update-catalog.sh <tag> --app-snapshot`.
+  choosing one contacts no one; the download reads the source's live catalog first. **Release step:** refresh the
+  snapshot with `tools/update-catalog.sh <tag> --app-snapshot` before every release (`VERIFY-v2.md`, "Release
+  steps"); its sizes are estimates until then.
 - Release builds trust only the key in `PackKeys.kt`. Until the owner's real key is pasted there (see
   `tools/README.md`), a release build installs packs only from keys the user adds under Settings › Maps ›
   Advanced › Trusted map keys.

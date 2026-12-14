@@ -34,14 +34,15 @@ refuses a pack from another major.minor (`EngineVersions`, `EngineVersionTest`).
 trusting `test-key.json`, and routes way 100 of `bundle/tests/fixtures/sample.osm` end to end through Ferrostar's
 real adapter and the native engine. Expected: the distance is within 5 % of `expected-route.json` (pyvalhalla 3.9.3,
 926 m). `probePassesOnFixture` runs the install check's probe route (spec §7.7) with the real engine.
-`configHasNoTileUrl` reads the written config.
+`configHasNoTileUrl` reads the written config. `closureIsHonouredOnDevice` routes the same trip with a closure
+mid-way and expects the native engine to avoid it (request parity with the server's `exclude_polygons`).
 
 - `:app:compileDebugAndroidTestKotlin`: BUILD SUCCESSFUL in the container, 2026-12-14.
 - `:app:connectedDebugAndroidTest`: **not run** (no device or emulator in the container), 2026-12-14.
 
-| Device | routesOnFixture | probePassesOnFixture | configHasNoTileUrl | Date |
-|---|---|---|---|---|
-| | | | | |
+| Device | routesOnFixture | probePassesOnFixture | configHasNoTileUrl | closureIsHonouredOnDevice | Date |
+|---|---|---|---|---|---|
+| | | | | | |
 
 Also on a device: a trip inside the pack makes no network request (`adb shell dumpsys netstats` or a proxy log), and
 a trip leaving the pack with only a hub saved shows "This trip goes outside your maps…" and sends nothing.
@@ -232,19 +233,39 @@ system pieces (notifications, WorkManager, volume keys).
 Before a 2.0.0 release, on at least one real phone (and the emulators named in §1):
 
 - [ ] §1 valhalla-mobile loads: arm64 and x86_64 emulators, a 16 KB page device, a real mid-range phone.
-- [ ] §2 `LocalRoutingDeviceTest` (fixture route within 5 %, probe, config) and a trip inside the pack with no request.
+- [ ] §2 `LocalRoutingDeviceTest` (fixture route within 5 %, probe, config, closure) and a trip inside the pack with
+  no request.
+- [ ] P2: on a 32-bit x86 emulator (the universal APK leaves out the x86 engine), the map and search work and a route
+  shows "Directions from your maps aren't working on this phone. The map and search still work."; nothing is sent.
+- [ ] P2 deferred: with the device run, try trimming server-only keys from `assets/valhalla-base.json` (`httpd`,
+  the service and `/data/valhalla/...` paths) in `android/tools/make-valhalla-base.sh`; keep only what the native engine
+  still needs to start and route (§1 and §2 must still pass).
 - [ ] §3 Atlanta–Savannah under 4 s and 300 MB; Atlanta–Chattanooga routes.
 - [ ] §4 traffic probe mode per device, ETA change, shortcut edges.
 - [ ] §5 map offline in airplane mode, no bytes in `dumpsys netstats`.
 - [ ] §6 search under 150 ms, the three queries, `LocalSearchDeviceTest`.
-- [ ] §7 download resume, Wi-Fi only, update reuses files, kill and roll back.
+- [ ] §7 download resume, Wi-Fi only, update reuses files, kill and roll back; the download's foreground
+  notification and WorkManager's network constraint on a real network change (P1).
+- [ ] P1: "Import a map file" opens the system file picker (SAF), imports a `.pnpack`, and MapLibre draws the
+  imported `pmtiles://file://` map.
 - [ ] §8 installed app size recorded.
+- [ ] P3: the R8-shrunk release APK's search works (the bundled SQLite driver's JNI survives shrinking; its AAR ships
+  consumer rules, unchecked here).
 - [ ] §9 first run, no hub, add a hub (and the "Report hazard" shortcut appearing and going), What We Send, migration from v1.1, 60-day notice, automatic checks, TalkBack.
 - [ ] v1 and v1.1 checks still to do (`android/README.md`, "Device checks still to do"): first launch without Play
   Services, a real server route with voice and rerouting, voice ducking, TalkBack order while driving, sunlight and
   night legibility, font scaling, the R8 release build at runtime, hands-free keys and the launcher shortcut, the
   heads-up display, camera alerts, the Find sheet, and a network capture (PCAPdroid) showing only the chosen hosts
   plus, during a download or update check, the chosen download source.
+
+## Release steps
+
+Before tagging 2.0.0 (and any later release):
+
+1. Refresh the first-run snapshot from the published catalog: `tools/update-catalog.sh <tag> --app-snapshot`, then
+   commit `android/app/src/main/assets/packs-catalog.json`. Its sizes feed first run's "About 900 MB" and the sheet's
+   free-space line; the download itself always reads the live signed catalog.
+2. Run every device check above.
 
 ## For the real owner (the stand-in can't do these)
 
