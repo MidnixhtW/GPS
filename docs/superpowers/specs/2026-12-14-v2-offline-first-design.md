@@ -340,10 +340,12 @@ The stand-in may not change privacy rules, so this amendment is **pending the re
 - **When you search:** "Nothing leaves this phone." When a pack covers the area, the v1 server row is replaced by this.
 - **When you plan a route:** "Nothing leaves this phone when the trip is inside your maps. Outside them, {server} gets your start, stops and destination." (The second sentence only with a full server.)
 - **To draw the map:** "Nothing leaves this phone." (inside a pack)
-- **To show reports and traffic:** the v1 tile-plus-decoys copy. Only with a hub.
+- **To show reports and traffic:** the v1 tile-plus-decoys copy, plus "The map squares you're looking at go too, for the reports and traffic on them." Only with a hub. (Amended in P6 fix round 1: browsing the map asks the hub for the squares on screen, with no decoys, as v1.1 disclosed under "To draw the map".)
 - **While you drive:** the v1 speed copy. Only with a hub and speeds on.
 - **Never sent:** adds "Your searches and routes, when they're inside your maps."
-- **What the hub could see:** "{hub} sees the reports you send, your votes, and map squares around your route plus random ones. It never gets your searches or routes."
+- **What the hub could see:** "{hub} sees the reports you send, your votes, the map squares you look at, and map squares around your route plus random ones. It never gets your searches or routes." (Amended in P6 fix round 1, for the same reason.)
+- **No map, hub only** (amended in P6 fix round 1): a hub is never searched, routed or asked for map tiles, so those rows read "Nothing is sent."; the hub rows stay. With no map and a full server the screen is v1.1's (plus the download row).
+- **Routes with a full server** (amended in P6 fix round 1): the route row also says "While you drive outside them, it gets your spot again if you leave the route or when the app checks for a faster way." (reroutes and faster-route checks, including a trip that drifts out of the maps).
 
 ### 8.3 Rule-by-rule
 

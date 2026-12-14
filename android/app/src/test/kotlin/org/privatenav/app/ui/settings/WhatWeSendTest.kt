@@ -47,6 +47,8 @@ class WhatWeSendTest {
         "Your saved parking spot. Directions to it are handled like any trip.",
     )
     private val tiles = "Map squares along your route plus a few random ones nearby, so the list doesn't trace where you're going."
+    /** v1.1 disclosed it and it is still true: the hub gets the squares on screen, for their reports and traffic. */
+    private val viewport = "The map squares you're looking at go too, for the reports and traffic on them."
     private val drive = "A piece of road and your speed on it. Each one is sent alone, 30 seconds to 15 minutes later. " +
         "Never the first or last third of a mile of a trip. You can turn this off."
 
@@ -75,14 +77,14 @@ class WhatWeSendTest {
                 "When you search", local,
                 "When you plan a route", routeLocal,
                 "To draw the map", local,
-                "To show reports and traffic", tiles,
+                "To show reports and traffic", "$tiles $viewport",
                 "When you report", "What it is, where (rounded to about 30 feet), and when (rounded to the minute).",
                 "While you drive", drive, "Sharing road speeds is on.",
                 "When you answer \"Still there?\"", "Which report, and your answer.",
             ) + never + listOf(
                 "What the hub could see",
-                "Georgia Community sees the reports you send, your votes, and map squares around your route plus random ones. " +
-                    "It never gets your searches or routes.",
+                "Georgia Community sees the reports you send, your votes, the map squares you look at, and map squares around " +
+                    "your route plus random ones. It never gets your searches or routes.",
                 "Georgia Community says it's set to keep no logs, but whoever runs it could change that. Choose one run by people you trust.",
             ),
             texts(),
@@ -105,7 +107,8 @@ class WhatWeSendTest {
         )
         assertEquals(
             "Nothing leaves this phone when the trip is inside your maps. Outside them, Georgia Community gets your start, stops " +
-                "and destination. So does a tap on \"Route with Georgia Community instead\".",
+                "and destination. While you drive outside them, it gets your spot again if you leave the route or when the app " +
+                "checks for a faster way. So does a tap on \"Route with Georgia Community instead\".",
             t[t.indexOf("When you plan a route") + 1],
         )
         // The optional server search is only ever a tap, and the screen says what it sends.
@@ -114,11 +117,56 @@ class WhatWeSendTest {
             t[t.indexOf("When you search") + 1],
         )
         assertEquals(
-            "Georgia Community sees the reports you send, your votes, and map squares around your route plus random ones. " +
-                "For trips outside your maps it also sees your route requests, and it sees a search only when you tap to send it.",
+            "Georgia Community sees the reports you send, your votes, the map squares you look at, and map squares around your " +
+                "route plus random ones. For trips outside your maps it also sees your route requests, and it sees a search only " +
+                "when you tap to send it.",
             t[t.indexOf("What the server could see") + 1],
         )
         compose.onNodeWithText("To match your speed to a road, which map squares you drive through.", substring = true).assertExists()
+    }
+
+    /** Trips outside the maps go only to full servers; reports and traffic to every saved server (review Minor 4). */
+    @Test fun packHubPlusOtherFullServerNamesEachForWhatItGets() {
+        show(listOf(hub, WwsServer("Tri-County Nav", "tri.example.org", logsOff = true, full = true)))
+        assertEquals(
+            "Your map, searches and routes stay on this phone while you're inside your maps. Reports and traffic go to " +
+                "Georgia Community (georgia.privatenav.example), Tri-County Nav (tri.example.org). Trips outside your maps go to " +
+                "Tri-County Nav (tri.example.org).",
+            texts()[1],
+        )
+    }
+
+    /**
+     * No map yet and only a hub (for instance while the first download waits for Wi-Fi): a hub is never searched,
+     * routed or asked for map tiles, so those rows say nothing is sent; it gets reports and the squares on screen.
+     */
+    @Test fun noPackHubOnly() {
+        show(listOf(hub), packName = null)
+        assertEquals(
+            listOf(
+                "What We Send",
+                "Only reports go to Georgia Community (georgia.privatenav.example). Search, routes and the map need a map on this " +
+                    "phone or a full server, so nothing is sent for them.",
+                "When you download or update a map", "GitHub sees your internet address, which map and when. Nothing about your trips.",
+                "When you search", "Nothing is sent.",
+                "When you plan a route", "Nothing is sent.",
+                "To draw the map", "Nothing is sent.",
+                "To show reports", "$tiles The map squares you're looking at go too, for the reports on them.",
+                "When you report", "What it is, where (rounded to about 30 feet), and when (rounded to the minute).",
+                "When you answer \"Still there?\"", "Which report, and your answer.",
+                "Never sent",
+                "Your name, phone number or email. There is no account.",
+                "Any ID for you or this phone.",
+                "Your trip history. The app doesn't keep one.",
+                "Anything to advertisers, analytics or Google.",
+                "Your saved parking spot. Directions to it are handled like any trip.",
+                "What the hub could see",
+                "Georgia Community sees the reports you send, your votes, the map squares you look at, and map squares around " +
+                    "your route plus random ones. It never gets your searches or routes.",
+                "Georgia Community says it's set to keep no logs, but whoever runs it could change that. Choose one run by people you trust.",
+            ),
+            texts(),
+        )
     }
 
     /** No map installed: the v1.1 screen, plus the always-shown download row (spec §8.2). */

@@ -20,8 +20,9 @@ Hazard reports and live traffic are optional and come from a hub you choose.
   starts (or turns on: "Check automatically" is off by default).
 - **The download source** (GitHub by default, or a mirror or a hub's copy the user picks) sees the phone's internet
   address, which map, and when. The app says so before the first contact. "Import a map file" avoids it entirely.
-- **A hub**, if the user adds one: the reports they send, their votes, zoom-12 map squares around their route plus
-  random ones, and (if sharing is on) anonymous road speeds. Never searches or routes.
+- **A hub**, if the user adds one: the reports they send, their votes, the zoom-12 map squares they look at on the
+  map (for the reports and traffic on them), zoom-12 squares around their route plus random ones, and (if sharing is
+  on) anonymous road speeds. Never searches or routes.
 - **A full server**, if saved: only trips outside the phone's maps, and a search only when the user taps
   "Search {server} instead". Without a map pack the app works exactly as v1.1 did, with one server.
 

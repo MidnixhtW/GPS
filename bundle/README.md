@@ -129,8 +129,8 @@ accounts.
 
 Phones with a map pack (app 2.0) send this server no routes, searches or map
 tiles for trips inside their maps: only reports, "still there?" votes, the
-zoom-12 squares around their route (plus random ones) for reports and traffic,
-and speeds. A route request reaches it only for a trip outside the phone's maps,
+zoom-12 squares around their route (plus random ones) and the squares on
+their screen while they browse the map, for reports and traffic, and speeds. A route request reaches it only for a trip outside the phone's maps,
 and a search only when the user taps "Search {server} instead".
 
 What it keeps: reports and speeds, in the hub's database, for the short

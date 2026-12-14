@@ -435,13 +435,13 @@ Spec §8.2, as the app builds it (`WhatWeSendScreen.kt`, tested state by state i
 >
 > *(no hub)* Your map, searches and routes stay on this phone. The app goes online only when you download or update a map.
 > *(hubs only)* Your map, searches and routes stay on this phone. Reports and traffic go to {hub} ({host}).
-> *(a full server saved)* Your map, searches and routes stay on this phone while you're inside your maps. Reports, traffic and trips outside your maps go to {server} ({host}).
+> *(a full server saved)* Your map, searches and routes stay on this phone while you're inside your maps. Reports, traffic and trips outside your maps go to {server} ({host}). *(hubs and full servers both saved)* Your map, searches and routes stay on this phone while you're inside your maps. Reports and traffic go to {all}. Trips outside your maps go to {full servers}.
 >
 > **When you download or update a map:** {source} sees your internet address, which map (Georgia) and when. Nothing about your trips.
 > **When you search:** Nothing leaves this phone. *(with a full server)* Only a tap on "Search {server} instead" sends what you typed to {server}.
-> **When you plan a route:** Nothing leaves this phone when the trip is inside your maps. *(with a full server)* Outside them, {server} gets your start, stops and destination. So does a tap on "Route with {server} instead".
+> **When you plan a route:** Nothing leaves this phone when the trip is inside your maps. *(with a full server)* Outside them, {server} gets your start, stops and destination. While you drive outside them, it gets your spot again if you leave the route or when the app checks for a faster way. So does a tap on "Route with {server} instead".
 > **To draw the map:** Nothing leaves this phone.
-> **To show reports and traffic** *(with a hub)*: Map squares along your route plus a few random ones nearby, so the list doesn't trace where you're going.
+> **To show reports and traffic** *(with a hub)*: Map squares along your route plus a few random ones nearby, so the list doesn't trace where you're going. The map squares you're looking at go too, for the reports and traffic on them.
 > **When you report** *(with a hub)*: What it is, where (rounded to about 30 feet), and when (rounded to the minute).
 > **While you drive** *(with a hub and Share road speeds on)*: A piece of road and your speed on it. Each one is sent alone, 30 seconds to 15 minutes later. Never the first or last third of a mile of a trip. You can turn this off. *(with a full server)* To match your speed to a road, which map squares you drive through.
 > **When you answer "Still there?"** *(with a hub)*: Which report, and your answer.
@@ -454,9 +454,11 @@ Spec §8.2, as the app builds it (`WhatWeSendScreen.kt`, tested state by state i
 > - Anything to advertisers, analytics or Google.
 > - Your saved parking spot. Directions to it are handled like any trip.
 >
-> **What the hub could see** *(hubs only)*: {hub} sees the reports you send, your votes, and map squares around your route plus random ones. It never gets your searches or routes.
-> **What the server could see** *(a full server saved)*: {server} sees the reports you send, your votes, and map squares around your route plus random ones. For trips outside your maps it also sees your route requests, and it sees a search only when you tap to send it.
+> **What the hub could see** *(hubs only)*: {hub} sees the reports you send, your votes, the map squares you look at, and map squares around your route plus random ones. It never gets your searches or routes.
+> **What the server could see** *(a full server saved)*: {server} sees the reports you send, your votes, the map squares you look at, and map squares around your route plus random ones. For trips outside your maps it also sees your route requests, and it sees a search only when you tap to send it.
 > {name} says it's set to keep no logs, but whoever runs it could change that. Choose one run by people you trust. *(or)* {name} doesn't say its logs are off, so it may keep what it gets from you. Choose one run by people you trust.
+
+With no map and only a hub: "Only reports go to {hub} ({host}). Search, routes and the map need a map on this phone or a full server, so nothing is sent for them."; search, route and map rows read "Nothing is sent."; "To show reports" keeps the route-squares sentence plus "The map squares you're looking at go too, for the reports on them."; no speed row (no road data to match speeds to); the hub rows and "What the hub could see" as above.
 
 Rulings (owner stand-in, logged): the "tap instead" sentences are added so the optional server taps are disclosed where they apply; the parking line changes because with a map, directions to the spot stay on the phone unless the trip leaves the maps; the speed row's "which map squares you drive through" sentence stays only with a full server, because inside a map the road pieces come from the phone.
 
