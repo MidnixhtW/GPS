@@ -17,7 +17,10 @@ jobs:
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
       - name: Check and build
         working-directory: android
-        run: ./gradlew check assembleDebug
-      - name: Check APK permissions
+        # check also builds the unsigned release APK and runs tools/check-apk.sh on it (verifyReleaseApk).
+        run: ./gradlew check assembleDebug assembleRelease
+      - name: Check APKs
         working-directory: android
-        run: tools/check-apk.sh app/build/outputs/apk/debug/app-debug.apk
+        run: |
+          tools/check-apk.sh app/build/outputs/apk/debug/app-universal-debug.apk
+          tools/check-apk.sh app/build/outputs/apk/release/app-universal-release-unsigned.apk

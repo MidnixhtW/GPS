@@ -10,7 +10,12 @@ plugins {
 // One version for the app and core, read from core's CoreVersion so they can't drift.
 val coreVersionName: String = Regex("""NAME = "(\d+\.\d+\.\d+)"""")
     .find(rootProject.file("core/src/main/kotlin/org/privatenav/core/Version.kt").readText())!!.groupValues[1]
-val coreVersionCode: Int = coreVersionName.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000 + b * 100 + c }
+// versionCode = (major * 10_000 + minor * 100 + patch) * 10 + ABI digit. Minor and patch must stay below 100 or two
+// versions would share a code; the build refuses them rather than ship a collision. (Major up to 21_474 fits in an Int.)
+val coreVersionCode: Int = coreVersionName.split('.').map(String::toInt).let { (a, b, c) ->
+    require(b in 0..99 && c in 0..99) { "Version $coreVersionName: minor and patch must be 0-99 for the versionCode scheme." }
+    a * 10_000 + b * 100 + c
+}
 
 // Release signing: android/keystore.properties (gitignored) or PN_* environment variables. With neither,
 // release APKs are built unsigned (the CI case). The key itself never lives in the repository.
@@ -22,13 +27,17 @@ val releaseKey: ReleaseKey? = run {
         val p = Properties().apply { propsFile.inputStream().use { load(it) } }
         val store = p.getProperty("storeFile")?.let { f -> File(f).let { if (it.isAbsolute) it else rootProject.file(f) } }
         if (store != null) {
-            return@run ReleaseKey(store, p.getProperty("storePassword", ""), p.getProperty("keyAlias", ""), p.getProperty("keyPassword", ""))
+            val missing = listOf("storePassword", "keyAlias", "keyPassword").filter { p.getProperty(it).isNullOrEmpty() }
+            if (missing.isNotEmpty()) throw GradleException("keystore.properties: ${missing.joinToString()} is empty.")
+            return@run ReleaseKey(store, p.getProperty("storePassword"), p.getProperty("keyAlias"), p.getProperty("keyPassword"))
         }
     }
     val env = System.getenv()
     val store = env["PN_KEYSTORE"]
     if (store != null) {
-        ReleaseKey(File(store), env["PN_KEYSTORE_PASSWORD"].orEmpty(), env["PN_KEY_ALIAS"].orEmpty(), env["PN_KEY_PASSWORD"].orEmpty())
+        val missing = listOf("PN_KEYSTORE_PASSWORD", "PN_KEY_ALIAS", "PN_KEY_PASSWORD").filter { env[it].isNullOrEmpty() }
+        if (missing.isNotEmpty()) throw GradleException("PN_KEYSTORE is set but ${missing.joinToString()} is empty.")
+        ReleaseKey(File(store), env["PN_KEYSTORE_PASSWORD"]!!, env["PN_KEY_ALIAS"]!!, env["PN_KEY_PASSWORD"]!!)
     } else {
         null
     }
@@ -116,7 +125,8 @@ val copyCommunityList by tasks.registering(CopyCommunityList::class) {
     source.set(rootProject.layout.projectDirectory.file("../servers/community.json"))
 }
 
-// Per-ABI version codes: base * 10 + ABI digit (universal 0, armeabi-v7a 1, arm64-v8a 2, x86_64 3).
+// Per-ABI version codes: base * 10 + ABI digit (universal 0, armeabi-v7a 1, arm64-v8a 2, x86_64 3). The universal
+// APK is deliberately the lowest code of a version, so a store or updater prefers the matching ABI APK.
 val abiDigit = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
 
 androidComponents {
@@ -167,7 +177,8 @@ val forbiddenGroups = listOf(
     "com.google.android.gms", "com.google.firebase", "com.google.android.play",
     "com.google.android.datatransport", "com.crashlytics", "io.sentry", "com.bugsnag",
     "com.mapbox", "com.facebook", "com.amplitude", "com.segment", "com.appsflyer",
-    "com.adjust", "io.branch",
+    "com.adjust", "io.branch", "ch.acra", "org.acra", "com.huawei.hms", "com.google.mlkit",
+    "com.google.android.ump", "io.opentelemetry", "com.datadoghq", "com.newrelic",
 )
 val forbiddenModules = listOf("com.stadiamaps.ferrostar:google-play-services")
 
@@ -190,4 +201,22 @@ val verifyNoTrackers by tasks.registering {
     }
 }
 
-tasks.named("check") { dependsOn(verifyNoTrackers) }
+// The module check above can't see trackers shaded or vendored into an allowed library, or added as files. So the
+// release APK itself is also checked: permissions, exported components and a dex package scan (tools/check-apk.sh).
+val verifyReleaseApk by tasks.registering {
+    group = "verification"
+    description = "Runs tools/check-apk.sh on the universal release APK (permissions, exports, dex package scan)."
+    dependsOn("assembleRelease")
+    val script = rootProject.file("tools/check-apk.sh")
+    val apkDir = layout.buildDirectory.dir("outputs/apk/release")
+    doLast {
+        val apk = apkDir.get().asFile.listFiles().orEmpty().filter { it.name.startsWith("app-universal-release") && it.name.endsWith(".apk") }
+            .maxByOrNull { it.lastModified() } ?: throw GradleException("No universal release APK in ${apkDir.get().asFile}")
+        val proc = ProcessBuilder("bash", script.path, apk.path).redirectErrorStream(true).start()
+        val out = proc.inputStream.bufferedReader().readText()
+        if (proc.waitFor() != 0) throw GradleException("check-apk.sh failed for ${apk.name}:\n$out")
+        logger.lifecycle("verifyReleaseApk: ${apk.name} ${out.trim()}")
+    }
+}
+
+tasks.named("check") { dependsOn(verifyNoTrackers, verifyReleaseApk) }

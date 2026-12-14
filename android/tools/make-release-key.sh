@@ -3,6 +3,7 @@
 # Usage: tools/make-release-key.sh <directory outside the repo>
 # keytool prompts for the passwords; none are passed on the command line.
 set -euo pipefail
+umask 077   # the directory and keystore are private from the moment they exist
 dir="${1:?usage: make-release-key.sh <directory outside the repo>}"
 mkdir -p "$dir"
 dir="$(cd "$dir" && pwd -P)"
