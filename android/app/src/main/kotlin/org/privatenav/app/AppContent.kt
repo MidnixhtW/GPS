@@ -76,6 +76,7 @@ private fun ScreenContent(graph: AppGraph, router: AppRouter, screen: Screen) {
         Screen.Maps -> MapsScreen(
             mapsVm(graph), onBack = { router.back() }, onDetails = { router.go(Screen.PackDetails(it)) },
             onSource = { router.go(Screen.PackSource) }, onTrustedKeys = { router.go(Screen.TrustedKeys) },
+            checkOnOpen = { graph.checkMapsOnOpen.also { graph.checkMapsOnOpen = false } },
         )
         is Screen.PackDetails -> PackDetailsScreen(mapsVm(graph), screen.id, onBack = { router.back() })
         Screen.PackSource -> SourceScreen(mapsVm(graph), onBack = { router.back() })
@@ -127,6 +128,7 @@ private fun MapRoute(graph: AppGraph, router: AppRouter) {
         onLocate = { mapState.recenter(isNavigating = false) },
         onResume = { vm.resume()?.let { router.go(Screen.Preview(it)) } },
         onParkingDirections = { router.go(Screen.Preview(it)) },
+        onOpenMaps = { graph.checkMapsOnOpen = true; router.go(Screen.Maps) },
         overlay = { ReportSheet(reportState, vm.report::choose, vm.report::cancel, vm.report::undo, driving = false) },
         reportHidden = reportState.hidesReportButton(),
         onScrim = if (reportState is ReportFlowState.Choosing) vm.report::cancel else null,

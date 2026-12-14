@@ -121,6 +121,77 @@ class MapViewModelTest {
         assertEquals("Georgia Community", vm.state.value.serverName)
     }
 
+    // --- notices (spec §10, §6.6) -------------------------------------------------------------------
+
+    private fun MapViewModel.notice(): MapNotice? = state.value.notice
+
+    /** A v1.1 user: onboarded, servers saved, no map, card not shown yet. */
+    @Test fun migrationCardOnceForV11Users() {
+        runBlocking {
+            graph.settingsStore.update { it.copy(onboarded = true) }
+            graph.serverRepository.add(testServer(base = hub.base), makePrimary = true)
+        }
+        val vm = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        awaitTrue { vm.notice() != null }
+        assertEquals(MapNotice.Migration("Georgia"), vm.notice())
+        // Shown once: the next start of the map doesn't show it again, whatever the user did.
+        awaitTrue { graph.settings.value.migrationCardShown }
+        assertTrue(hub.paths.toString(), hub.paths.none { it.contains("pack") })
+        vm.dismissNotice()
+        assertNull(vm.notice())
+        val again = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        pass(200)
+        assertNull(again.notice())
+    }
+
+    @Test fun migrationCardNotForFreshInstalls() {
+        // A fresh v2 install goes through first run, which offers maps itself; finishing it marks the card done.
+        val router = org.privatenav.app.AppRouter(org.privatenav.app.Screen.Welcome)
+        val onboarding = org.privatenav.app.ui.onboarding.OnboardingViewModel(graph, router)
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base), makePrimary = true) }
+        onboarding.finish()
+        awaitTrue { graph.settings.value.onboarded }
+        assertTrue(graph.settings.value.migrationCardShown)
+        val vm = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        pass(200)
+        assertNull(vm.notice())
+    }
+
+    @Test fun migrationCardNotWithAMap() {
+        runBlocking { graph.settingsStore.update { it.copy(onboarded = true) } }
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base), makePrimary = true) }
+        installPack()
+        val vm = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        pass(200)
+        assertNull(vm.notice())
+    }
+
+    @Test fun staleNoticeAfter60Days() {
+        val built = java.time.Instant.parse("2027-01-02T04:40:00Z").toEpochMilli()
+        var now = built + 59L * 86_400_000
+        val g = testGraph(nowMs = { now })
+        runBlocking { g.settingsStore.update { it.copy(onboarded = true, migrationCardShown = true) } }
+        val fx = org.privatenav.core.testing.FixturePacks()
+        org.privatenav.app.testing.installFixturePack(g.packManager.store, fx)
+        runBlocking { g.packManager.startUp() }
+        awaitTrue { g.packManager.registry.value.packs.isNotEmpty() }
+
+        val early = MapViewModel(g, debounceMs = 50, toastMs = 60_000)
+        pass(200)
+        assertNull("59 days old: no notice", early.notice())
+
+        now = built + 61L * 86_400_000
+        val late = MapViewModel(g, debounceMs = 50, toastMs = 60_000)
+        awaitTrue { late.notice() != null }
+        assertEquals(MapNotice.Stale("Georgia", "January"), late.notice())
+        awaitTrue { g.settings.value.staleNoticeShownFor == "georgia@2027-01-02" }
+
+        // Once per version: the same map doesn't get it again.
+        val again = MapViewModel(g, debounceMs = 50, toastMs = 60_000)
+        pass(200)
+        assertNull(again.notice())
+    }
+
     @Test fun trafficUsesSegmentsAndSpeeds() {
         hub.answer = { r -> if (r.url.encodedPath.startsWith("/segments/")) reply(404) else reply(200, "[]") }
         val vm = vm(segments = true)

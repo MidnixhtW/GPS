@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -69,8 +70,17 @@ sealed interface MapsEvent {
 }
 
 @Composable
-fun MapsScreen(vm: MapsViewModel, onBack: () -> Unit, onDetails: (String) -> Unit, onSource: () -> Unit, onTrustedKeys: () -> Unit) {
+fun MapsScreen(
+    vm: MapsViewModel,
+    onBack: () -> Unit,
+    onDetails: (String) -> Unit,
+    onSource: () -> Unit,
+    onTrustedKeys: () -> Unit,
+    /** Opened from a map notice's "Get the map" or "Check for updates": start that at once (sheet first if needed). */
+    checkOnOpen: () -> Boolean = { false },
+) {
     val ui by vm.state.collectAsState()
+    LaunchedEffect(Unit) { if (checkOnOpen()) vm.getMaps() }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(vm::import) }
     MapsContent(ui) { e ->
         when (e) {
@@ -87,7 +97,7 @@ fun MapsScreen(vm: MapsViewModel, onBack: () -> Unit, onDetails: (String) -> Uni
             is MapsEvent.Details -> onDetails(e.id)
             is MapsEvent.Delete -> vm.delete(e.pack)
             is MapsEvent.WifiOnly -> vm.set { it.copy(wifiOnly = e.on) }
-            is MapsEvent.AutoUpdate -> vm.set { it.copy(autoUpdateChecks = e.on) }
+            is MapsEvent.AutoUpdate -> vm.setAutoUpdate(e.on)
             MapsEvent.Source -> { vm.dismissSheet(); onSource() }
             MapsEvent.Import -> { vm.dismissSheet(); picker.launch(arrayOf("application/x-tar", "application/octet-stream")) }
             MapsEvent.TrustedKeys -> onTrustedKeys()
@@ -143,7 +153,7 @@ fun MapsContent(ui: MapsUi, on: (MapsEvent) -> Unit) {
 
             Section(stringResource(R.string.maps_title))
             SwitchRow(stringResource(R.string.maps_wifi_only), ui.wifiOnly, { on(MapsEvent.WifiOnly(it)) }, sub = stringResource(R.string.maps_wifi_only_sub))
-            SwitchRow(stringResource(R.string.maps_auto), ui.autoUpdate, { on(MapsEvent.AutoUpdate(it)) }, sub = stringResource(R.string.maps_auto_sub))
+            SwitchRow(stringResource(R.string.maps_auto), ui.autoUpdate, { on(MapsEvent.AutoUpdate(it)) }, sub = stringResource(R.string.maps_auto_sub, ui.sourceLabel))
             NavRow(stringResource(R.string.maps_source), ui.sourceLabel) { on(MapsEvent.Source) }
             NavRow(stringResource(R.string.maps_import), stringResource(R.string.maps_import_sub)) { on(MapsEvent.Import) }
 

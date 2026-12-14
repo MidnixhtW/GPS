@@ -113,6 +113,40 @@ class MapScreenTest {
         compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()
     }
 
+    @Test fun migrationCardCopyAndButtons() {
+        var get = 0
+        var dismissed = 0
+        compose.setContent {
+            PrivateNavTheme(false) {
+                MapContent(
+                    state = base.copy(notice = MapNotice.Migration("Georgia")), map = { Box(it.testTag("map")) }, nowMinute = 1_012,
+                    onNoticeAction = { get++ }, onNoticeDismiss = { dismissed++ },
+                )
+            }
+        }
+        compose.onNodeWithText("Maps can now run on this phone. Download the Georgia map so your searches and routes stay here.").assertIsDisplayed()
+        compose.onNodeWithText("Get the map").performClick()
+        compose.onNodeWithText("Not now").performClick()
+        assertEquals(1, get)
+        assertEquals(1, dismissed)
+    }
+
+    @Test fun staleNoticeCopyAndButtons() {
+        var check = 0
+        compose.setContent {
+            PrivateNavTheme(false) {
+                MapContent(
+                    state = base.copy(packName = "Georgia", notice = MapNotice.Stale("Georgia", "January")), map = { Box(it.testTag("map")) },
+                    nowMinute = 1_012, onNoticeAction = { check++ },
+                )
+            }
+        }
+        compose.onNodeWithText("Your Georgia map is from January.").assertIsDisplayed()
+        compose.onNodeWithText("Not now").assertHasClickAction()
+        compose.onNodeWithText("Check for updates").performClick()
+        assertEquals(1, check)
+    }
+
     @Test fun reportShownInside() {
         show()
         compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()

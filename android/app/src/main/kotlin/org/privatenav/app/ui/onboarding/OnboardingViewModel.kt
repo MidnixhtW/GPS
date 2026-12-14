@@ -225,7 +225,8 @@ class OnboardingViewModel(private val graph: AppGraph, private val router: AppRo
 
     fun finish() {
         viewModelScope.launch {
-            graph.settingsStore.update { it.copy(onboarded = true, shareSpeeds = _shareSpeeds.value) }
+            // First run offered maps itself, so the v1.1 migration card is not for this install (spec §10).
+            graph.settingsStore.update { it.copy(onboarded = true, shareSpeeds = _shareSpeeds.value, migrationCardShown = true) }
         }
         router.replaceAll(Screen.Map)
     }

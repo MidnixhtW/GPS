@@ -126,6 +126,8 @@ class A11yFixtures : java.io.Closeable {
         "map-details" to { MapContent(state = mapState.copy(selected = crash), map = { Box(it) }, nowMinute = 1_012) },
         "map-pack-hub" to { MapContent(state = mapState.copy(packName = "Georgia"), map = { Box(it) }, nowMinute = 1_012) },
         "map-pack-no-hub" to { MapContent(state = mapState.copy(packName = "Georgia", serverName = null, hubConfigured = false), map = { Box(it) }, nowMinute = 1_012) },
+        "map-notice" to { MapContent(state = mapState.copy(notice = org.privatenav.app.ui.map.MapNotice.Migration("Georgia")), map = { Box(it) }, nowMinute = 1_012) },
+        "map-stale" to { MapContent(state = mapState.copy(packName = "Georgia", notice = org.privatenav.app.ui.map.MapNotice.Stale("Georgia", "January")), map = { Box(it) }, nowMinute = 1_012) },
         "search" to { SearchScreen(search, onBack = {}) },
         "preview" to { RoutePreviewScreen(preview, map = { Box(it) }, onBack = {}, onAddStop = {}, onAddServer = {}) },
         "settings" to { SettingsScreen(settings, {}, {}, {}) },

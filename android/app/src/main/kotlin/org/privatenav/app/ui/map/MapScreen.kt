@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -70,6 +71,8 @@ fun MapScreen(
     reportHidden: Boolean = false,
     onScrim: (() -> Unit)? = null,
     onParkingDirections: (org.privatenav.core.places.Place) -> Unit = {},
+    /** "Get the map" or "Check for updates" on a notice: opens Settings › Maps and starts it there. */
+    onOpenMaps: () -> Unit = {},
 ) {
     val state by vm.state.collectAsState()
     val context = LocalContext.current
@@ -112,7 +115,46 @@ fun MapScreen(
         onCloseParking = vm::closeParking,
         onForgetParking = vm::forgetParking,
         onParkingDirections = { vm.parkingDirections()?.let(onParkingDirections) },
+        onNoticeAction = { vm.dismissNotice(); onOpenMaps() },
+        onNoticeDismiss = vm::dismissNotice,
     )
+}
+
+/** The migration card and the 60-day notice (design §13): one sentence, "Not now" and the action. */
+@Composable
+private fun NoticeCard(notice: MapNotice, onAction: () -> Unit, onDismiss: () -> Unit) {
+    val p = LocalPnPalette.current
+    val (text, region, action) = when (notice) {
+        is MapNotice.Migration -> Triple(
+            stringResource(R.string.notice_migration, notice.mapName), stringResource(R.string.notice_migration_region),
+            stringResource(R.string.notice_get_map),
+        )
+        is MapNotice.Stale -> Triple(
+            stringResource(R.string.notice_stale, notice.mapName, notice.month), stringResource(R.string.notice_stale_region),
+            stringResource(R.string.maps_check_updates),
+        )
+    }
+    Surface(
+        color = p.surface,
+        contentColor = p.onSurface,
+        shape = RoundedCornerShape(12.dp),
+        shadowElevation = 4.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).semantics { paneTitle = region },
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text, style = PnType.body)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.not_now), style = PnType.label)
+                }
+                if (notice is MapNotice.Migration) {
+                    org.privatenav.app.ui.components.PrimaryButton(action, onAction)
+                } else {
+                    org.privatenav.app.ui.components.SecondaryButton(action, onAction)
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -138,6 +180,9 @@ fun MapContent(
     onCloseParking: () -> Unit = {},
     onForgetParking: () -> Unit = {},
     onParkingDirections: () -> Unit = {},
+    /** A notice's action ("Get the map", "Check for updates") and its "Not now". */
+    onNoticeAction: () -> Unit = {},
+    onNoticeDismiss: () -> Unit = {},
 ) {
     val p = LocalPnPalette.current
     Box(Modifier.fillMaxSize()) {
@@ -187,6 +232,7 @@ fun MapContent(
             } else if (selected != null) {
                 ReportDetailsSheet(selected, nowMinute, own = selected.id in state.ownIds, onVote = onVote, onClose = { onSelect(null) })
             } else {
+                state.notice?.let { NoticeCard(it, onNoticeAction, onNoticeDismiss) }
                 if (spot != null) {
                     ParkingBadge(onParking, Modifier.align(Alignment.End).padding(horizontal = 12.dp))
                 }

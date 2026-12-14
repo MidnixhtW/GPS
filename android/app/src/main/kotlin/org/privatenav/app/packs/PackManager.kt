@@ -101,8 +101,58 @@ class PackManager(
     private val mobile = ConcurrentHashMap<String, Boolean>()
 
     /** From settings.packSourceUrl; GitHub when unset (or when the saved URL is no longer acceptable). */
-    fun source(): PackSource =
-        settings.value.packSourceUrl?.let { PackSource.custom(it, allowCleartextLocal) } ?: PackSource.GITHUB
+    fun source(): PackSource = source(settings.value)
+
+    /** The source [s] names (see [source]). */
+    fun source(s: Settings): PackSource =
+        s.packSourceUrl?.let { PackSource.custom(it, allowCleartextLocal) } ?: PackSource.GITHUB
+
+    /**
+     * "Check automatically" (spec §6.6, off by default): a periodic check every 30 days on unmetered Wi-Fi with the
+     * battery not low, scheduled only while [Settings.autoUpdateChecks] is on and the current source's sheet was
+     * accepted; otherwise any scheduled check is cancelled. Scheduling contacts no one.
+     */
+    fun syncUpdateChecks(s: Settings) {
+        val on = s.autoUpdateChecks && source(s).catalogUrl.toString() in s.disclosedSources
+        try {
+            val wm = workManager()
+            if (on) {
+                val req = androidx.work.PeriodicWorkRequestBuilder<UpdateCheckWorker>(UPDATE_DAYS, java.util.concurrent.TimeUnit.DAYS)
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+                    .build()
+                wm.enqueueUniquePeriodicWork(UpdateCheckWorker.WORK, androidx.work.ExistingPeriodicWorkPolicy.KEEP, req)
+            } else {
+                wm.cancelUniqueWork(UpdateCheckWorker.WORK)
+            }
+        } catch (_: IllegalStateException) {
+            // WorkManager not set up (unit tests without it): nothing to schedule or cancel.
+        }
+    }
+
+    /**
+     * The scheduled check: reads the current source's signed catalog and returns the installed packs' newer versions.
+     * Nothing when the setting is off or the source's sheet wasn't accepted (no contact then). Never downloads.
+     */
+    suspend fun backgroundUpdateCheck(): List<CatalogEntry> {
+        val s = settingsStore.current()
+        if (!s.autoUpdateChecks) return emptyList()
+        val src = source(s)
+        if (src.catalogUrl.toString() !in s.disclosedSources) return emptyList()
+        val entries = try {
+            installer.catalog(src).packs.also { _catalog.value = it }
+        } catch (e: Exception) {
+            // Offline, a bad signature, a broken list: try again at the next period.
+            if (e is CancellationException) throw e
+            return emptyList()
+        }
+        settingsStore.update { it.copy(packsCheckedAt = System.currentTimeMillis()) }
+        return registry.value.packs.mapNotNull { p ->
+            entries.firstOrNull { it.id == p.id && org.privatenav.core.pack.PackFormat.compareVersions(it.version, p.version) > 0 }
+        }
+    }
+
+    /** The saved settings, read from disk (not the in-memory copy, which may not have loaded yet). */
+    suspend fun currentSettings(): Settings = settingsStore.current()
 
     fun needsDisclosure(source: PackSource): Boolean = source.catalogUrl.toString() !in settings.value.disclosedSources
 
@@ -379,6 +429,8 @@ class PackManager(
 
     companion object {
         const val TAG = "pack"
+        /** "Once a month" (spec §6.6). */
+        const val UPDATE_DAYS = 30L
         fun workName(id: String) = "pack-$id"
     }
 }

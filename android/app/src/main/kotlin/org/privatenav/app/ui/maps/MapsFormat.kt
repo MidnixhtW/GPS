@@ -26,6 +26,13 @@ object MapsFormat {
     private fun gb(bytes: Long): String =
         BigDecimal(bytes).divide(BigDecimal(1_000_000_000)).setScale(1, RoundingMode.HALF_UP).toPlainString() + " GB"
 
+    /** "January" for a time in [nowMs]'s year, else "January 2026" (the 60-day notice, spec §6.6). */
+    fun month(time: String, nowMs: Long): String? {
+        val d = parseDate(time) ?: return null
+        val year = Instant.ofEpochMilli(nowMs).atOffset(ZoneOffset.UTC).year
+        return d.format(DateTimeFormatter.ofPattern(if (d.year == year) "MMMM" else "MMMM yyyy", Locale.US))
+    }
+
     /** "January 2, 2027" from a pack version ("2027-01-02" or "2027-01-02-2") or an ISO time. */
     fun date(versionOrTime: String): String = parseDate(versionOrTime)?.format(DATE) ?: versionOrTime
 

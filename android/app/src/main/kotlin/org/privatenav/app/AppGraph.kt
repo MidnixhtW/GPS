@@ -651,6 +651,9 @@ class AppGraph(
         if (packsStarted.compareAndSet(false, true)) scope.launch { packManager.startUp() }
     }
 
+    /** Set by a map notice's action: Settings › Maps starts "Get maps" / "Check for updates" when it opens. */
+    @Volatile var checkMapsOnOpen: Boolean = false
+
     /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
     val endedTrip = MutableStateFlow<List<Place>?>(null)
 
@@ -688,6 +691,18 @@ class AppGraph(
 
     init {
         scope.launch { serverRepository.load() }
+        // "Check automatically": scheduled only while on and its source's sheet is accepted; cancelled when that
+        // changes. At start with it off nothing is touched (a check left over finds the setting off and stops itself).
+        scope.launch {
+            var first = true
+            settingsStore.settings
+                .map { it.autoUpdateChecks && packManager.source(it).catalogUrl.toString() in it.disclosedSources }
+                .distinctUntilChanged()
+                .collect { on ->
+                    if (on || !first) packManager.syncUpdateChecks(settingsStore.current())
+                    first = false
+                }
+        }
         // No hub configured: every pack's live speeds are zeroed, and none are written until a server is added.
         scope.launch {
             serverRepository.registry.collect { reg ->

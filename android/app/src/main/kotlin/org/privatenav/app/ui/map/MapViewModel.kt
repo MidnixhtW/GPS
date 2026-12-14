@@ -26,6 +26,14 @@ import org.privatenav.core.hub.Report
 import org.privatenav.core.speeds.TrafficLine
 import org.privatenav.core.speeds.trafficLines
 
+/** A quiet card above the bottom controls, each shown once; neither contacts anyone by itself. */
+sealed interface MapNotice {
+    /** v1.1 users after the update (spec §10): servers saved, no map yet. */
+    data class Migration(val mapName: String) : MapNotice
+    /** The map is more than 60 days old, computed on the phone (spec §6.6, §7.8). */
+    data class Stale(val mapName: String, val month: String) : MapNotice
+}
+
 data class MapUiState(
     val serverName: String?,
     val reachable: Boolean,
@@ -47,6 +55,7 @@ data class MapUiState(
     val hubConfigured: Boolean = true,
     /** The installed map the chip names ("Georgia map, on this phone"); null with none (the v1 server chip). */
     val packName: String? = null,
+    val notice: MapNotice? = null,
 )
 
 class MapViewModel(
@@ -74,6 +83,7 @@ class MapViewModel(
         val approximate: Boolean = false,
         val position: LatLng? = null,
         val parkingOpen: Boolean = false,
+        val notice: MapNotice? = null,
     )
 
     /** The phone's GPS position while the map is shown; never sent anywhere by this screen. */
@@ -127,6 +137,7 @@ class MapViewModel(
             parkingOpen = l.parkingOpen && parking != null,
             hubConfigured = i.registry.servers.isNotEmpty(),
             packName = packName(reg, lastId, l.position),
+            notice = l.notice,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
 
@@ -161,7 +172,36 @@ class MapViewModel(
         }
     }
 
+    /** "Not now" on a notice (it was already marked shown when it appeared). */
+    fun dismissNotice() {
+        local.value = local.value.copy(notice = null)
+    }
+
+    /** Decides once, from the saved settings (not defaults still loading), whether a notice shows; marks it shown. */
+    private suspend fun pickNotice() {
+        val s = graph.settingsStore.current()
+        if (!s.onboarded) return
+        val reg = graph.packManager.registry.value
+        if (reg.packs.isEmpty()) {
+            if (s.migrationCardShown || s.serverAddresses.isEmpty()) return
+            val name = graph.packSnapshot.firstOrNull()?.name ?: return
+            local.value = local.value.copy(notice = MapNotice.Migration(name))
+            graph.settingsStore.update { it.copy(migrationCardShown = true) }
+            return
+        }
+        val pack = reg.packs.firstOrNull { it.id == s.lastPackId } ?: reg.packs.maxBy { it.manifest.builtAt }
+        val key = "${pack.id}@${pack.version}"
+        if (s.staleNoticeShownFor == key) return
+        val built = runCatching { java.time.Instant.parse(pack.manifest.builtAt).toEpochMilli() }.getOrNull() ?: return
+        val now = graph.nowMs()
+        if (now - built <= STALE_MS) return
+        val month = org.privatenav.app.ui.maps.MapsFormat.month(pack.manifest.builtAt, now) ?: return
+        local.value = local.value.copy(notice = MapNotice.Stale(pack.manifest.name, month))
+        graph.settingsStore.update { it.copy(staleNoticeShownFor = key) }
+    }
+
     init {
+        viewModelScope.launch { pickNotice() }
         // "Trip ended [Resume]" lasts 8 s; after that the trip's stops are dropped from memory too.
         viewModelScope.launch {
             graph.endedTrip.collectLatest { ended ->
@@ -287,5 +327,7 @@ class MapViewModel(
     companion object {
         const val MAX_TRAFFIC_TILES = 16
         const val RESUME_MS = 8_000L
+        /** "More than 60 days old" (spec §6.6). */
+        const val STALE_MS = 60L * 86_400_000
     }
 }

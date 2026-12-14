@@ -99,10 +99,31 @@ class MapsViewModel(
         if (manager.needsDisclosure(manager.source())) local.value = local.value.copy(sheet = sheetFor(null)) else loadList()
     }
 
+    /** "Check automatically" was turned on while the source's sheet wasn't accepted: it waits for the sheet. */
+    private var autoAfterSheet = false
+
+    /**
+     * "Check automatically" (off by default). Turning it on for a source whose sheet wasn't accepted shows the sheet
+     * first; the setting changes only once it is accepted. Scheduling follows the setting (see AppGraph).
+     */
+    fun setAutoUpdate(on: Boolean) {
+        if (on && manager.needsDisclosure(manager.source())) {
+            autoAfterSheet = true
+            local.value = local.value.copy(sheet = sheetFor(null))
+            return
+        }
+        autoAfterSheet = false
+        set { it.copy(autoUpdateChecks = on) }
+    }
+
     /** "See the maps" on the list sheet. */
     fun acceptAndList(): Job = viewModelScope.launch {
         manager.acceptDisclosure(manager.source())
         local.value = local.value.copy(sheet = null)
+        if (autoAfterSheet) {
+            autoAfterSheet = false
+            graph.settingsStore.update { it.copy(autoUpdateChecks = true) }
+        }
         loadList().join()
     }
 
@@ -128,6 +149,7 @@ class MapsViewModel(
     }
 
     fun dismissSheet() {
+        autoAfterSheet = false
         local.value = local.value.copy(sheet = null)
     }
 

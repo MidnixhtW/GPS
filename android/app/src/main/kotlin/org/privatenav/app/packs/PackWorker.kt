@@ -121,10 +121,14 @@ class PackWorker(context: Context, params: WorkerParameters, private val manager
         }
     }
 
-    /** Builds [PackWorker]s with the app's [PackManager]; other worker classes fall back to the default. */
+    /** Builds [PackWorker]s and [UpdateCheckWorker]s with the app's [PackManager]; others fall back to the default. */
     class Factory(private val manager: () -> PackManager) : WorkerFactory() {
         override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters): ListenableWorker? =
-            if (workerClassName == PackWorker::class.java.name) PackWorker(appContext, workerParameters, manager()) else null
+            when (workerClassName) {
+                PackWorker::class.java.name -> PackWorker(appContext, workerParameters, manager())
+                UpdateCheckWorker::class.java.name -> UpdateCheckWorker(appContext, workerParameters, manager())
+                else -> null
+            }
     }
 }
 

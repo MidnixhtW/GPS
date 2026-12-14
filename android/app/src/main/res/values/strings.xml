@@ -385,7 +385,15 @@
     <string name="maps_wifi_only">Wi-Fi only</string>
     <string name="maps_wifi_only_sub">Downloads wait for Wi-Fi.</string>
     <string name="maps_auto">Check automatically</string>
-    <string name="maps_auto_sub">Once a month, on Wi-Fi. Each check tells the download source which map you have.</string>
+    <string name="maps_auto_sub">Once a month on Wi-Fi. Each check tells %1$s your internet address.</string>
+    <string name="update_notification_title">%1$s map update available</string>
+    <string name="update_notification_title_many">Map updates available</string>
+    <string name="update_notification_text">Open Settings › Maps to update. Nothing downloads on its own.</string>
+    <string name="notice_migration">Maps can now run on this phone. Download the %1$s map so your searches and routes stay here.</string>
+    <string name="notice_migration_region">Maps can now run on this phone</string>
+    <string name="notice_get_map">Get the map</string>
+    <string name="notice_stale">Your %1$s map is from %2$s.</string>
+    <string name="notice_stale_region">Map age</string>
     <string name="maps_source">Download source</string>
     <string name="maps_import">Import a map file</string>
     <string name="maps_import_sub">A .pnpack file</string>

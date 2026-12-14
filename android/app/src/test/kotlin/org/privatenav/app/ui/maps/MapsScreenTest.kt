@@ -24,6 +24,7 @@ import org.privatenav.app.a11y.Themed
 import org.privatenav.app.packs.PackJob
 import org.privatenav.app.packs.PackManager
 import org.privatenav.app.testing.awaitTrue
+import org.privatenav.app.testing.pass
 import org.privatenav.app.testing.initTestWorkManager
 import org.privatenav.app.testing.installFixturePack
 import org.privatenav.app.testing.testGraph
@@ -289,6 +290,88 @@ class MapsScreenTest {
         assertEquals(null, vm.state.value.sheet)
         show(vm)
         compose.onNodeWithText("Couldn't start the download. Try again.").assertExists()
+    }
+
+    // --- optional update checks (spec §6.6) ---------------------------------------------------------
+
+    private val wm get() = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
+    private fun updateWork() = wm.getWorkInfosForUniqueWork(org.privatenav.app.packs.UpdateCheckWorker.WORK).get()
+
+    @Test fun autoCheckOffByDefaultNoWorkEnqueued() {
+        useMockSource()
+        runBlocking { graph.packManager.acceptDisclosure(graph.packManager.source()) }
+        pass(300)
+        assertFalse(graph.settings.value.autoUpdateChecks)
+        assertTrue(updateWork().none { !it.state.isFinished })
+        assertEquals(0, web.requestCount)
+    }
+
+    @Test fun autoCheckOnEnqueuesUnmeteredMonthly() {
+        useMockSource()
+        runBlocking { graph.packManager.acceptDisclosure(graph.packManager.source()) }
+        val vm = vm()
+        vm.setAutoUpdate(true)
+        awaitTrue { graph.settings.value.autoUpdateChecks && updateWork().any { !it.state.isFinished } }
+        val w = updateWork().single { !it.state.isFinished }
+        assertEquals(NetworkType.UNMETERED, w.constraints.requiredNetworkType)
+        assertTrue(w.constraints.requiresBatteryNotLow())
+        assertEquals(30L * 86_400_000, w.periodicityInfo!!.repeatIntervalMillis)
+        assertEquals("turning it on contacts no one", 0, web.requestCount)
+        // Off cancels it.
+        vm.setAutoUpdate(false)
+        awaitTrue { !graph.settings.value.autoUpdateChecks && updateWork().all { it.state.isFinished } }
+    }
+
+    @Test fun autoCheckNeedsDisclosedSource() {
+        useMockSource()
+        val vm = vm()
+        show(vm)
+        compose.onNodeWithText("Check automatically").performScrollTo().performClick()
+        compose.waitForIdle()
+        // The sheet first; the setting stays off and nothing is scheduled or fetched until it is accepted.
+        compose.onNodeWithText("Get maps from 127.0.0.1").assertExists()
+        pass(200)
+        assertFalse(graph.settings.value.autoUpdateChecks)
+        assertTrue(updateWork().none { !it.state.isFinished })
+        assertEquals(0, web.requestCount)
+        compose.onNodeWithText("See the maps").performClick()
+        awaitTrue { graph.settings.value.autoUpdateChecks && updateWork().any { !it.state.isFinished } }
+
+        // A later source change that isn't disclosed yet: the scheduled check does nothing and contacts no one.
+        assertTrue(vm.setSource(server.catalogUrl.replace("/packs/", "/mirror/")))
+        awaitTrue { graph.settings.value.packSourceUrl!!.contains("/mirror/") }
+        val before = web.requestCount
+        assertEquals(emptyList<CatalogEntry>(), runBlocking { graph.packManager.backgroundUpdateCheck() })
+        assertEquals(before, web.requestCount)
+    }
+
+    @Test fun autoCheckSubtitleNamesHost() {
+        compose.setContent { Themed { MapsContent(MapsUi(sourceLabel = "GitHub")) {} } }
+        compose.onNodeWithText("Once a month on Wi-Fi. Each check tells GitHub your internet address.").performScrollTo().assertExists()
+    }
+
+    /** The worker reads the catalog and offers the update in a notification; it never downloads on its own. */
+    @Test fun updateCheckOnlyReadsTheCatalogAndNotifies() {
+        useMockSource()
+        installFixturePack(graph.packManager.store, fx, fx.pack(version = "2026-12-01"))
+        runBlocking {
+            graph.packManager.startUp()
+            graph.packManager.acceptDisclosure(graph.packManager.source())
+            graph.settingsStore.update { it.copy(autoUpdateChecks = true) }
+        }
+        awaitTrue { graph.settings.value.autoUpdateChecks && graph.packManager.registry.value.packs.isNotEmpty() }
+        val worker = androidx.work.testing.TestListenableWorkerBuilder<org.privatenav.app.packs.UpdateCheckWorker>(ApplicationProvider.getApplicationContext())
+            .setWorkerFactory(org.privatenav.app.packs.PackWorker.Factory { graph.packManager })
+            .build()
+        assertEquals(androidx.work.ListenableWorker.Result.success(), runBlocking { worker.doWork() })
+        val paths = server.requests.map { it.first }
+        assertTrue(paths.toString(), paths.isNotEmpty() && paths.all { it.startsWith("/packs/catalog") })
+        assertTrue(wm.getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().isEmpty())
+        val nm = ApplicationProvider.getApplicationContext<android.content.Context>().getSystemService(android.app.NotificationManager::class.java)
+        val posted = org.robolectric.Shadows.shadowOf(nm).allNotifications
+        assertEquals(1, posted.size)
+        assertEquals("Georgia map update available", posted.single().extras.getString(android.app.Notification.EXTRA_TITLE))
+        assertEquals("2026-12-01", graph.packManager.registry.value.packs.single().version)
     }
 
     @Test fun whatWeSendHasDownloadRow() {
