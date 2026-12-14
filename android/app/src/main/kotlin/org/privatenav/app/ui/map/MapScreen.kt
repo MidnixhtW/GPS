@@ -228,7 +228,7 @@ fun MapContent(
             overlay()
             val selected = state.selected
             if (spot != null && state.parkingOpen) {
-                ParkingSheet(spot, onForgetParking, onParkingDirections)
+                ParkingSheet(spot, state.parkingNote, onForgetParking, onParkingDirections)
             } else if (selected != null) {
                 ReportDetailsSheet(selected, nowMinute, own = selected.id in state.ownIds, onVote = onVote, onClose = { onSelect(null) })
             } else {

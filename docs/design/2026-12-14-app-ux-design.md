@@ -304,7 +304,7 @@ Spec: `docs/superpowers/specs/2026-12-14-v1.1-upgrade-design.md`. The driving sc
 | Heads-up display | Full screen | Black, mirrored left-right, white arrow 160 dp, distance at twice drive-xl (96 sp), speed, camera line; brightness at maximum | Tap anywhere to leave; brightness returns to the phone's setting |
 | Save parking spot | Arrival card, under Done | Secondary button, 64 dp | Hidden once saved; toast "Parking spot saved on this phone." |
 | Parking badge | Map, above the bottom row; also a "P" symbol at the spot | 56 dp blue "P" sign (white on #1F4FC4) | Shown while a spot is saved (7 days at most) |
-| Parking sheet | Map, bottom | Title, "Saved at 9:55. Stored only on this phone.", "Directions sends it to your server like any destination.", Forget (secondary) and Directions (primary), 56 dp | Forget deletes the file; Directions opens route preview to the spot |
+| Parking sheet | Map, bottom | Title, "Saved at 9:55. Stored only on this phone.", then where Directions goes: "Directions to it stay on this phone inside your maps." (a map holds the spot), "Directions sends it to your server like any destination." (else, with a full server), or nothing (no map there and no full server; v2 P6 fix round 1), Forget (secondary) and Directions (primary), 56 dp | Forget deletes the file; Directions opens route preview to the spot |
 | Settings rows | Settings › Driving | Switch rows with one-line subtitles; "Report type" radio list under Hands-free when on | Camera alerts disabled with the server sentence when the server says no |
 
 ### Interaction rules
@@ -325,7 +325,7 @@ Spec: `docs/superpowers/specs/2026-12-14-v1.1-upgrade-design.md`. The driving sc
 | Outside the area | "You're outside {server}'s area, so there's nothing to show here." |
 | After a choice | "Stop added: Corner Fuel" / "Parking set as your destination" |
 | Camera sign | "Speed camera" / "Red-light camera", "0.2 mi", "Limit 35 mph" |
-| Parking | "Save parking spot", "Parking spot saved on this phone.", "Your parking spot", "Saved at 9:55. Stored only on this phone.", "Directions sends it to your server like any destination.", "Forget", "Directions", "Parking spot forgotten." |
+| Parking | "Save parking spot", "Parking spot saved on this phone.", "Your parking spot", "Saved at 9:55. Stored only on this phone.", "Directions to it stay on this phone inside your maps." or "Directions sends it to your server like any destination.", "Forget", "Directions", "Parking spot forgotten." |
 | Settings | "Camera alerts / Warns you of speed and red-light cameras on your route." · "{server} doesn't offer camera alerts in its area." · "Junction view / Shows the lanes and the road to take before a junction." · "Hands-free report / Press volume down twice, or the headset button, to report while driving. Press again within 5 seconds to cancel." · "Report type" |
 | What We Send | Reports row adds "The same squares bring fuel, charging, parking and cameras along your route." Never sent adds "Your saved parking spot, unless you ask for directions to it. Then it goes to your server like any destination." |
 | Shortcut | "Report hazard" (long: "Report a hazard while driving") |

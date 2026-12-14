@@ -59,9 +59,12 @@ fun ParkingBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Your parking spot / Saved at 9:55. Stored only on this phone. / Directions sends it… [Forget] [Directions]". */
+/**
+ * "Your parking spot / Saved at 9:55. Stored only on this phone. / {note} [Forget] [Directions]". The note says where
+ * Directions goes: "stay on this phone" inside a map, "sends it to your server" otherwise, none with no full server.
+ */
 @Composable
-fun ParkingSheet(spot: ParkingSpot, onForget: () -> Unit, onDirections: () -> Unit, modifier: Modifier = Modifier) {
+fun ParkingSheet(spot: ParkingSpot, note: ParkingNote?, onForget: () -> Unit, onDirections: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPnPalette.current
     val time = android.text.format.DateFormat.getTimeFormat(LocalContext.current).format(java.util.Date(spot.savedMs))
     Surface(
@@ -74,7 +77,11 @@ fun ParkingSheet(spot: ParkingSpot, onForget: () -> Unit, onDirections: () -> Un
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.parking_title), style = PnType.title, modifier = Modifier.semantics { heading() })
             Text(stringResource(R.string.parking_saved_at, time), style = PnType.body, color = p.onSurface2)
-            Text(stringResource(R.string.parking_route_note), style = PnType.body, color = p.onSurface2)
+            when (note) {
+                ParkingNote.ON_PHONE -> R.string.parking_route_note_local
+                ParkingNote.SERVER -> R.string.parking_route_note
+                null -> null
+            }?.let { Text(stringResource(it), style = PnType.body, color = p.onSurface2) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SecondaryButton(stringResource(R.string.parking_forget), onForget, Modifier.weight(1f).heightIn(min = 56.dp))
                 PrimaryButton(stringResource(R.string.parking_directions), onDirections, Modifier.weight(1f).heightIn(min = 56.dp))

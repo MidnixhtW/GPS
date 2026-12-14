@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -115,10 +117,54 @@ class ParkingSpotTest {
         assertEquals(listOf(place), graph.tripStops.value)
     }
 
+    private fun installPack() {
+        org.privatenav.app.testing.installFixturePack(graph.packManager.store, org.privatenav.core.testing.FixturePacks())
+        runBlocking { graph.packManager.startUp() }
+        awaitTrue { graph.packManager.registry.value.packs.isNotEmpty() }
+    }
+
+    /** Minor (P6 review): the sheet says where Directions goes: the phone inside a map, else a full server. */
+    @Test fun noteFollowsWhereDirectionsGo() {
+        graph.saveParking(here)
+        val vm = mapVm()
+        awaitTrue { vm.state.value.parkingSpot != null }
+        awaitTrue { vm.state.value.parkingNote == ParkingNote.SERVER }
+        installPack()
+        awaitTrue { vm.state.value.parkingNote == ParkingNote.ON_PHONE }
+    }
+
+    @Test fun noMapAndOnlyAHubNamesNoServer() {
+        graph.saveParking(here)
+        val info = org.privatenav.app.testing.serverInfo("Georgia Community", hub.base)
+        val hubOnly = org.privatenav.core.server.Server.from(
+            hub.base, info.copy(services = info.services.copy(routing = null, tiles = null, search = null)),
+        )!!
+        runBlocking { graph.serverRepository.add(hubOnly, makePrimary = true) }
+        val vm = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        awaitTrue { vm.state.value.parkingSpot != null && vm.state.value.hubConfigured }
+        Thread.sleep(200)
+        assertNull(vm.state.value.parkingNote)
+    }
+
+    @Test fun sheetShowsTheOnPhoneNoteOrNone() {
+        var note by androidx.compose.runtime.mutableStateOf<ParkingNote?>(ParkingNote.ON_PHONE)
+        compose.setContent {
+            PrivateNavTheme(false) {
+                MapContent(mapState(ParkingSpot(here, now), true).copy(parkingNote = note), map = { Box(it) }, nowMinute = 0L)
+            }
+        }
+        compose.onNodeWithText("Directions to it stay on this phone inside your maps.").assertIsDisplayed()
+        compose.onNodeWithText("Directions sends it to your server like any destination.").assertDoesNotExist()
+        note = null
+        compose.onNodeWithText("Directions to it stay on this phone inside your maps.").assertDoesNotExist()
+        compose.onNodeWithText("your server", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Stored only on this phone.", substring = true).assertIsDisplayed()
+    }
+
     private fun mapState(spot: ParkingSpot?, open: Boolean) = MapUiState(
         serverName = "Georgia Community", reachable = true, hasLocation = true, gpsOn = true, reports = emptyList(),
         traffic = emptyList(), selected = null, ownIds = emptySet(), insideCoverage = true, tripEnded = false, toast = null,
-        parkingSpot = spot, parkingOpen = open,
+        parkingSpot = spot, parkingOpen = open, parkingNote = ParkingNote.SERVER,
     )
 
     @Test fun mapOffersTheSpotToTalkBack() {

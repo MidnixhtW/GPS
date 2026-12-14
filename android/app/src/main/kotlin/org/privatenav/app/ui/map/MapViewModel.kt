@@ -51,12 +51,17 @@ data class MapUiState(
     /** The saved parking spot (this phone only), and whether its sheet is open. */
     val parkingSpot: org.privatenav.core.places.ParkingSpot? = null,
     val parkingOpen: Boolean = false,
+    /** Where Directions to the spot goes, for the sheet's note; null when nothing can route it (no server named). */
+    val parkingNote: ParkingNote? = null,
     /** A server is saved (every saved server is a hub, spec §7.3). Without one: no Report button or traffic (§7.8). */
     val hubConfigured: Boolean = true,
     /** The installed map the chip names ("Georgia map, on this phone"); null with none (the v1 server chip). */
     val packName: String? = null,
     val notice: MapNotice? = null,
 )
+
+/** The parking sheet's note: a map on this phone holds the spot, or Directions sends it to a full server. */
+enum class ParkingNote { ON_PHONE, SERVER }
 
 class MapViewModel(
     private val graph: AppGraph,
@@ -110,6 +115,13 @@ class MapViewModel(
     /** The map under the last fix, else the last one used, else the first installed. */
     private val packs = combine(graph.packManager.registry, graph.settings) { reg, s -> reg to s.lastPackId }
 
+    private fun parkingNote(reg: org.privatenav.core.pack.PackRegistry, servers: org.privatenav.core.server.ServerRegistry, at: LatLng) =
+        when {
+            reg.packAt(at) != null -> ParkingNote.ON_PHONE
+            servers.servingAt(at) != null -> ParkingNote.SERVER
+            else -> null
+        }
+
     private fun packName(reg: org.privatenav.core.pack.PackRegistry, lastId: String?, at: LatLng?): String? =
         (at?.let { reg.packAt(it) } ?: reg.packs.firstOrNull { it.id == lastId } ?: reg.packs.firstOrNull())?.manifest?.name
 
@@ -135,6 +147,7 @@ class MapViewModel(
             approximateOnly = l.approximate,
             parkingSpot = parking,
             parkingOpen = l.parkingOpen && parking != null,
+            parkingNote = parking?.let { parkingNote(reg, i.registry, it.at) },
             hubConfigured = i.registry.servers.isNotEmpty(),
             packName = packName(reg, lastId, l.position),
             notice = l.notice,

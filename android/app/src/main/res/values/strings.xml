@@ -329,6 +329,7 @@
     <string name="parking_title">Your parking spot</string>
     <string name="parking_saved_at">Saved at %1$s. Stored only on this phone.</string>
     <string name="parking_route_note">Directions sends it to your server like any destination.</string>
+    <string name="parking_route_note_local">Directions to it stay on this phone inside your maps.</string>
     <string name="parking_forget">Forget</string>
     <string name="parking_directions">Directions</string>
     <string name="parking_forgotten">Parking spot forgotten.</string>
