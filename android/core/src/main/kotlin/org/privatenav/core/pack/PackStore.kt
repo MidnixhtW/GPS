@@ -117,7 +117,11 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
             ops.write(manifestBytes.inputStream(), File(staging, MANIFEST))
             ops.write(sigBytes.inputStream(), File(staging, SIG))
             manifest.file("style")?.let { style ->
-                if (style.phone) File(staging, style.name).inputStream().use { unpackTar(it, File(staging, "style")) }
+                if (style.phone) {
+                    // A style left half unpacked by an earlier commit that ran out of space is unpacked afresh.
+                    File(staging, "style").deleteRecursively()
+                    File(staging, style.name).inputStream().use { unpackTar(it, File(staging, "style")) }
+                }
             }
             if (target.exists()) target.deleteRecursively()
             move(staging, target)
@@ -142,7 +146,14 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
             writePointer(id, CURRENT, version)
             if (prev != null && old != null && old != prev && old != version) File(packDir(id), old).deleteRecursively()
         } catch (e: Exception) {
-            staging.deleteRecursively()
+            // A file error (most often a full disk) keeps the staged, already verified downloads, so Try again after
+            // freeing space downloads nothing again (final review, P1 M5); the next install's plan re-hashes them,
+            // and cleanStale removes them if no install comes back. Anything else (a bad manifest) frees them.
+            if (e is IOException && e !is PackFormatException && staging.isDirectory) {
+                File(staging, "style").deleteRecursively()
+            } else {
+                staging.deleteRecursively()
+            }
             if (pointer(id, CURRENT) != version) target.deleteRecursively()
             throw e
         }

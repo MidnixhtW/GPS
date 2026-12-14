@@ -217,7 +217,7 @@ class PackStoreTest {
         assertTrue(s.installed().isEmpty())
     }
 
-    @Test fun diskFullDuringCommitRollsBack() {
+    @Test fun diskFullDuringCommitRollsBackAndKeepsTheStaging() {
         var full = false
         val ops = object : FileOps {
             override fun write(input: InputStream, to: File) { if (full) throw IOException("ENOSPC"); FileOps.Real.write(input, to) }
@@ -230,8 +230,11 @@ class PackStoreTest {
         assertThrows(IOException::class.java) { s.commit("georgia", "2027-02-02", m2, sig) }
         assertEquals("2027-01-02", s.current("georgia")!!.version)
         assertArrayEquals(byteArrayOf(1), s.current("georgia")!!.file("tiles").readBytes())
-        assertFalse(File(tmp.root, "packs/georgia/2027-02-02.staging").exists())
+        // The staged download is kept for Try again (final review, P1 M5); nothing is half in place.
+        assertArrayEquals(byteArrayOf(2), File(tmp.root, "packs/georgia/2027-02-02.staging/tiles.pmtiles").readBytes())
         assertFalse(File(tmp.root, "packs/georgia/2027-02-02").exists())
+        full = false
+        assertEquals("2027-02-02", s.commit("georgia", "2027-02-02", m2, sig).version)
     }
 
     @Test fun reusableMatchesByHash() {

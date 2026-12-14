@@ -414,8 +414,11 @@ class PackManager(
             false // job already says RolledBack or Failed
         } catch (e: PackInstallException) {
             _job.value = PackJob.Failed(entry.id, e.reason)
-            // A dropped connection keeps what was fetched for Try again; any other failure frees it.
-            if (e.reason != PackInstallException.Reason.DOWNLOAD) store.discardStaging(entry.id, entry.version)
+            // A dropped connection keeps what was fetched for Try again, and so does a disk that filled up during
+            // commit (the installer already freed a download that ran out of space); any other failure frees it.
+            if (e.reason != PackInstallException.Reason.DOWNLOAD && e.reason != PackInstallException.Reason.NOT_ENOUGH_SPACE) {
+                store.discardStaging(entry.id, entry.version)
+            }
             false
         } catch (e: IOException) {
             _job.value = PackJob.Failed(entry.id, null)

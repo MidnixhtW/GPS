@@ -93,7 +93,18 @@ class PackInstaller(
             throw e
         }
         progress(InstallProgress.Verifying)
-        return parse { store.commit(m.id, m.version, f.bytes, f.sig) }
+        return parse {
+            try {
+                store.commit(m.id, m.version, f.bytes, f.sig)
+            } catch (e: IOException) {
+                // A write or move that failed with the disk nearly full is "not enough space" (spec §7.2), not a
+                // dropped connection. The staged files are kept for Try again (see PackStore.commit).
+                if (e !is PackFormatException && freeBytes() < PackStore.requiredBytes(m, emptySet())) {
+                    throw PackInstallException(Reason.NOT_ENOUGH_SPACE, e)
+                }
+                throw e
+            }
+        }
     }
 
     /**

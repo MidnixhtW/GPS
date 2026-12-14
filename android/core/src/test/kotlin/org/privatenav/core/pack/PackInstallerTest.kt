@@ -132,6 +132,38 @@ class PackInstallerTest {
         assertTrue(File(tmp.root, "packs/georgia").listFiles().orEmpty().none { it.name.endsWith(".staging") })
     }
 
+    /**
+     * Final review, P1 M5: the disk filling up during commit (writing the manifest, unpacking the style, moving into
+     * place) is "not enough space", not "connection dropped", and what was downloaded stays staged, so Try again after
+     * freeing space downloads nothing again.
+     */
+    @Test fun diskFullDuringCommitSaysSoAndKeepsTheDownload() {
+        server.publish(fx, listOf(fx.pack()))
+        var full = true
+        val ops = object : FileOps {
+            override fun write(input: java.io.InputStream, to: File) {
+                if (full && to.name == PackStore.MANIFEST) {
+                    free = 1000
+                    throw java.io.IOException("No space left on device")
+                }
+                FileOps.Real.write(input, to)
+            }
+            override fun copy(from: File, to: File) = from.inputStream().use { write(it, to) }
+        }
+        val st = PackStore(File(tmp.root, "packs"), ops)
+        val inst = PackInstaller(st, { fx.verifier() }, { s -> PackDownloader(packHttpClient(s), st.partialDir) }, { free }, seen)
+        reason(PackInstallException.Reason.NOT_ENOUGH_SPACE) { inst.install(source, inst.catalog(source).packs.single()) }
+        assertTrue("the download stays staged", File(tmp.root, "packs/georgia/2027-01-02.staging").listFiles().orEmpty().isNotEmpty())
+        assertEquals(null, st.current("georgia"))
+        full = false
+        free = Long.MAX_VALUE
+        server.requests.clear()
+        val p = runBlocking { inst.install(source, inst.catalog(source).packs.single()) }
+        assertEquals("nothing downloaded again", emptyList<Pair<String, String?>>(), server.fileRequests())
+        assertEquals("2027-01-02", p.version)
+        assertTrue(File(p.styleDir, "style.json").isFile)
+    }
+
     @Test fun spaceIsCheckedBeforeAnythingIsStaged() = runBlocking {
         val v1 = fx.pack(version = "2027-01-02")
         server.publish(fx, listOf(v1))
