@@ -1,0 +1,7 @@
+# The Georgia pack (spec §6.3): the state plus a 25 km buffer cut from its neighbors' extracts.
+id = "georgia"
+name = "Georgia"
+states = ["georgia"]
+neighbors = ["alabama", "florida", "tennessee", "north-carolina", "south-carolina"]
+buffer_km = 25
+camera_alerts = true

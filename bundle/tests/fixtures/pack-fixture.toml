@@ -1,0 +1,12 @@
+# The fixture pack: built from local files in this folder, never downloaded (plan Task 24).
+# Paths are relative to this file. sample.osm is the street grid; places.osm and search.osm are
+# merged in so the pack's data and search databases have rows.
+id = "fixture"
+name = "Fixture"
+states = ["georgia"]
+neighbors = []
+buffer_km = 1
+camera_alerts = true
+extract = "sample.osm"
+extra_extracts = ["places.osm"]
+poly = "sample.poly"
