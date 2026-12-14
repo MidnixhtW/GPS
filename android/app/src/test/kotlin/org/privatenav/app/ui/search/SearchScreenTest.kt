@@ -1,5 +1,8 @@
 package org.privatenav.app.ui.search
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -35,7 +38,8 @@ class SearchScreenTest {
     private val photon = """{"type":"FeatureCollection","features":[
         {"type":"Feature","geometry":{"type":"Point","coordinates":[-84.3733,33.7851]},"properties":{"name":"Piedmont Park","city":"Atlanta","state":"Georgia"}},
         {"type":"Feature","geometry":{"type":"Point","coordinates":[-86.8,33.5]},"properties":{"name":"Piedmont","state":"Alabama"}}]}"""
-    private val hub = FakeHub { r -> if (r.url.queryParameter("q") == "zzzz") reply(200, """{"type":"FeatureCollection","features":[]}""") else reply(200, photon) }
+    private val hold = java.util.concurrent.CountDownLatch(1)
+    private val hub = FakeHub { r -> if (r.url.queryParameter("q") == "slow") { hold.await(10, java.util.concurrent.TimeUnit.SECONDS); reply(200, photon) } else if (r.url.queryParameter("q") == "zzzz") reply(200, """{"type":"FeatureCollection","features":[]}""") else reply(200, photon) }
     private val graph = testGraph()
     private val router = AppRouter(Screen.Search())
     private lateinit var vm: SearchViewModel
@@ -52,7 +56,24 @@ class SearchScreenTest {
         compose.waitForIdle()
     }
 
-    @After fun close() = hub.close()
+    @After fun close() {
+        hold.countDown()
+        hub.close()
+    }
+
+    /** Owner audit R3: "Searching…" is a polite live region while results load (WCAG 4.1.3). */
+    @Test fun searchingIsAnnouncedPolitely() {
+        show()
+        compose.onNode(hasSetTextAction()).performTextInput("slow")
+        awaitTrue { vm.results.value is SearchUi.Loading }
+        compose.waitForIdle()
+        compose.onNode(hasText("Searching…") and SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            .assertIsDisplayed()
+        hold.countDown()
+        awaitTrue { vm.results.value is SearchUi.Results }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodes(hasText("Searching…")).fetchSemanticsNodes().size)
+    }
 
     @Test fun noteNamesServer() {
         show()

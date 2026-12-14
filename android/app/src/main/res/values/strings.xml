@@ -86,6 +86,7 @@
     <!-- Search -->
     <string name="search_hint">Search for an address or place</string>
     <string name="search_empty">Search for an address or place. Nothing you search is saved.</string>
+    <string name="searching">Searching…</string>
     <string name="search_no_results">No places match \"%1$s\". Check the spelling, or try a nearby street or town.</string>
     <string name="search_note">Searches go to %1$s and nowhere else. Nothing you search is saved.</string>
     <string name="search_offline">Couldn\'t search. %1$s didn\'t answer.</string>

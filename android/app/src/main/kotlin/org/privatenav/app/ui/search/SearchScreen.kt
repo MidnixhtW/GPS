@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,7 +94,11 @@ fun SearchScreen(vm: SearchViewModel, onBack: () -> Unit) {
                         item { Message(stringResource(R.string.search_empty)) }
                     }
                 }
-                SearchUi.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                SearchUi.Loading -> Column {
+                    // The bar is decorative; the words are the status, announced politely (WCAG 4.1.3).
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp).clearAndSetSemantics {})
+                    Message(stringResource(R.string.searching))
+                }
                 is SearchUi.NoResults -> Message(stringResource(R.string.search_no_results, u.query))
                 SearchUi.Offline -> Message(stringResource(R.string.search_offline, name))
                 is SearchUi.Results -> LazyColumn {
