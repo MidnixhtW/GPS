@@ -173,10 +173,19 @@ class SearchScreenTest {
     @Test fun operatorsTypedLocallyNeverCrash() {
         installPack()
         show()
-        for (q in listOf("\"", "*", "-", "NEAR", "AND", "(", "a:b")) {
-            vm.setQuery(q)
-            awaitTrue { vm.results.value is SearchUi.Results || vm.results.value is SearchUi.NoLocalResults }
+        for (q in listOf("\"", "*", "-", "NEAR", "AND", "(", "a:b", "piedmont*", "\"piedmont\"", "NEAR(piedmont park)")) {
+            compose.runOnIdle { vm.setQuery("") }
+            assertEquals(SearchUi.Empty, vm.results.value)
+            compose.runOnIdle { vm.setQuery(q) }
+            awaitTrue { vm.results.value is SearchUi.Results || vm.results.value is SearchUi.NoLocalResults || vm.results.value is SearchUi.Unavailable }
+            assertTrue(q, vm.results.value !is SearchUi.Unavailable)
         }
+        assertEquals("no SQL error may be swallowed", 0, graph.localSearchErrors.get())
+        // "piedmont*" and "\"piedmont\"" are plain words: they find Piedmont.
+        compose.runOnIdle { vm.setQuery("") }
+        compose.runOnIdle { vm.setQuery("\"piedmont\" hosp*") }
+        awaitTrue { vm.results.value is SearchUi.Results }
+        assertEquals("Piedmont Hospital", (vm.results.value as SearchUi.Results).items.first().result.name)
     }
 
     @Test fun noteNamesServer() {

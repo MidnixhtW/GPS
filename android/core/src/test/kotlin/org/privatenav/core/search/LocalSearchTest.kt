@@ -23,9 +23,16 @@ class LocalSearchTest {
         return PackDb.open(f).also { opened += it }
     }
 
-    private fun search(vararg dbs: PackDb) = LocalSearch({ dbs.toList() })
+    /** Every error LocalSearch reports; a test that expects none fails on any (P3 review I2). */
+    private val errors = mutableListOf<Exception>()
+    private var errorsExpected = false
 
-    @After fun close() = opened.forEach { it.close() }
+    private fun search(vararg dbs: PackDb) = LocalSearch({ dbs.toList() }) { _, e -> errors += e }
+
+    @After fun close() {
+        opened.forEach { it.close() }
+        if (!errorsExpected) assertEquals("no SQL error may be swallowed", emptyList<Exception>(), errors)
+    }
 
     @Test fun findsPoiByName() {
         val r = search(db()).search("piedmont hosp", ATLANTA)
@@ -120,17 +127,38 @@ class LocalSearchTest {
             "piedmont*", "name:piedmont", "^piedmont", "piedmont OR park", "NOT park", "{name}: x", "'; DROP TABLE entries; --",
             "a\"b", "%", "_", "\\", "\u0000", "🙂", "東京", "a+b", "123 ((", "NEAR/2",
         )
-        for (raw in inputs) s.search(raw, ATLANTA)
+        for (raw in inputs) {
+            s.search(raw, ATLANTA)
+            assertEquals(raw, emptyList<Exception>(), errors)
+        }
         // Operators are plain words: "near" is then a word no row has, so nothing, not an error.
         assertTrue(s.search("NEAR(piedmont hospital)", ATLANTA).isEmpty())
         assertEquals("Piedmont Hospital", s.search("(piedmont hospital)", ATLANTA).first().name)
         assertEquals("Piedmont Hospital", s.search("\"piedmont\" \"hospital\"", ATLANTA).first().name)
     }
 
+    /** A query the schema can't answer is an error the caller sees, not "no results". */
+    @Test fun aWrongSchemaIsReported() {
+        errorsExpected = true
+        val f = tmp.newFile("old.sqlite")
+        PackDb.createForTest(f, "CREATE TABLE meta(k, v); CREATE TABLE abbreviations(short, long); CREATE TABLE entries(id INTEGER PRIMARY KEY, name);").close()
+        val r = search(PackDb.open(f).also { opened += it }).search("piedmont", ATLANTA)
+        assertTrue(r.isEmpty())
+        assertEquals(1, errors.size)
+    }
+
+    @Test fun aClosedDatabaseIsSkippedQuietly() {
+        val d = db()
+        d.close()
+        assertTrue(search(d).search("piedmont", ATLANTA).isEmpty())
+    }
+
     @Test fun aBrokenDatabaseIsSkipped() {
         val bad = tmp.newFile("bad.sqlite").apply { writeBytes("SQLite format 3\u0000".encodeToByteArray() + ByteArray(4096) { 7 }) }
         val broken = PackDb.open(bad).also { opened += it }
+        errorsExpected = true
         val r = search(broken, db()).search("piedmont hospital", ATLANTA)
         assertEquals("Piedmont Hospital", r.first().name)
+        assertEquals("the broken pack is reported, not silently empty", 1, errors.size)
     }
 }

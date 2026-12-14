@@ -329,7 +329,17 @@ class AppGraph(
     }
 
     /** On-device search over every installed pack (spec §7.6). Never touches the network. */
-    val localSearch = org.privatenav.core.search.LocalSearch { searchDbs.current(packManager.registry.value.packs) }
+    val localSearch = org.privatenav.core.search.LocalSearch(
+        dbs = { searchDbs.current(packManager.registry.value.packs) },
+        onError = { _, e ->
+            localSearchErrors.incrementAndGet()
+            // The error class only: SQLite's message can quote the query, and what was typed is never logged.
+            android.util.Log.w("PrivateNav", "local search failed: ${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}")
+        },
+    )
+
+    /** SQL errors local search met in this process (a broken pack or a query bug); tests expect 0. */
+    val localSearchErrors = java.util.concurrent.atomic.AtomicInteger()
 
     private val packsStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 

@@ -15,7 +15,15 @@ import kotlin.math.ln
  * `bm25 + KIND_WEIGHT + DISTANCE_WEIGHT · ln(1 + km)`, lower is better (plus [HOUSE_NUMBER_WEIGHT] for an address
  * whose typed house number matched).
  */
-class LocalSearch(private val dbs: () -> List<PackDb>) {
+class LocalSearch(
+    private val dbs: () -> List<PackDb>,
+    /**
+     * Told of every SQL error: a pack that can't be read, or a query the schema can't answer. That pack then gives no
+     * results and the others still answer. Tests fail on any call they don't expect, so an error never hides as "no
+     * results".
+     */
+    private val onError: (PackDb, PackDbException) -> Unit = { _, _ -> },
+) {
     private val abbreviations: MutableMap<PackDb, Map<String, String>> = Collections.synchronizedMap(WeakHashMap())
 
     private class Candidate(val result: SearchResult, val score: Double, val weight: Double)
@@ -72,7 +80,8 @@ class LocalSearch(private val dbs: () -> List<PackDb>) {
                 Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight)
             }
         }.filterNotNull()
-    } catch (_: PackDbException) {
+    } catch (e: PackDbException) {
+        onError(db, e)
         emptyList()
     } catch (_: IllegalStateException) {
         // Closed under us: the pack was replaced or deleted while this search ran.
