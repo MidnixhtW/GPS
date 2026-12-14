@@ -27,7 +27,7 @@ fun PackDetailsScreen(vm: MapsViewModel, id: String, onBack: () -> Unit) {
         SubPage(stringResource(R.string.maps_title), onBack) {}
         return
     }
-    val older = ui.available?.firstOrNull { it.id == id && it.version < pack.version }
+    val older = ui.available?.firstOrNull { it.id == id && org.privatenav.core.pack.PackFormat.compareVersions(it.version, pack.version) < 0 }
     PackDetailsContent(
         pack, vm.signer(pack), older, onBack,
         onOlder = { e -> vm.download(e, overMobileData = !ui.wifiOnly, allowOlder = true); onBack() },

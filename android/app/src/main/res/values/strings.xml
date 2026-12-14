@@ -312,6 +312,10 @@
     <string name="maps_row_sub">%1$s map, on this phone</string>
     <string name="maps_on_phone">On this phone</string>
     <string name="maps_none">No map yet. Get one to use the app without a server.</string>
+    <string name="maps_check_updates">Check for updates</string>
+    <string name="maps_checking">Checking for updates…</string>
+    <string name="maps_checked">Last checked %1$s.</string>
+    <string name="maps_checked_up_to_date">Last checked %1$s. Your map is up to date.</string>
     <string name="maps_get">Get maps</string>
     <string name="maps_get_sub">See the maps you can download</string>
     <string name="maps_available">Maps you can download</string>
@@ -357,6 +361,7 @@
     <string name="pack_bad_signature">This map isn\'t signed by a key the app trusts, so it wasn\'t installed. Your current map is unchanged.</string>
     <string name="pack_older">This map is older than the one you have, so it wasn\'t installed. Your current map is unchanged.</string>
     <string name="pack_incompatible">This map was made for a different version of the app, so it wasn\'t installed. Your current map is unchanged.</string>
+    <string name="pack_no_space_import">Not enough space for this map. Free up space and try again.</string>
     <string name="pack_damaged">The map file was damaged, so it wasn\'t installed. Your current map is unchanged.</string>
 
     <!-- Disclosure sheet (spec §7.7, verbatim). %1$s is a pack name, %2$s and %3$s sizes -->
@@ -384,7 +389,7 @@
     <string name="details_traffic_none">Not available on this phone</string>
     <string name="details_signed">Signed by</string>
     <string name="details_signed_pinned">Private Nav (the app\'s own key)</string>
-    <string name="details_signed_unknown">A key you trusted</string>
+    <string name="details_signed_unknown">A key that isn\'t in your trusted keys</string>
     <string name="details_older">Install older map</string>
     <string name="details_older_sub">Only if a newer map causes trouble</string>
     <string name="details_delete">Delete %1$s map</string>

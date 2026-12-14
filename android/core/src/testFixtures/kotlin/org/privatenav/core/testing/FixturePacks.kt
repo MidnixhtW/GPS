@@ -155,14 +155,15 @@ class FixturePacks(val keyId: String = "fixture") {
 
         val catalogUrl: String get() = web.url("/packs/catalog.json").newBuilder().host("127.0.0.1").build().toString()
 
-        fun publish(fx: FixturePacks, packs: List<Built>, updated: String = "2027-01-02T05:00:00Z", catalogSig: ByteArray? = null) {
+        /** Publishes under [prefix] (e.g. "/mirror": a second source on the same server, at /mirror/packs/catalog.json). */
+        fun publish(fx: FixturePacks, packs: List<Built>, updated: String = "2027-01-02T05:00:00Z", catalogSig: ByteArray? = null, prefix: String = "") {
             val cat = fx.catalog(packs, updated)
-            files["/packs/catalog.json"] = cat
-            files["/packs/catalog.json.sig"] = catalogSig ?: fx.sign(cat)
+            files["$prefix/packs/catalog.json"] = cat
+            files["$prefix/packs/catalog.json.sig"] = catalogSig ?: fx.sign(cat)
             packs.forEach { b ->
-                files["/${b.dir}/manifest.json"] = b.manifestBytes
-                files["/${b.dir}/manifest.json.sig"] = b.sigBytes
-                b.assets.forEach { (url, bytes) -> files["/${b.dir}/$url"] = bytes }
+                files["$prefix/${b.dir}/manifest.json"] = b.manifestBytes
+                files["$prefix/${b.dir}/manifest.json.sig"] = b.sigBytes
+                b.assets.forEach { (url, bytes) -> files["$prefix/${b.dir}/$url"] = bytes }
             }
         }
 

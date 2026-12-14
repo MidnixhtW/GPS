@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,6 +17,7 @@ import org.privatenav.app.AppGraph
 import org.privatenav.app.ui.theme.LocalPnPalette
 import org.privatenav.core.geo.BBox
 import org.privatenav.core.geo.Coverage
+import org.privatenav.core.geo.LatLng
 import org.privatenav.core.services.MapSource
 import org.privatenav.core.services.chooseMap
 import org.privatenav.core.geo.Polyline
@@ -22,9 +25,9 @@ import org.privatenav.core.hub.Report
 import org.privatenav.core.speeds.TrafficLine
 
 /**
- * The production map: an installed pack's own style when one covers the position (no network), else the style of
- * the server for the current position (the primary when outside every area or before the first fix), recolored at
- * night, and draws [PrivateNavMap]. The area outside the pack, or outside all saved servers, is shaded and labelled.
+ * The production map: with any pack installed, a pack's own style (the one under the camera center, else the last
+ * one shown; no network); with none, the style of the server for the current position (the primary when outside
+ * every area or before the first fix). Recolored at night; drawn by [PrivateNavMap]. The area outside the pack, or outside all saved servers, is shaded and labelled.
  */
 @Composable
 fun LiveMap(
@@ -47,9 +50,12 @@ fun LiveMap(
     val packs by graph.packManager.registry.collectAsState()
     val settings by graph.settings.collectAsState()
     val here by graph.gps.fixes.collectAsState()
+    // Spec §7.3: the pack under the camera center (reported, debounced, by the map), the position until then.
+    var camera by remember { mutableStateOf<LatLng?>(null) }
+    val center = camera ?: here
     val dark = LocalPnPalette.current.dark
     val server = serving ?: registry.primary
-    val source = remember(packs, here, settings.lastPackId, server) { chooseMap(packs, here, settings.lastPackId, server) }
+    val source = remember(packs, center, settings.lastPackId, server) { chooseMap(packs, center, settings.lastPackId, server) }
     val style by produceState<BaseStyle?>(null, source, dark) {
         value = try {
             when (source) {
@@ -82,7 +88,7 @@ fun LiveMap(
         route = route,
         alternatives = alternatives,
         onReportTap = onReportTap,
-        onViewport = onViewport,
+        onViewport = { b -> camera = b.center; onViewport(b) },
         modifier = modifier,
         parking = parking,
         onParkingTap = onParkingTap,

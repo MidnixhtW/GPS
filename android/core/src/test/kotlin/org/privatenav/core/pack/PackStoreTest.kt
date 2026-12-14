@@ -100,6 +100,15 @@ class PackStoreTest {
         s.cleanStale()
     }
 
+    @Test fun discardStagingRemovesOnlyThatStaging() {
+        val s = store()
+        stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1)))
+        stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2)))
+        s.discardStaging("georgia", "2027-02-02")
+        assertFalse(s.isStaged("georgia", "2027-02-02"))
+        assertTrue(s.isStaged("georgia", "2027-01-02"))
+    }
+
     @Test fun rollbackRestoresPrevious() {
         val s = store()
         s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)

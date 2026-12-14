@@ -155,8 +155,14 @@ fun installFixturePack(
     root: java.io.File,
     fx: org.privatenav.core.testing.FixturePacks,
     b: org.privatenav.core.testing.FixturePacks.Built = fx.pack(),
+): org.privatenav.core.pack.InstalledPack = installFixturePack(org.privatenav.core.pack.PackStore(root), fx, b)
+
+/** The same into an existing store (committed, not confirmed: as if the app was killed during the check). */
+fun installFixturePack(
+    store: org.privatenav.core.pack.PackStore,
+    fx: org.privatenav.core.testing.FixturePacks,
+    b: org.privatenav.core.testing.FixturePacks.Built = fx.pack(),
 ): org.privatenav.core.pack.InstalledPack {
-    val store = org.privatenav.core.pack.PackStore(root)
     val staging = store.staging(b.manifest.id, b.manifest.version)
     for (f in b.manifest.phoneFiles) {
         val raw = b.assets[f.url]!!

@@ -87,6 +87,14 @@ class PackFormatException(msg: String) : IOException(msg)
 /** Strict parsing: JSON decoding, then every rule both languages share (packs/README.md). */
 object PackFormat {
     const val FORMAT = 1
+
+    /** Orders pack versions "YYYY-MM-DD[-N]": by date, then by build number (none sorts first). Not as strings. */
+    fun compareVersions(a: String, b: String): Int {
+        fun split(v: String): Pair<String, Int> = v.take(10) to (v.drop(11).toIntOrNull() ?: 0).let { if (v.length > 10) it + 1 else 0 }
+        val (da, na) = split(a)
+        val (db, nb) = split(b)
+        return compareValuesBy(da to na, db to nb, { it.first }, { it.second })
+    }
     const val MAX_BYTES = 2L * 1024 * 1024 * 1024 - 1          // release assets are under 2 GiB
     const val MAX_UNPACKED_BYTES = 8L * 1024 * 1024 * 1024
     val ROLES = setOf("tiles", "routing", "traffic", "admins", "search", "data", "style", "hub", "license")

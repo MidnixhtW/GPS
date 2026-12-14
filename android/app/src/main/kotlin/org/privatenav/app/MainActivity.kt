@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val graph = graph
         if (savedInstanceState == null) handleShortcut(intent)
+        // Once per process: resume queued map downloads, re-check a pack left unconfirmed, clean up leftovers.
+        graph.startPacks()
         setContent {
             val shell: ShellViewModel = viewModel(factory = factory { ShellViewModel(graph) })
             val router by shell.router.collectAsState()

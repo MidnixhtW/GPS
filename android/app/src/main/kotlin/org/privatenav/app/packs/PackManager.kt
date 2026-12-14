@@ -14,7 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import org.privatenav.app.data.SettingsStore
 import org.privatenav.core.pack.CatalogEntry
@@ -90,8 +93,9 @@ class PackManager(
     /** The catalog entry of a download started in this process (for its name and sizes), if any. */
     fun entryFor(id: String): CatalogEntry? = entries[id]
 
-    /** Entries of downloads started in this process, for Resume. */
+    /** Entries of downloads started in this process, for Resume, and whether each was allowed mobile data. */
     private val entries = ConcurrentHashMap<String, CatalogEntry>()
+    private val mobile = ConcurrentHashMap<String, Boolean>()
 
     /** From settings.packSourceUrl; GitHub when unset (or when the saved URL is no longer acceptable). */
     fun source(): PackSource =
@@ -99,9 +103,25 @@ class PackManager(
 
     fun needsDisclosure(source: PackSource): Boolean = source.catalogUrl.toString() !in settings.value.disclosedSources
 
+    /** Records the accepted sheet; returns once [needsDisclosure] sees it. */
     suspend fun acceptDisclosure(source: PackSource) {
         val url = source.catalogUrl.toString()
         settingsStore.update { s -> if (url in s.disclosedSources) s else s.copy(disclosedSources = s.disclosedSources + url) }
+        withTimeoutOrNull(5_000) { settings.first { url in it.disclosedSources } }
+    }
+
+    /**
+     * A new download source (null: GitHub). Queued and running downloads are cancelled first: each is bound to the
+     * source whose sheet the user saw, and must never go to another one.
+     */
+    suspend fun changeSource(url: String?) {
+        workManager().cancelAllWorkByTag(TAG)
+        entries.clear()
+        mobile.clear()
+        _job.value = PackJob.Idle
+        forgetCatalog()
+        settingsStore.update { it.copy(packSourceUrl = url) }
+        withTimeoutOrNull(5_000) { settings.first { it.packSourceUrl == url } }
     }
 
     /** The source's signed catalog. Throws [DisclosureNeeded] (and contacts no one) until the sheet is accepted. */
@@ -111,14 +131,24 @@ class PackManager(
         return installer.catalog(src).packs.also { _catalog.value = it }
     }
 
-    /** Queues the download as unique work "pack-<id>"; Wi-Fi only unless the user allowed mobile data for it. */
+    /**
+     * Queues the download as unique work "pack-<id>"; Wi-Fi only unless the user allowed mobile data for it. The work
+     * is bound to the current source, whose sheet must have been accepted (else [DisclosureNeeded], nothing queued).
+     */
     fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false) {
+        val src = source()
+        if (needsDisclosure(src)) throw DisclosureNeeded(src)
         entries[entry.id] = entry
+        mobile[entry.id] = overMobileData
         val network = if (settings.value.wifiOnly && !overMobileData) NetworkType.UNMETERED else NetworkType.CONNECTED
         val req = OneTimeWorkRequestBuilder<PackWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .setInputData(
-                workDataOf(PackWorker.KEY_ENTRY to ServerJson.encodeToString(CatalogEntry.serializer(), entry), PackWorker.KEY_OLDER to allowOlder),
+                workDataOf(
+                    PackWorker.KEY_ENTRY to ServerJson.encodeToString(CatalogEntry.serializer(), entry),
+                    PackWorker.KEY_OLDER to allowOlder,
+                    PackWorker.KEY_SOURCE to src.catalogUrl.toString(),
+                ),
             )
             .addTag(TAG)
             .build()
@@ -132,23 +162,43 @@ class PackManager(
         _job.value = PackJob.Paused(id)
     }
 
+    /** Resume and Try again keep the download's own network choice. Throws [DisclosureNeeded] like [download]. */
     fun resume(id: String) {
         val e = entries[id] ?: return
-        download(e, overMobileData = !settings.value.wifiOnly)
+        download(e, overMobileData = mobile[id] ?: false)
     }
 
-    /** Stops the download and deletes what it fetched; the installed version (if any) stays. */
+    fun mobileDataFor(id: String): Boolean = mobile[id] ?: false
+
+    /**
+     * Stops the download and, once its worker has stopped, deletes what it fetched: its staging, and the partial
+     * files when no other download is queued. The installed version (if any) stays.
+     */
     fun cancel(id: String) {
-        workManager().cancelUniqueWork(workName(id))
-        entries.remove(id)
+        val op = workManager().cancelUniqueWork(workName(id))
+        val entry = entries.remove(id)
+        mobile.remove(id)
         _job.value = PackJob.Idle
-        scope.launch(Dispatchers.IO) { store.cleanStale(); deleteParts() }
+        scope.launch(Dispatchers.IO) {
+            runCatching { op.result.get() }
+            withTimeoutOrNull(10_000) {
+                while (workManager().getWorkInfosForUniqueWork(workName(id)).get().any { !it.state.isFinished }) delay(50)
+            }
+            entry?.let { store.discardStaging(it.id, it.version) }
+            if (!busy()) deleteParts()
+        }
     }
 
+    /** Installs a `.pnpack`. A failure ends the job (no progress card is left) and is thrown to the caller. */
     suspend fun import(uri: Uri): InstalledPack = withContext(Dispatchers.IO) {
-        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("can't open $uri")
-        val p = input.use { installer.importTar(it) { prog -> _job.value = PackJob.Running("", prog) } }
-        finish(p)
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("can't open $uri")
+            val p = input.use { installer.importTar(it) { prog -> _job.value = PackJob.Running("", prog) } }
+            finish(p)
+        } catch (e: Exception) {
+            if (_job.value is PackJob.Running) _job.value = PackJob.Idle
+            throw e
+        }
     }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
@@ -173,21 +223,59 @@ class PackManager(
         ok
     }
 
-    /** Deletes leftovers of finished or abandoned installs, unless a download is queued (its staging is needed). */
+    /**
+     * Deletes leftovers of finished or abandoned installs (staging, versions no pointer names, partial files older
+     * than 7 days), unless a download is queued (its staging is needed).
+     */
     suspend fun cleanUp() = withContext(Dispatchers.IO) {
-        val busy = workManager().getWorkInfosByTag(TAG).get().any { !it.state.isFinished }
-        if (!busy) { store.cleanStale(); deleteParts() }
+        if (!busy()) store.cleanStale()
     }
 
+    /**
+     * At app start: starts WorkManager (so a queued download goes on), checks again each pack committed but not
+     * confirmed (the app was killed during "Checking the new map"), then cleans up. Never throws.
+     */
+    suspend fun startUp() = withContext(Dispatchers.IO) {
+        try {
+            val wm = workManager()
+            for (p in store.unconfirmed()) {
+                val running = wm.getWorkInfosForUniqueWork(workName(p.id)).get().any { !it.state.isFinished }
+                if (!running) checkAndConfirm(p)
+            }
+            cleanUp()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        } finally {
+            refresh()
+        }
+    }
+
+    private fun busy(): Boolean = workManager().getWorkInfosByTag(TAG).get().any { !it.state.isFinished }
+
     /** Runs one install for [PackWorker]: download, commit, check. Updates [job] as it goes. */
-    internal suspend fun runInstall(entry: CatalogEntry, allowOlder: Boolean = false, progress: (InstallProgress) -> Unit): Boolean {
+    /**
+     * Runs one install for [PackWorker]: download, commit, check. Updates [job] as it goes. [sourceUrl] is the
+     * catalog the download was queued from: if the current source is another one, or its sheet isn't accepted, the
+     * install is refused before any request.
+     */
+    internal suspend fun runInstall(
+        entry: CatalogEntry,
+        sourceUrl: String? = source().catalogUrl.toString(),
+        allowOlder: Boolean = false,
+        progress: (InstallProgress) -> Unit,
+    ): Boolean {
+        val src = source()
+        if (sourceUrl == null || src.catalogUrl.toString() != sourceUrl || needsDisclosure(src)) {
+            (_job.value as? PackJob.Running)?.takeIf { it.id == entry.id }?.let { _job.value = PackJob.Idle }
+            return false
+        }
         entries[entry.id] = entry
         // Downloading progress is reported for the whole pack: bytes of the files before this one plus this one's.
         var before = 0L
         var file = ""
         var last = 0L
         return try {
-            val p = installer.install(source(), entry, allowOlder) { prog ->
+            val p = installer.install(src, entry, allowOlder) { prog ->
                 val overall = if (prog is InstallProgress.Downloading) {
                     if (prog.file != file) { before += last; file = prog.file }
                     last = prog.done
@@ -204,6 +292,8 @@ class PackManager(
             false // job already says RolledBack or Failed
         } catch (e: PackInstallException) {
             _job.value = PackJob.Failed(entry.id, e.reason)
+            // A dropped connection keeps what was fetched for Try again; any other failure frees it.
+            if (e.reason != PackInstallException.Reason.DOWNLOAD) store.discardStaging(entry.id, entry.version)
             false
         } catch (e: IOException) {
             _job.value = PackJob.Failed(entry.id, null)

@@ -132,4 +132,11 @@ class PackModelsTest {
         assertFalse(PackFormat.safeName("fonts/Noto Sans Regular/0-255.pbf"))
         listOf(" x", "x ", "a/ b", "../x", "/x", "a//b", "a/./b", "a\\b", "").forEach { assertFalse(it, PackFormat.safeEntryName(it)) }
     }
+
+    @Test fun versionsCompareByDateThenBuildNumber() {
+        assertTrue(PackFormat.compareVersions("2027-01-02-10", "2027-01-02-9") > 0)
+        assertTrue(PackFormat.compareVersions("2027-01-02-1", "2027-01-02") > 0)
+        assertTrue(PackFormat.compareVersions("2027-02-01", "2027-01-31-99") > 0)
+        assertEquals(0, PackFormat.compareVersions("2027-01-02", "2027-01-02"))
+    }
 }

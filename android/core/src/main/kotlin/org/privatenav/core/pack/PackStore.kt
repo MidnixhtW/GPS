@@ -150,6 +150,12 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         if (failed != null && failed != prev) File(packDir(id), failed).deleteRecursively()
     }
 
+    /** Deletes the staging of an install that won't go on. */
+    @Synchronized
+    fun discardStaging(id: String, version: String) {
+        if (VERSION.matches(version)) File(packDir(id), "$version$STAGING").deleteRecursively()
+    }
+
     @Synchronized
     fun delete(id: String) {
         packDir(id).deleteRecursively()

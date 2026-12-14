@@ -44,6 +44,7 @@ import org.privatenav.app.ui.theme.PnType
 import org.privatenav.core.pack.CatalogEntry
 import org.privatenav.core.pack.InstallProgress
 import org.privatenav.core.pack.InstalledPack
+import org.privatenav.core.pack.PackFormat
 import org.privatenav.core.pack.PackInstallException
 
 /** Everything the Maps screen can ask for. */
@@ -104,7 +105,13 @@ fun MapsContent(ui: MapsUi, on: (MapsEvent) -> Unit) {
                     when (m) {
                         is MapsMessage.Deleted -> stringResource(R.string.maps_deleted, m.name)
                         is MapsMessage.Installed -> stringResource(R.string.maps_installed, m.name)
-                        MapsMessage.ImportFailed -> stringResource(R.string.pack_damaged)
+                        is MapsMessage.ImportFailed -> when (m.reason) {
+                            PackInstallException.Reason.BAD_SIGNATURE -> stringResource(R.string.pack_bad_signature)
+                            PackInstallException.Reason.OLDER_PACK, PackInstallException.Reason.OLDER_CATALOG -> stringResource(R.string.pack_older)
+                            PackInstallException.Reason.INCOMPATIBLE -> stringResource(R.string.pack_incompatible)
+                            PackInstallException.Reason.NOT_ENOUGH_SPACE -> stringResource(R.string.pack_no_space_import)
+                            else -> stringResource(R.string.pack_damaged)
+                        }
                     },
                     style = PnType.body,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -115,10 +122,21 @@ fun MapsContent(ui: MapsUi, on: (MapsEvent) -> Unit) {
             Section(stringResource(R.string.maps_on_phone))
             if (ui.installed.isEmpty()) Text(stringResource(R.string.maps_none), style = PnType.body, color = p.onSurface2)
             ui.installed.forEach { pack ->
-                val update = ui.available?.firstOrNull { it.id == pack.id && it.version > pack.version }
+                val update = ui.available?.firstOrNull { it.id == pack.id && PackFormat.compareVersions(it.version, pack.version) > 0 }
                 PackCard(pack, update, busy = MapsViewModel.jobId(ui.job) == pack.id && ui.job is PackJob.Running, on)
             }
 
+            if (ui.installed.isNotEmpty()) {
+                // Reads the catalog like "Get maps" (spec §7.8): the sheet first when this source wasn't disclosed.
+                val upToDate = ui.available != null && ui.installed.none { p -> ui.available.any { it.id == p.id && PackFormat.compareVersions(it.version, p.version) > 0 } }
+                val sub = when {
+                    ui.loading -> stringResource(R.string.maps_checking)
+                    ui.checkedAt != null && upToDate -> stringResource(R.string.maps_checked_up_to_date, MapsFormat.day(ui.checkedAt))
+                    ui.checkedAt != null -> stringResource(R.string.maps_checked, MapsFormat.day(ui.checkedAt))
+                    else -> null
+                }
+                NavRow(stringResource(R.string.maps_check_updates), sub) { on(MapsEvent.GetMaps) }
+            }
             NavRow(stringResource(R.string.maps_get), stringResource(R.string.maps_get_sub)) { on(MapsEvent.GetMaps) }
             if (ui.loading) Text(stringResource(R.string.maps_loading), style = PnType.body, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (ui.listFailed) Text(stringResource(R.string.maps_list_failed), style = PnType.body, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
@@ -188,7 +206,7 @@ private fun AvailableRow(e: CatalogEntry, installed: InstalledPack?, on: (MapsEv
         }
         when {
             installed == null -> OutlinedButton(onClick = { on(MapsEvent.Choose(e)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.maps_download)) }
-            e.version > installed.version -> OutlinedButton(onClick = { on(MapsEvent.Choose(e)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.maps_update)) }
+            PackFormat.compareVersions(e.version, installed.version) > 0 -> OutlinedButton(onClick = { on(MapsEvent.Choose(e)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.maps_update)) }
             else -> Text(stringResource(R.string.maps_installed_tag), style = PnType.label, modifier = Modifier.width(96.dp))
         }
     }

@@ -12,7 +12,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.maplibre.compose.style.BaseStyle
-import org.privatenav.core.pack.PackStore
 import org.privatenav.core.services.MapSource
 import org.privatenav.core.testing.FixturePacks
 import org.privatenav.core.testing.TarWriter
@@ -42,16 +41,8 @@ class MapStyleLoaderTest {
         assertEquals(1, server.requestCount)
     }
 
-    /** A committed fixture pack in a temp store (files written straight into staging). */
-    private fun installed(fx: FixturePacks, b: FixturePacks.Built = fx.pack()): org.privatenav.core.pack.InstalledPack {
-        val store = PackStore(File(tmp.root, "packs"))
-        val staging = store.staging(b.manifest.id, b.manifest.version)
-        for (f in b.manifest.phoneFiles) {
-            val raw = b.assets[f.url]!!
-            File(staging, f.name).apply { parentFile.mkdirs() }.writeBytes(if (f.gzip) java.util.zip.GZIPInputStream(raw.inputStream()).readBytes() else raw)
-        }
-        return store.commit(b.manifest.id, b.manifest.version, b.manifestBytes, b.sigBytes)
-    }
+    private fun installed(fx: FixturePacks, b: FixturePacks.Built = fx.pack()) =
+        org.privatenav.app.testing.installFixturePack(File(tmp.root, "packs"), fx, b)
 
     @Test fun loadsLocalStyleWithFilePathsAndNightColors() = runTest {
         val fx = FixturePacks()

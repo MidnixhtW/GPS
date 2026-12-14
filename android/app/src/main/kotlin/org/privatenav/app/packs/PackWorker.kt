@@ -34,7 +34,7 @@ class PackWorker(context: Context, params: WorkerParameters, private val manager
         } ?: return Result.failure()
         foreground(entry, 0, entry.downloadBytes)
         var lastPct = -1
-        val ok = manager.runInstall(entry, inputData.getBoolean(KEY_OLDER, false)) { p ->
+        val ok = manager.runInstall(entry, inputData.getString(KEY_SOURCE), inputData.getBoolean(KEY_OLDER, false)) { p ->
             if (p is InstallProgress.Downloading) {
                 val pct = if (p.total > 0) (p.done * 100 / p.total).toInt() else 0
                 if (pct != lastPct) {
@@ -102,6 +102,8 @@ class PackWorker(context: Context, params: WorkerParameters, private val manager
     companion object {
         const val KEY_ENTRY = "entry"
         const val KEY_OLDER = "allow_older"
+        /** The catalog URL of the source whose sheet the user accepted; the worker contacts no other. */
+        const val KEY_SOURCE = "source"
         const val KEY_DONE = "done"
         const val KEY_TOTAL = "total"
         const val CHANNEL = "packs"

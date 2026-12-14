@@ -119,6 +119,7 @@ class PackManagerTest {
 
     @Test fun wifiOnlyConstraintUnmetered() = runBlocking {
         val entry = fx.pack().entry
+        accept()
         assertTrue(settings.value.wifiOnly)
         manager.download(entry, overMobileData = false)
         assertEquals(NetworkType.UNMETERED, workInfo("georgia").constraints.requiredNetworkType)
@@ -164,6 +165,88 @@ class PackManagerTest {
         assertTrue(PackChecks.basic(p))
         p.file("search").writeBytes(ByteArray(64))
         assertFalse(PackChecks.basic(p))
+    }
+
+    @Test fun downloadRefusesAnUndisclosedSource() = runBlocking {
+        try {
+            manager.download(fx.pack().entry, overMobileData = true); fail()
+        } catch (_: PackManager.DisclosureNeeded) {
+        }
+        assertTrue(WorkManager.getInstance(context).getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().isEmpty())
+        assertEquals(0, server.requests.size)
+    }
+
+    @Test fun queuedDownloadNeverContactsANewSource() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        server.publish(fx, listOf(fx.pack()), prefix = "/mirror")
+        accept()
+        val entry = manager.availablePacks().single()
+        manager.download(entry, overMobileData = false) // waits for Wi-Fi
+        val queued = workInfo("georgia").id
+        // The user switches to another source (and even accepts its sheet) before Wi-Fi comes back.
+        manager.changeSource(server.catalogUrl.replace("/packs/", "/mirror/packs/"))
+        withTimeout(5_000) { settings.first { it.packSourceUrl!!.contains("/mirror/") } }
+        accept()
+        runCatching { WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(queued) }
+        withTimeout(5_000) { while (!workInfo("georgia").state.isFinished) delay(20) }
+        assertEquals(WorkInfo.State.CANCELLED, workInfo("georgia").state)
+        assertTrue("nothing from the new source: ${server.requests}", server.requests.none { it.first.startsWith("/mirror") })
+        assertTrue(manager.registry.value.isEmpty)
+        assertEquals(PackJob.Idle, manager.job.value)
+    }
+
+    @Test fun workerRefusesASourceOtherThanTheOneItWasQueuedFor() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        accept()
+        val entry = manager.availablePacks().single()
+        val bound = manager.source().catalogUrl.toString()
+        val before = server.requests.size
+        // Bound to another source than the current one: refused before any request.
+        assertFalse(manager.runInstall(entry, sourceUrl = "https://example.org/packs/catalog.json") {})
+        // Bound to the current source, but its disclosure was withdrawn: refused too.
+        settingsStore.update { it.copy(disclosedSources = emptyList()) }
+        withTimeout(5_000) { settings.first { it.disclosedSources.isEmpty() } }
+        assertFalse(manager.runInstall(entry, sourceUrl = bound) {})
+        assertEquals(before, server.requests.size)
+        assertTrue(manager.registry.value.isEmpty)
+    }
+
+    @Test fun failedImportEndsTheJob() = runBlocking {
+        val b = fx.pack()
+        val bad = fx.pnpack(b).also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() } // a damaged file
+        val f = File(context.cacheDir, "bad-${UUID.randomUUID()}.pnpack").apply { writeBytes(bad) }
+        try {
+            manager.import(android.net.Uri.fromFile(f)); fail()
+        } catch (_: java.io.IOException) {
+        }
+        assertFalse("no stuck progress card: ${manager.job.value}", manager.job.value is PackJob.Running)
+        assertTrue(manager.registry.value.isEmpty)
+    }
+
+    @Test fun startUpChecksAPackLeftUnconfirmed() = runBlocking {
+        server.publish(fx, listOf(fx.pack(version = "2027-01-02")))
+        accept()
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        // The app was killed while checking 2027-02-02: committed, never confirmed.
+        val v2 = fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1))
+        org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, v2)
+        File(context.filesDir, "$name-packs/georgia/2027-03-03.staging").mkdirs() // a leftover
+        check = { it.version != "2027-02-02" }
+        manager.startUp()
+        assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+        assertFalse(File(context.filesDir, "$name-packs/georgia/2027-02-02").exists())
+        assertFalse(File(context.filesDir, "$name-packs/georgia/2027-03-03.staging").exists())
+        assertEquals("2027-01-02", manager.registry.value.packAt(atlanta)!!.version)
+    }
+
+    @Test fun startUpConfirmsAPackThatPassesItsCheck() = runBlocking {
+        org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, fx.pack())
+        manager.startUp()
+        assertTrue(manager.store.unconfirmed().isEmpty())
+        assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
+        withTimeout(5_000) { settings.first { it.lastPackId == "georgia" } }
+        Unit
     }
 
     @Test fun backupRulesExcludePacks() {

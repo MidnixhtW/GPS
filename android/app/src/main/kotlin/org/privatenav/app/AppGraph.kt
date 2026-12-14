@@ -256,6 +256,13 @@ class AppGraph(
         )
     }
 
+    private val packsStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Once per process, from the first activity: [PackManager.startUp] in the background. */
+    fun startPacks() {
+        if (packsStarted.compareAndSet(false, true)) scope.launch { packManager.startUp() }
+    }
+
     /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
     val endedTrip = MutableStateFlow<List<Place>?>(null)
 

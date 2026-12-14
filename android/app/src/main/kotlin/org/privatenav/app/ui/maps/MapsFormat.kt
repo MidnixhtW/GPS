@@ -30,6 +30,9 @@ object MapsFormat {
     fun date(versionOrTime: String): String = parseDate(versionOrTime)?.format(DATE) ?: versionOrTime
 
     /** "January 1" from an ISO time. */
+    /** A day on this phone's clock, "January 2, 2027". */
+    fun day(epochMs: Long): String = Instant.ofEpochMilli(epochMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(DATE)
+
     fun monthDay(time: String): String = parseDate(time)?.format(MONTH_DAY) ?: time
 
     private fun parseDate(s: String): LocalDate? =

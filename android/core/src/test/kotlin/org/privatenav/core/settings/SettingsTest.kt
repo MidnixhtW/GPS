@@ -56,7 +56,7 @@ class SettingsTest {
             units = Units.MILES, packSourceUrl = "https://mirror.example/packs/catalog.json", wifiOnly = false, autoUpdateChecks = true,
             trustedKeys = listOf(org.privatenav.core.pack.TrustedKey("k", "AAAA", "Mine")), disclosedSources = listOf("https://x.example/c.json"),
             catalogSeen = mapOf("u" to "2027-01-02T05:00:00Z"), lastPackId = "georgia", trafficModes = mapOf("georgia@2027-01-02" to "live"),
-            migrationCardShown = true, staleNoticeShownFor = "georgia@2027-01-02",
+            migrationCardShown = true, staleNoticeShownFor = "georgia@2027-01-02", packsCheckedAt = 1_800_000_000_000,
         )
         assertEquals(s, ServerJson.decodeFromString(Settings.serializer(), ServerJson.encodeToString(Settings.serializer(), s)))
     }

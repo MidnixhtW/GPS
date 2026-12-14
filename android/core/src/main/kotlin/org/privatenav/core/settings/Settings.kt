@@ -47,6 +47,8 @@ data class Settings(
     val migrationCardShown: Boolean = false,
     /** "<id>@<version>" the 60-day stale notice was last shown for. */
     val staleNoticeShownFor: String? = null,
+    /** When the pack catalog was last read ("Check for updates: Last checked {date}"), epoch ms. */
+    val packsCheckedAt: Long? = null,
 )
 
 /** Countries that sign roads in miles. */

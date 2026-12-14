@@ -151,6 +151,36 @@ class MapsScreenTest {
         vm.cancel("georgia")
     }
 
+    @Test fun checkForUpdatesReadsTheCatalogOnlyAfterTheSheet() {
+        useMockSource()
+        installFixturePack(graph.packManager.store, fx)
+        runBlocking { graph.packManager.startUp() }
+        val vm = vm()
+        show(vm)
+        compose.onNodeWithText("Check for updates").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Get maps from 127.0.0.1").assertExists()
+        assertEquals(0, web.requestCount)
+        compose.onNodeWithText("See the maps").performClick()
+        awaitTrue { reads == 1 && vm.state.value.checkedAt != null }
+        compose.waitForIdle()
+        val today = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.US))
+        compose.onNodeWithText("Last checked $today. Your map is up to date.").performScrollTo().assertExists()
+    }
+
+    @Test fun failedImportNamesTheReasonAndEndsTheJob() {
+        // No trusted user key: the fixture's signature isn't trusted.
+        val f = File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "x-${System.nanoTime()}.pnpack").apply { writeBytes(fx.pnpack(fx.pack())) }
+        val vm = vm()
+        show(vm)
+        vm.import(android.net.Uri.fromFile(f)).let { j -> awaitTrue { j.isCompleted } }
+        assertEquals(MapsMessage.ImportFailed(org.privatenav.core.pack.PackInstallException.Reason.BAD_SIGNATURE), vm.state.value.message)
+        assertFalse(vm.state.value.job is PackJob.Running)
+        compose.waitForIdle()
+        compose.onNodeWithText("This map isn't signed by a key the app trusts, so it wasn't installed. Your current map is unchanged.").assertExists()
+        compose.onNodeWithText("Download the  map", substring = true).assertDoesNotExist()
+    }
+
     @Test fun rolledBackMessage() {
         val pack = installFixturePack(File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "rb-${System.nanoTime()}"), fx)
         compose.setContent { Themed { MapsContent(MapsUi(installed = listOf(pack), job = PackJob.RolledBack("georgia", "2027-01-02"))) {} } }

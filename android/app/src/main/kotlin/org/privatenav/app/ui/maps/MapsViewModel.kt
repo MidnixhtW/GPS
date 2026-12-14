@@ -16,6 +16,7 @@ import org.privatenav.app.packs.PackManager
 import org.privatenav.core.pack.CatalogEntry
 import org.privatenav.core.pack.InstalledPack
 import org.privatenav.core.pack.PackFormat
+import org.privatenav.core.pack.PackInstallException
 import org.privatenav.core.pack.PackKeys
 import org.privatenav.core.pack.PackSource
 import org.privatenav.core.pack.PackStore
@@ -32,7 +33,7 @@ data class DisclosureUi(val host: String, val github: Boolean, val entry: Catalo
 sealed interface MapsMessage {
     data class Deleted(val name: String) : MapsMessage
     data class Installed(val name: String) : MapsMessage
-    data object ImportFailed : MapsMessage
+    data class ImportFailed(val reason: org.privatenav.core.pack.PackInstallException.Reason?) : MapsMessage
 }
 
 data class MapsUi(
@@ -51,6 +52,7 @@ data class MapsUi(
     val autoUpdate: Boolean = false,
     val trustedKeys: List<TrustedKey> = emptyList(),
     val sourceUrl: String? = null,
+    val checkedAt: Long? = null,
 )
 
 /**
@@ -78,6 +80,7 @@ class MapsViewModel(
             autoUpdate = s.autoUpdateChecks,
             trustedKeys = s.trustedKeys,
             sourceUrl = s.packSourceUrl,
+            checkedAt = s.packsCheckedAt,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, MapsUi())
 
@@ -105,6 +108,7 @@ class MapsViewModel(
         local.value = local.value.copy(loading = true, listFailed = false)
         local.value = try {
             fetchCatalog()
+            graph.settingsStore.update { it.copy(packsCheckedAt = System.currentTimeMillis()) }
             local.value.copy(loading = false)
         } catch (_: IOException) {
             local.value.copy(loading = false, listFailed = true)
@@ -130,19 +134,35 @@ class MapsViewModel(
     }
 
     fun pause(id: String) = manager.pause(id)
-    fun resume(id: String) = manager.resume(id)
     fun cancel(id: String) = manager.cancel(id)
 
-    /** Try again after a failure: the same pack, the same network rule. */
-    fun retry(entry: CatalogEntry) = manager.download(entry, overMobileData = !graph.settings.value.wifiOnly)
+    /** Resume after Pause: the same network choice. If the source's sheet isn't accepted, the sheet shows instead. */
+    fun resume(id: String) {
+        try {
+            manager.resume(id)
+        } catch (_: PackManager.DisclosureNeeded) {
+            manager.entryFor(id)?.let(::choose)
+        }
+    }
+
+    /** Try again after a failure: the same pack, the same network choice (or the sheet, as for [resume]). */
+    fun retry(entry: CatalogEntry) {
+        try {
+            manager.download(entry, overMobileData = manager.mobileDataFor(entry.id))
+        } catch (_: PackManager.DisclosureNeeded) {
+            choose(entry)
+        }
+    }
 
     fun import(uri: Uri): Job = viewModelScope.launch {
         local.value = local.value.copy(sheet = null, message = null)
         local.value = try {
             val p = manager.import(uri)
             local.value.copy(message = MapsMessage.Installed(p.manifest.name))
+        } catch (e: PackInstallException) {
+            local.value.copy(message = MapsMessage.ImportFailed(e.reason))
         } catch (_: IOException) {
-            local.value.copy(message = MapsMessage.ImportFailed)
+            local.value.copy(message = MapsMessage.ImportFailed(null))
         }
     }
 
@@ -153,11 +173,13 @@ class MapsViewModel(
 
     fun set(transform: (Settings) -> Settings): Job = viewModelScope.launch { graph.settingsStore.update(transform) }
 
-    /** Saves a custom source; false (and nothing saved) when the address isn't acceptable. Null means GitHub. */
+    /**
+     * Saves a custom source; false (and nothing saved) when the address isn't acceptable. Null means GitHub. Queued
+     * downloads are cancelled: they were for the old source.
+     */
     fun setSource(url: String?): Boolean {
         if (url != null && PackSource.custom(url, org.privatenav.app.BuildConfig.DEBUG) == null) return false
-        set { it.copy(packSourceUrl = url?.trim()) }
-        manager.forgetCatalog()
+        viewModelScope.launch { manager.changeSource(url?.trim()) }
         local.value = local.value.copy(listFailed = false)
         return true
     }
