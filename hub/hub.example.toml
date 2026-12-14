@@ -7,6 +7,8 @@ database = "hub.db"
 source = "https://github.com/MidnixhtW/GPS"
 # Set true only behind a reverse proxy you control (client IP from X-Forwarded-For).
 # trust_proxy = true
+# Let apps offer speed and red-light camera alerts. Only where that is legal.
+# camera_alerts = false
 
 # Area this hub covers: a GeoJSON Polygon or MultiPolygon, [lon, lat] order.
 [coverage]
@@ -42,6 +44,7 @@ search = "https://search.example.org"
 # --- Server bundle settings (setup.sh writes these for you) ---
 # Base URL of the segment tiles for the running map build (goes under [services]):
 # segments = "https://nav.example.org/segments/georgia-202612140600"
+# places = "https://nav.example.org/places/georgia-202612140600"
 
 # Live traffic: the hub writes published speeds into Valhalla's traffic file.
 # [traffic]

@@ -24,12 +24,18 @@ pub async fn info(State(state): State<AppState>) -> Json<Value> {
             "speed_min_reports": MIN_REPORTS,
             "accounts": false,
         },
+        "features": {
+            "camera_alerts": c.camera_alerts,
+        },
     });
     if let Some(source) = &c.source {
         info["source"] = json!(source);
     }
     if let Some(segments) = &c.services.segments {
         info["services"]["segments"] = json!(segments);
+    }
+    if let Some(places) = &c.services.places {
+        info["services"]["places"] = json!(places);
     }
     if let Some(b) = &state.status.build {
         info["map_data"] = json!({

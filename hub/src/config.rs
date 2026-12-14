@@ -28,6 +28,10 @@ pub struct Config {
     /// Map build facts published in server info and on the status page.
     #[serde(default)]
     pub map: Option<MapConfig>,
+    /// Whether the app may offer speed and red-light camera alerts here. Off
+    /// unless the host says warning of cameras is legal in this area.
+    #[serde(default)]
+    pub camera_alerts: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -58,6 +62,10 @@ pub struct Services {
     /// Base URL of the segment tiles for the running map build.
     #[serde(default)]
     pub segments: Option<String>,
+    /// Base URL of the place tiles (fuel, charging, parking, cameras) for the
+    /// running map build.
+    #[serde(default)]
+    pub places: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

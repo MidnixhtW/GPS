@@ -32,9 +32,11 @@ fn sample_config() -> Config {
             tiles: "https://tiles.test".into(),
             search: "https://search.test".into(),
             segments: None,
+            places: None,
         },
         feeds: vec![],
         trust_proxy: false,
+        camera_alerts: false,
         source: None,
         traffic: None,
         map: None,
@@ -134,6 +136,54 @@ fn example_config_loads() {
         c.source.as_deref(),
         Some("https://github.com/MidnixhtW/GPS")
     );
+}
+
+#[tokio::test]
+async fn info_says_camera_alerts_off_by_default_and_no_places() {
+    let (app, _) = test_app();
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert_eq!(v["features"]["camera_alerts"], false);
+    assert!(v["services"].get("places").is_none());
+}
+
+#[tokio::test]
+async fn info_publishes_places_and_camera_flag() {
+    let mut config = sample_config();
+    config.camera_alerts = true;
+    config.services.places = Some("https://nav.test/places/sample-1".into());
+    let (app, _) = test_app_with(config);
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert_eq!(v["features"]["camera_alerts"], true);
+    assert_eq!(v["services"]["places"], "https://nav.test/places/sample-1");
+}
+
+#[test]
+fn camera_alerts_and_places_load_from_toml() {
+    let path = std::env::temp_dir().join(format!("hub-places-{}.toml", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"
+name = "x"
+listen = "0.0.0.0:8080"
+database = "hub.db"
+camera_alerts = true
+
+[coverage]
+type = "Polygon"
+coordinates = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]
+
+[services]
+routing = "https://r"
+tiles = "https://t"
+search = "https://s"
+places = "https://p/places/v1"
+"#,
+    )
+    .unwrap();
+    let config = hub::config::load(&path).unwrap();
+    std::fs::remove_file(&path).ok();
+    assert!(config.camera_alerts);
+    assert_eq!(config.services.places.as_deref(), Some("https://p/places/v1"));
 }
 
 #[tokio::test]

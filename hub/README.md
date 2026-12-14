@@ -25,8 +25,12 @@ Copy `hub.example.toml` and edit it. Fields:
 - `[coverage]`: GeoJSON Polygon or MultiPolygon (`[lon, lat]` order) for the
   area this hub covers.
 - `[services]`: `routing`, `tiles` and `search` URLs that apps should use with
-  this hub, and optionally `segments`, the base URL of the segment tiles for
-  the running map build (the server bundle sets it).
+  this hub, and optionally `segments` and `places`, the base URLs of the
+  segment tiles and place tiles (fuel, charging, parking, cameras) for the
+  running map build (the server bundle sets them).
+- `camera_alerts` (optional, default false): whether apps may offer speed and
+  red-light camera alerts in this area, published as
+  `features.camera_alerts`. Leave it off where warning of cameras is illegal.
 - `[traffic]` (optional): live traffic for a Valhalla router. `segments` is the
   segment index (`segments.csv`) and `file` the router's `traffic.tar`, both
   written by the server bundle's setup; `interval_secs` (default 120) is how
