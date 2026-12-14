@@ -45,3 +45,12 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+@pytest.fixture(scope="session")
+def fixture_pack(tmp_path_factory) -> Path:
+    """The fixture pack built by the pack CLI (stub tiles); returns the folder holding manifest.json and the assets."""
+    from packfixtures import build_fixture_pack
+
+    root = tmp_path_factory.mktemp("fixture-pack")
+    return build_fixture_pack(root / "dist", root / "work").parent

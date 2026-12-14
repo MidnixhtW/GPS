@@ -32,3 +32,24 @@ def mini_assets_zip(path: Path) -> str:
     for rel, digest in kept:
         h.update(f"{rel}\0{digest}\n".encode())
     return h.hexdigest()
+
+
+def build_fixture_pack(out: Path, work: Path, version: str = "2026-12-14", built_at: str = "2026-12-14T04:00:00Z",
+                       extra: list[str] | None = None) -> Path:
+    """Runs the pack CLI on fixtures/pack-fixture.toml with stub tiles and the stand-in assets; returns manifest.json."""
+    import subprocess
+    import sys
+
+    from conftest import FIX
+
+    work.mkdir(parents=True, exist_ok=True)
+    zpath = work.parent / f"{work.name}-assets.zip"
+    tree = mini_assets_zip(zpath)
+    subprocess.run(
+        [sys.executable, "-m", "privatenav_setup.pack", "build", "--definition", str(FIX / "pack-fixture.toml"),
+         "--out", str(out), "--work", str(work), "--tiles-stub", "--version", version, "--built-at", built_at,
+         "--commit", "0123456789abcdef0123456789abcdef01234567", "--assets-zip", str(zpath),
+         "--assets-tree-sha256", tree, *(extra or [])],
+        check=True,
+    )
+    return out / "manifest.json"

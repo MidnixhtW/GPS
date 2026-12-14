@@ -14,5 +14,5 @@ dependencies = ["pyvalhalla==3.9.3", "osmium==4.4.0", "shapely==2.2.0", "pmtiles
 packages = ["privatenav_setup", "privatenav_setup.pack", "privatenav_setup.pack.schema"]
 
 [tool.setuptools.package-data]
-"privatenav_setup.pack" = ["definitions/*.toml"]
+"privatenav_setup.pack" = ["definitions/*.toml", "LICENSE-DATA.txt.in"]
 "privatenav_setup.pack.schema" = ["*.sql"]

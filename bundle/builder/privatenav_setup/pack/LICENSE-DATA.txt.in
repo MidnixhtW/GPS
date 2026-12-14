@@ -1,0 +1,24 @@
+Private Nav map pack: {name} ({id}), version {version}
+
+Map data
+--------
+© OpenStreetMap contributors. The map data in this pack (vector tiles, routing tiles, admin areas,
+search and data databases, and the segment list) is derived from OpenStreetMap and is made available
+under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+OpenStreetMap copyright and license: https://www.openstreetmap.org/copyright
+
+OpenStreetMap data as of: {osm_timestamp}
+
+Low-zoom map tiles also hold Natural Earth data (public domain) and OSM-derived water and land
+polygons (ODbL).
+
+Map style, fonts and sprites
+----------------------------
+Map style © Protomaps (style CC0, tile profile BSD-3-Clause): https://github.com/protomaps/basemaps
+Fonts: Noto Sans, SIL Open Font License 1.1 (fonts/OFL.txt inside the style file).
+Sprites: protomaps/basemaps-assets (CC0).
+
+Source
+------
+Built from OpenStreetMap data with the Private Nav pipeline, commit {commit}: {repo}
+The pipeline is free software under the GNU Affero General Public License, version 3 only.
