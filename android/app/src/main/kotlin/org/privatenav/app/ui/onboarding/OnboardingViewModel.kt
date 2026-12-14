@@ -21,7 +21,6 @@ import org.privatenav.core.pack.PackSource
 import org.privatenav.core.server.CheckResult
 import org.privatenav.core.server.CommunityEntry
 import org.privatenav.core.server.Server
-import java.io.IOException
 
 /**
  * First run (spec §7.8): Welcome, Get your map, Allow location, Reports and traffic (optional), then the map. "I use my
@@ -140,7 +139,9 @@ class OnboardingViewModel(private val graph: AppGraph, private val router: AppRo
                 router.go(Screen.AllowLocation)
             } catch (e: PackInstallException) {
                 _importFailed.value = ImportFailure(e.reason)
-            } catch (_: IOException) {
+            } catch (e: Exception) {
+                // An unreadable file, or one the app may no longer read (SecurityException): never a crash.
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _importFailed.value = ImportFailure(null)
             }
         }

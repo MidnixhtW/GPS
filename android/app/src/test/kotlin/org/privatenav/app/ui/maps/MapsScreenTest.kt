@@ -227,6 +227,19 @@ class MapsScreenTest {
         compose.onNodeWithText("Download the  map", substring = true).assertDoesNotExist()
     }
 
+    /** Final review Minor 3: a file the app may no longer read (a revoked or foreign URI) is a failed import, not a crash. */
+    @Test fun importOfAFileThatCantBeReadSaysSo() {
+        val uri = android.net.Uri.parse("content://org.example.revoked/map.pnpack")
+        val resolver = ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver
+        org.robolectric.Shadows.shadowOf(resolver).registerInputStreamSupplier(uri) { throw SecurityException("permission revoked") }
+        val vm = vm()
+        val job = vm.import(uri)
+        awaitTrue { job.isCompleted }
+        assertFalse("not failed with an exception", job.isCancelled)
+        assertEquals(MapsMessage.ImportFailed(null), vm.state.value.message)
+        assertFalse(vm.state.value.job is PackJob.Running)
+    }
+
     @Test fun rolledBackMessage() {
         val pack = installFixturePack(File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "rb-${System.nanoTime()}"), fx)
         compose.setContent { Themed { MapsContent(MapsUi(installed = listOf(pack), job = PackJob.RolledBack("georgia", "2027-01-02"))) {} } }

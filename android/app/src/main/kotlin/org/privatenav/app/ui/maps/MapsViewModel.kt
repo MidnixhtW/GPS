@@ -208,7 +208,10 @@ class MapsViewModel(
             local.value.copy(message = MapsMessage.Installed(p.manifest.name))
         } catch (e: PackInstallException) {
             local.value.copy(message = MapsMessage.ImportFailed(e.reason))
-        } catch (_: IOException) {
+        } catch (e: Exception) {
+            // An unreadable file (IOException), or one the app may no longer read (a revoked or foreign URI throws
+            // SecurityException): a failed import, never a crash (final review Minor 3).
+            if (e is kotlinx.coroutines.CancellationException) throw e
             local.value.copy(message = MapsMessage.ImportFailed(null))
         }
     }

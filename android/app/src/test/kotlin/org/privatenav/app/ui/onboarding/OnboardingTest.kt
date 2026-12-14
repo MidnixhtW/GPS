@@ -163,6 +163,17 @@ class OnboardingTest {
         assertEquals(0, web.requestCount)
     }
 
+    /** Final review Minor 3: a file the app may no longer read is a failed import, not a crash. */
+    @Test fun importOfAFileThatCantBeReadSaysSo() {
+        val uri = android.net.Uri.parse("content://org.example.revoked/map.pnpack")
+        val resolver = ApplicationProvider.getApplicationContext<android.content.Context>().contentResolver
+        org.robolectric.Shadows.shadowOf(resolver).registerInputStreamSupplier(uri) { throw SecurityException("permission revoked") }
+        val vm = OnboardingViewModel(graph, AppRouter(Screen.GetMap))
+        vm.import(uri)
+        awaitTrue { vm.importFailed.value != null }
+        assertEquals(OnboardingViewModel.ImportFailure(null), vm.importFailed.value)
+    }
+
     @Test fun importPathAvailable() {
         show(Screen.GetMap)
         compose.onNodeWithText("Import a map file").performScrollTo().assertHasClickAction()
