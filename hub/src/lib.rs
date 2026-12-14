@@ -6,6 +6,7 @@ pub mod geo;
 pub mod ratelimit;
 pub mod reports;
 pub mod speeds;
+pub mod traffic;
 
 use axum::routing::{get, post};
 use axum::Router;

@@ -28,10 +28,13 @@ fn sample_config() -> Config {
             routing: "https://routing.test".into(),
             tiles: "https://tiles.test".into(),
             search: "https://search.test".into(),
+            segments: None,
         },
         feeds: vec![],
         trust_proxy: false,
         source: None,
+        traffic: None,
+        map: None,
     }
 }
 

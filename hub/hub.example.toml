@@ -30,3 +30,17 @@ search = "https://search.example.org"
 # name = "Example DOT"
 # url = "https://example.org/wzdx/feed.geojson"
 # api_key = "optional-key"
+
+# --- Server bundle settings (setup.sh writes these for you) ---
+# Base URL of the segment tiles for the running map build (goes under [services]):
+# segments = "https://nav.example.org/segments/georgia-202612140600"
+
+# Live traffic: the hub writes published speeds into Valhalla's traffic file.
+# [traffic]
+# segments = "/data/segments.csv"        # segment index written by setup
+# file = "/data/valhalla/traffic.tar"    # modified in place, never replaced
+# interval_secs = 120
+
+# Map build facts shown in server info and on /status.
+# [map]
+# build_info = "/data/build.json"
