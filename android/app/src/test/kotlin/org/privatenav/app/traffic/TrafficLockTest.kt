@@ -98,4 +98,25 @@ class TrafficLockTest {
         assertEquals("the speeds are still written", 1, workAt.size)
         assertTrue("only after the probe finished", workAt.single() >= probeEnded.get() && probeEnded.get() != 0L)
     }
+
+    /**
+     * Final review Minor 4: a probe that throws (a file or database error, not a native crash) doesn't turn live
+     * traffic off for good. The stored "off" is removed so a later route probes again, at most [AppGraph.MAX_PROBE_ERRORS]
+     * times in a process; after that "off" stays.
+     */
+    @Test fun aProbeThatThrowsIsRetriedABoundedNumberOfTimes() {
+        val graph = graphWithPackAndHub()
+        val p = graph.packManager.registry.value.packs.single()
+        val key = "${p.id}@${p.version}"
+        val runs = AtomicInteger()
+        graph.onProbeRun = { runs.incrementAndGet(); throw java.io.IOException("data.sqlite unavailable") }
+        runBlocking { route(graph) }
+        assertEquals(1, runs.get())
+        awaitTrue { key !in graph.settings.value.trafficModes }
+        assertEquals("unknown again, so the next route probes", null, graph.trafficMode(p))
+        repeat(org.privatenav.app.AppGraph.MAX_PROBE_ERRORS + 1) { runBlocking { route(graph) } }
+        assertEquals(org.privatenav.app.AppGraph.MAX_PROBE_ERRORS, runs.get())
+        awaitTrue { graph.settings.value.trafficModes[key] == TrafficMode.OFF.key }
+        assertEquals(TrafficMode.OFF, graph.trafficMode(p))
+    }
 }

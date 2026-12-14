@@ -574,6 +574,7 @@ class AppGraph(
         )
     }
     private val probeLock = kotlinx.coroutines.sync.Mutex()
+    private val probeErrors = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val lastReopen = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
@@ -589,15 +590,30 @@ class AppGraph(
         val mode = trafficMode(p) ?: probeLock.withLock {
             probedModes[key] ?: trafficMode(p) ?: trafficWork {
                 probing += key
+                val off = org.privatenav.app.traffic.TrafficMode.OFF
                 try {
-                    val off = org.privatenav.app.traffic.TrafficMode.OFF.key
-                    settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off)) }
+                    settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off.key)) }
                     onProbeRun()
                     val found = trafficProbe.run(p)
                     settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to found.key)) }
                     probedModes[key] = found
                     lastReopen[key] = nowMs()
                     found
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // A probe that threw (a file or database error) is not a native crash: the stored "off" is taken
+                    // back so a later route probes again, a bounded number of times per process (final review
+                    // Minor 4). This route goes without live speeds; after the last try "off" stays.
+                    if (probeErrors.merge(key, 1, Int::plus)!! < MAX_PROBE_ERRORS) {
+                        try {
+                            settingsStore.update { it.copy(trafficModes = it.trafficModes - key) }
+                        } catch (u: Exception) {
+                            if (u is kotlinx.coroutines.CancellationException) throw u
+                        }
+                    } else {
+                        probedModes[key] = off
+                    }
+                    off
                 } finally {
                     probing -= key
                 }
@@ -798,6 +814,9 @@ class AppGraph(
 
     companion object {
         const val SHORTCUT_WAIT_MS = 10_000L
+
+        /** Probes of one pack version that may throw in a process before its traffic mode stays "off". */
+        const val MAX_PROBE_ERRORS = 3
     }
 }
 
