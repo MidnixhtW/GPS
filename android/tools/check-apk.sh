@@ -19,6 +19,7 @@ allowed=(
   android.permission.ACCESS_NETWORK_STATE
   android.permission.FOREGROUND_SERVICE
   android.permission.FOREGROUND_SERVICE_LOCATION
+  android.permission.FOREGROUND_SERVICE_DATA_SYNC
   android.permission.POST_NOTIFICATIONS
   android.permission.WAKE_LOCK
 )
@@ -26,6 +27,8 @@ allowed=(
 exported_ok=(
   org.privatenav.app.MainActivity
   androidx.profileinstaller.ProfileInstallReceiver
+  # WorkManager's JobScheduler service (map pack downloads): exported only to the system, behind BIND_JOB_SERVICE.
+  androidx.work.impl.background.systemjob.SystemJobService
 )
 # Package prefixes (dex form) that must never be in the APK.
 forbidden=(

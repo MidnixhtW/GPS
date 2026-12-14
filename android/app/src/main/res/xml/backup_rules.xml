@@ -3,6 +3,8 @@
 <full-backup-content>
     <exclude domain="root" path="." />
     <exclude domain="file" path="." />
+    <!-- Named too, so map packs stay out if the broad rules are ever narrowed. (Live traffic lives in noBackupFilesDir, which Android never backs up.) -->
+    <exclude domain="file" path="packs" />
     <exclude domain="database" path="." />
     <exclude domain="sharedpref" path="." />
     <exclude domain="external" path="." />

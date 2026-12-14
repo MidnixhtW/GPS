@@ -163,6 +163,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.work.runtime.ktx)
     coreLibraryDesugaring(libs.desugar)
 
     testImplementation(libs.junit)
@@ -171,6 +172,8 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.mockwebserver3)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.work.testing)
+    testImplementation(testFixtures(project(":core")))
     debugImplementation(platform(libs.compose.bom))
     debugImplementation(libs.compose.ui.test.manifest)
 }

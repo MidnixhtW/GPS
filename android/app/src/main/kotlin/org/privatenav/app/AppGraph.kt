@@ -243,6 +243,19 @@ class AppGraph(
 
     val mapStyles = MapStyleLoader(http)
 
+    /** Installed map packs (app-private files, never backed up) and their downloads. Separate client per source. */
+    val packStore = org.privatenav.core.pack.PackStore(File(app.filesDir, if (settingsName == "settings") "packs" else "$settingsName-packs"))
+    val packManager: org.privatenav.app.packs.PackManager by lazy {
+        org.privatenav.app.packs.PackManager(
+            context = app,
+            store = packStore,
+            settingsStore = settingsStore,
+            settings = settings,
+            scope = scope,
+            allowCleartextLocal = BuildConfig.DEBUG,
+        )
+    }
+
     /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
     val endedTrip = MutableStateFlow<List<Place>?>(null)
 

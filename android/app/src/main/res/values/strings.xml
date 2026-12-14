@@ -297,4 +297,10 @@
     <string name="hands_free">Hands-free report</string>
     <string name="hands_free_sub">Press volume down twice quickly, or the headset button, to report while driving. Press any of them again within 5 seconds to cancel.</string>
     <string name="hands_free_type">Report type</string>
+
+    <!-- Map packs (design section 13) -->
+    <string name="pack_channel">Map downloads</string>
+    <!-- %1$s is a pack name, e.g. Georgia -->
+    <string name="pack_notification_title">Downloading the %1$s map</string>
+    <string name="pack_pause">Pause</string>
 </resources>
