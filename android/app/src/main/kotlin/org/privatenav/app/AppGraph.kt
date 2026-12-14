@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -116,10 +117,13 @@ class AppGraph(
         }
     }
 
-    /** What volume keys and the headset button act on: only on the driving screen with "Hands-free report" on. */
+    /**
+     * What volume keys and the headset button act on: only on the driving screen with "Hands-free report" on, and
+     * only with a hub saved (spec §7.8: no hub, no reports; the keys are left to the phone).
+     */
     fun handsFreeKeyTarget(): HandsFreeTarget? {
         val t = handsFreeTarget ?: return null
-        return if (settings.value.handsFreeReport) t else null
+        return if (settings.value.handsFreeReport && hasHub()) t else null
     }
 
     /** "Remember where I parked": one spot, on this phone only, gone after 7 days. Never sent. */
@@ -324,6 +328,16 @@ class AppGraph(
     val serving: StateFlow<Server?> = combine(serverRepository.registry, gps.fixes) { reg, at -> reg.servingAt(at) }
         .distinctUntilChanged { a, b -> a?.address == b?.address && a?.info == b?.info }
         .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /**
+     * Whether any server is saved. Every saved server is a hub (spec §7.3); with none, the Report button, traffic
+     * colors, "Share road speeds" and hands-free report are hidden (§7.8).
+     */
+    val hubConfigured: StateFlow<Boolean> = serverRepository.registry.map { it.servers.isNotEmpty() }
+        .stateIn(scope, SharingStarted.Eagerly, serverRepository.registry.value.servers.isNotEmpty())
+
+    /** [hubConfigured] read straight from the registry, for checks that must not lag a just-saved server. */
+    fun hasHub(): Boolean = serverRepository.registry.value.servers.isNotEmpty()
 
     /** One event per maneuver cue (voice on or off): the driving screen turns it into a short vibration. */
     val maneuverCues = MutableSharedFlow<Unit>(extraBufferCapacity = 4)

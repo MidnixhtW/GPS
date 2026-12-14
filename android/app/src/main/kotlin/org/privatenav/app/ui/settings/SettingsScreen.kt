@@ -67,6 +67,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onServers: () -> U
         camerasBy = cameras.by,
         packName = packs.packs.firstOrNull { it.id == s.lastPackId }?.manifest?.name ?: packs.packs.firstOrNull()?.manifest?.name,
         onMaps = onMaps,
+        hubConfigured = servers.isNotEmpty(),
     )
 }
 
@@ -85,6 +86,8 @@ fun SettingsContent(
     /** Who decides on camera alerts here (a pack or a server), for "{name} doesn't offer camera alerts…". */
     camerasBy: String? = primaryName,
     onMaps: () -> Unit = {},
+    /** A server is saved (any saved server is a hub). Without one the speed and hands-free rows are hidden (§7.8). */
+    hubConfigured: Boolean = true,
 ) = SubPage(stringResource(R.string.settings_title), onBack) {
     NavRow(
         stringResource(R.string.maps_title),
@@ -92,7 +95,11 @@ fun SettingsContent(
         onMaps,
     )
     Section(stringResource(R.string.section_server))
-    NavRow(primaryName ?: stringResource(R.string.servers_title), stringResource(R.string.servers_title).takeIf { primaryName != null }, onServers)
+    if (hubConfigured) {
+        NavRow(primaryName ?: stringResource(R.string.servers_title), stringResource(R.string.servers_title).takeIf { primaryName != null }, onServers)
+    } else {
+        NavRow(stringResource(R.string.reports_traffic_row), stringResource(R.string.add_a_hub), onServers)
+    }
     NavRow(stringResource(R.string.what_we_send), stringResource(R.string.what_we_send_sub), onWhatWeSend)
 
     Section(stringResource(R.string.section_driving))
@@ -130,8 +137,8 @@ fun SettingsContent(
         enabled = camerasOffered,
     )
     SwitchRow(stringResource(R.string.junction_view), s.junctionView, { v -> set { it.copy(junctionView = v) } }, stringResource(R.string.junction_view_sub))
-    SwitchRow(stringResource(R.string.hands_free), s.handsFreeReport, { v -> set { it.copy(handsFreeReport = v) } }, stringResource(R.string.hands_free_sub))
-    if (s.handsFreeReport) {
+    if (hubConfigured) SwitchRow(stringResource(R.string.hands_free), s.handsFreeReport, { v -> set { it.copy(handsFreeReport = v) } }, stringResource(R.string.hands_free_sub))
+    if (hubConfigured && s.handsFreeReport) {
         Choice(
             stringResource(R.string.hands_free_type),
             org.privatenav.app.ui.report.REPORT_TILES.map { it to org.privatenav.app.ui.components.typeLabel(it) },
@@ -145,7 +152,7 @@ fun SettingsContent(
     SwitchRow(stringResource(R.string.avoid_ferries), o.avoidFerries, { v -> set { it.copy(routeOptions = it.routeOptions.copy(avoidFerries = v)) } })
 
     Section(stringResource(R.string.section_privacy))
-    SwitchRow(stringResource(R.string.share_speeds), s.shareSpeeds, { v -> set { it.copy(shareSpeeds = v) } }, stringResource(R.string.share_speeds_settings))
+    if (hubConfigured) SwitchRow(stringResource(R.string.share_speeds), s.shareSpeeds, { v -> set { it.copy(shareSpeeds = v) } }, stringResource(R.string.share_speeds_settings))
     SwitchRow(stringResource(R.string.remember_recents), s.rememberRecents, { v -> set { it.copy(rememberRecents = v) } }, stringResource(R.string.remember_recents_sub))
 
     Section(stringResource(R.string.section_about))

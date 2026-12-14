@@ -144,6 +144,31 @@ class SettingsTest {
         compose.onNode(hasText("Share road speeds") and hasClickAction()).assertIsOff()
     }
 
+    /** Spec §7.8: with no hub the speed-sharing and hands-free rows are hidden, not greyed out. */
+    @Test fun noHubNoShareSpeedsRow() {
+        showSettings()
+        compose.onNodeWithText("Remember recent places").performScrollTo()
+        compose.onNodeWithText("Share road speeds").assertDoesNotExist()
+        compose.onNodeWithText("Hands-free report").assertDoesNotExist()
+    }
+
+    @Test fun noHubSettingsShowsAddAHub() {
+        var opened = 0
+        compose.setContent { PrivateNavTheme(false) { SettingsScreen(vm, {}, onServers = { opened++ }, {}) } }
+        compose.onNodeWithText("Reports and traffic").performScrollTo()
+        compose.onNodeWithText("Add a hub").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test fun withHubEverythingAsV11() {
+        withPrimary()
+        showSettings()
+        compose.onNodeWithText("Hands-free report").performScrollTo()
+        compose.onNode(hasText("Share road speeds") and hasClickAction()).performScrollTo()
+        compose.onNodeWithText("Add a hub").assertDoesNotExist()
+        compose.onNodeWithText("Georgia Community").performScrollTo()
+    }
+
     @Test fun speedAlertOptions() {
         showSettings()
         assertEquals(OverspeedMode.VISUAL_AND_TONE, settings().overspeed)

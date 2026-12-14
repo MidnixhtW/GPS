@@ -66,6 +66,11 @@
     <string name="locate_button">Show my location</string>
     <string name="report_button_label">Report something on the road</string>
     <string name="server_chip_label">Connected to %1$s. See what we send.</string>
+    <string name="map_chip">%1$s map, on this phone</string>
+    <string name="map_chip_label">%1$s. See what we send.</string>
+    <string name="map_chip_label_hub">%1$s. Hub: %2$s. See what we send.</string>
+    <string name="reports_traffic_row">Reports and traffic</string>
+    <string name="add_a_hub">Add a hub</string>
     <string name="unreachable_title">Can\'t reach %1$s</string>
     <string name="pill_unreachable">Can\'t reach %1$s. Reports and traffic paused.</string>
     <string name="unreachable_body">Map areas you\'ve already seen still show. Reports and traffic will come back when it does.</string>

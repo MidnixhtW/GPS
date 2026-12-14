@@ -43,6 +43,10 @@ data class MapUiState(
     /** The saved parking spot (this phone only), and whether its sheet is open. */
     val parkingSpot: org.privatenav.core.places.ParkingSpot? = null,
     val parkingOpen: Boolean = false,
+    /** A server is saved (every saved server is a hub, spec §7.3). Without one: no Report button or traffic (§7.8). */
+    val hubConfigured: Boolean = true,
+    /** The installed map the chip names ("Georgia map, on this phone"); null with none (the v1 server chip). */
+    val packName: String? = null,
 )
 
 class MapViewModel(
@@ -91,13 +95,21 @@ class MapViewModel(
         val ended: Boolean,
     )
 
+    private val reportsAndOwn = combine(graph.reportRepository.reports, graph.reportRepository.ownIds) { r, o -> r to o }
+
+    /** The map under the last fix, else the last one used, else the first installed. */
+    private val packs = combine(graph.packManager.registry, graph.settings) { reg, s -> reg to s.lastPackId }
+
+    private fun packName(reg: org.privatenav.core.pack.PackRegistry, lastId: String?, at: LatLng?): String? =
+        (at?.let { reg.packAt(it) } ?: reg.packs.firstOrNull { it.id == lastId } ?: reg.packs.firstOrNull())?.manifest?.name
+
     val state: StateFlow<MapUiState> = combine(
         infra,
-        graph.reportRepository.reports,
-        graph.reportRepository.ownIds,
+        reportsAndOwn,
         local,
         graph.parkingSpot,
-    ) { i, reports, own, l, parking ->
+        packs,
+    ) { i, (reports, own), l, parking, (reg, lastId) ->
         MapUiState(
             serverName = i.name,
             reachable = i.reachable,
@@ -113,6 +125,8 @@ class MapViewModel(
             approximateOnly = l.approximate,
             parkingSpot = parking,
             parkingOpen = l.parkingOpen && parking != null,
+            hubConfigured = i.registry.servers.isNotEmpty(),
+            packName = packName(reg, lastId, l.position),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
 
@@ -120,6 +134,8 @@ class MapViewModel(
         serverName = graph.serverRepository.registry.value.primary?.info?.name,
         reachable = true, hasLocation = false, gpsOn = false, reports = emptyList(), traffic = emptyList(),
         selected = null, ownIds = emptySet(), insideCoverage = true, tripEnded = false, toast = null,
+        hubConfigured = graph.hasHub(),
+        packName = packName(graph.packManager.registry.value, graph.settings.value.lastPackId, null),
     )
 
     private var viewportJob: Job? = null
@@ -204,6 +220,8 @@ class MapViewModel(
     }
 
     private suspend fun refreshTraffic(b: BBox) {
+        // No hub, no traffic colors (spec §7.8); the hub lookup below would find none anyway.
+        if (!graph.hasHub()) return run { local.value = local.value.copy(traffic = emptyList()) }
         val tiles = Tile12.covering(b)
         if (tiles.size > MAX_TRAFFIC_TILES) return
         val at = local.value.position

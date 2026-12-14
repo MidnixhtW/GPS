@@ -87,6 +87,40 @@ class MapViewModelTest {
         assertTrue(hub.paths.toString(), hub.paths.all { it.startsWith("/v1/reports?tile=12/") || it.startsWith("/v1/speeds?tile=12/") })
     }
 
+    private fun installPack() {
+        val fx = org.privatenav.core.testing.FixturePacks()
+        org.privatenav.app.testing.installFixturePack(graph.packManager.store, fx)
+        runBlocking { graph.packManager.startUp() }
+        awaitTrue { graph.packManager.registry.value.packs.isNotEmpty() }
+    }
+
+    /** Spec §7.8: with a map but no hub there is nothing to report to, so no Report button; the chip names the map. */
+    @Test fun noHubNoReportButtonOnMap() {
+        installPack()
+        val vm = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        awaitTrue { vm.state.value.packName == "Georgia" }
+        assertEquals(false, vm.state.value.hubConfigured)
+        assertNull(vm.state.value.serverName)
+    }
+
+    /** No hub: no traffic colors, and the viewport contacts no one. */
+    @Test fun noHubNoTrafficLayer() {
+        installPack()
+        val vm = MapViewModel(graph, debounceMs = 50, toastMs = 60_000)
+        vm.onViewport(smallBox)
+        pass(300)
+        assertTrue(vm.state.value.traffic.isEmpty())
+        assertTrue(hub.paths.toString(), hub.paths.isEmpty())
+    }
+
+    /** A saved hub brings back the v1.1 controls, and the chip names both. */
+    @Test fun withHubEverythingAsV11() {
+        installPack()
+        val vm = vm()
+        awaitTrue { vm.state.value.packName == "Georgia" && vm.state.value.hubConfigured }
+        assertEquals("Georgia Community", vm.state.value.serverName)
+    }
+
     @Test fun trafficUsesSegmentsAndSpeeds() {
         hub.answer = { r -> if (r.url.encodedPath.startsWith("/segments/")) reply(404) else reply(200, "[]") }
         val vm = vm(segments = true)

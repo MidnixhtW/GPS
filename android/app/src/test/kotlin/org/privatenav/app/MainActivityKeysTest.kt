@@ -33,8 +33,14 @@ class MainActivityKeysTest {
 
     @After fun clear() = graph.registerHandsFree(null)
 
+    /** With a hub saved: hands-free report needs one (spec §7.8). */
     private fun setting(on: Boolean) {
-        runBlocking { graph.settingsStore.update { it.copy(handsFreeReport = on) } }
+        runBlocking {
+            if (graph.serverRepository.registry.value.servers.isEmpty()) {
+                graph.serverRepository.add(org.privatenav.app.testing.testServer(), makePrimary = true)
+            }
+            graph.settingsStore.update { it.copy(handsFreeReport = on) }
+        }
         compose.waitUntil(5_000) { graph.settings.value.handsFreeReport == on }
     }
 

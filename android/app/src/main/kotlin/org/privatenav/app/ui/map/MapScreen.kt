@@ -45,6 +45,7 @@ import org.privatenav.app.R
 import org.privatenav.app.location.LocationPermission
 import org.privatenav.app.ui.components.Banner
 import org.privatenav.app.ui.components.ReportButton
+import org.privatenav.app.ui.components.MapChip
 import org.privatenav.app.ui.components.ServerChip
 import org.privatenav.app.ui.components.reportActions
 import org.privatenav.app.ui.theme.LocalPnPalette
@@ -147,7 +148,10 @@ fun MapContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SearchPill(onSearch, onSettings)
-            state.serverName?.let { ServerChip(it, onWhatWeSend) }
+            // With a map installed the chip names it, and the hub when there is one (spec §7.8); else the v1 chip.
+            val packName = state.packName
+            if (packName != null) MapChip(packName, state.serverName.takeIf { state.hubConfigured }, onWhatWeSend)
+            else state.serverName?.let { ServerChip(it, onWhatWeSend) }
             if (!state.reachable && state.serverName != null) {
                 Banner(
                     title = stringResource(R.string.unreachable_title, state.serverName),
@@ -190,7 +194,7 @@ fun MapContent(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    if (state.insideCoverage && !reportHidden) ReportButton(onReport) else Spacer(Modifier.size(72.dp))
+                    if (state.hubConfigured && state.insideCoverage && !reportHidden) ReportButton(onReport) else Spacer(Modifier.size(72.dp))
                     Spacer(Modifier.weight(1f))
                     Surface(
                         onClick = onLocate,

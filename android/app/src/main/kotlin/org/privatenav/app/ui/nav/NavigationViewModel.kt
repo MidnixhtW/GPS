@@ -94,7 +94,7 @@ class NavigationViewModel(
     scope: CoroutineScope? = null,
 ) : ViewModel() {
     private val scope: CoroutineScope = scope ?: viewModelScope
-    private val _state = MutableStateFlow(NavUi(units = graph.settings.value.units, muted = player.muted.value))
+    private val _state = MutableStateFlow(NavUi(units = graph.settings.value.units, muted = player.muted.value, reportVisible = graph.hasHub()))
     val state: StateFlow<NavUi> = _state.asStateFlow()
 
     private val arbiter = PromptArbiter(nowMs)
@@ -177,7 +177,7 @@ class NavigationViewModel(
     fun handsFreeStart(fromShortcut: Boolean): Boolean {
         if (ended || report.pending()) return false // a sheet report's own Undo is the only way to cancel it
         if (!fromShortcut && !graph.settings.value.handsFreeReport) return false
-        if (!tracker.inside) return false
+        if (!graph.hasHub() || !tracker.inside) return false
         val type = if (fromShortcut) ReportType.HAZARD else graph.settings.value.handsFreeType
         if (!report.quick(type)) return false
         handsFreeReport = report.state.value
@@ -344,7 +344,10 @@ class NavigationViewModel(
     private fun updatePill() {
         val d = drive.drive.value
         val now = nowMs()
+        // No hub (spec §7.8): no area to be outside of, nothing to reach; only rerouting is worth a pill.
+        val hub = graph.hasHub()
         val pill = when {
+            !hub -> if (d.offRoute || d.recalculating) Pill.REROUTING else null
             !tracker.inside && (d.offRoute) -> Pill.OFF_ROUTE_OUTSIDE
             !tracker.inside -> Pill.OUTSIDE_AREA
             d.offRoute || d.recalculating -> Pill.REROUTING
@@ -354,7 +357,7 @@ class NavigationViewModel(
         }
         _state.value = _state.value.copy(
             pill = if (pill == Pill.OUTSIDE_AREA && _state.value.prompt is Prompt.LeftArea) null else pill,
-            reportVisible = tracker.inside,
+            reportVisible = hub && tracker.inside,
         )
     }
 

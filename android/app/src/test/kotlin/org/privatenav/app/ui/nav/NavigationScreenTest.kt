@@ -115,6 +115,33 @@ class NavigationScreenTest {
         compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
     }
 
+    /**
+     * Spec §7.8: driving with no hub shows no Report button and no "outside your server's area" pill, from the first
+     * frame (before any fix) and after fixes; nothing hints that something is missing.
+     */
+    @Test fun noHubNoReportButtonWhileDriving() {
+        val graph = org.privatenav.app.testing.testGraph()
+        val fake = org.privatenav.app.testing.FakeDriveSource(
+            org.privatenav.core.geo.Polyline(listOf(org.privatenav.core.geo.LatLng(33.74, -84.388), org.privatenav.core.geo.LatLng(33.77, -84.388))),
+        )
+        val vm = NavigationViewModel(graph, fake, org.privatenav.app.testing.FakeRouteSource(), player = org.privatenav.app.testing.FakePlayer(), tickMs = 0, recheckMs = 0)
+        vm.start()
+        org.privatenav.app.testing.idle()
+        assertEquals(false, vm.state.value.reportVisible)
+        assertEquals(null, vm.state.value.pill)
+        var t = 1_000L
+        repeat(4) {
+            t += 1_000
+            kotlinx.coroutines.runBlocking { vm.onFix(org.privatenav.core.speeds.Fix(org.privatenav.core.geo.LatLng(33.75, -84.388), 14.0, 0.0, 5.0, t)) }
+        }
+        assertEquals(false, vm.state.value.reportVisible)
+        assertEquals(null, vm.state.value.pill)
+        assertEquals(null, vm.state.value.prompt)
+        show(vm.state.value.copy(drive = drive))
+        compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
+        compose.onNodeWithText("Outside your server's area").assertDoesNotExist()
+    }
+
     @Test fun reportButtonInside() {
         show()
         compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()

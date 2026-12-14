@@ -100,6 +100,37 @@ class HandsFreeReportTest {
         assertTrue(player.alerts.isEmpty())
     }
 
+    /** Spec §7.8: no hub, no hands-free report: the keys are left to the phone and the shortcut reports nothing. */
+    @Test fun noHubHandsFreeKeysIgnored() {
+        runBlocking { graph.settingsStore.update { it.copy(handsFreeReport = true) } }
+        awaitTrue { graph.settings.value.handsFreeReport }
+        val vm = NavigationViewModel(graph, drive, FakeRouteSource(), nowMs = { now }, player = player, tickMs = 0, recheckMs = 0)
+            .also { it.start(); idle() }
+        graph.registerHandsFree(vm.handsFreeTarget())
+        try {
+            org.junit.Assert.assertNull(graph.handsFreeKeyTarget())
+            assertFalse(vm.handsFreeStart(fromShortcut = false))
+            vm.fix(inside)
+            vm.handsFree()
+            vm.handsFree(fromShortcut = true)
+            assertFalse(vm.report.pending())
+            assertTrue(player.alerts.isEmpty())
+            assertFalse(vm.state.value.reportVisible)
+        } finally {
+            graph.registerHandsFree(null)
+        }
+    }
+
+    @Test fun withHubHandsFreeKeysReachTheTarget() {
+        val vm = vm()
+        graph.registerHandsFree(vm.handsFreeTarget())
+        try {
+            org.junit.Assert.assertNotNull(graph.handsFreeKeyTarget())
+        } finally {
+            graph.registerHandsFree(null)
+        }
+    }
+
     @Test fun shortcutReportsAHazardEvenWithTheSettingOff() {
         val vm = vm(on = false)
         vm.fix(inside)

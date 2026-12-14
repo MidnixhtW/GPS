@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -80,6 +81,36 @@ class MapScreenTest {
     @Test fun reportHiddenOutsideCoverage() {
         show(base.copy(insideCoverage = false))
         compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
+    }
+
+    @Test fun noHubNoReportButtonOnMap() {
+        show(base.copy(serverName = null, hubConfigured = false, packName = "Georgia"))
+        compose.onNodeWithContentDescription("Report something on the road").assertDoesNotExist()
+    }
+
+    @Test fun chipShowsPackOnPhone() {
+        show(base.copy(serverName = null, hubConfigured = false, packName = "Georgia"))
+        compose.onNodeWithContentDescription("Georgia map, on this phone. See what we send.").assertHasClickAction()
+        compose.onNodeWithContentDescription("Connected to Georgia Community. See what we send.").assertDoesNotExist()
+    }
+
+    @Test fun chipShowsPackAndHub() {
+        var opened = 0
+        compose.setContent {
+            PrivateNavTheme(false) {
+                MapContent(state = base.copy(packName = "Georgia"), map = { Box(it.testTag("map")) }, nowMinute = 1_012, onWhatWeSend = { opened++ })
+            }
+        }
+        compose.onNodeWithContentDescription("Georgia map, on this phone. Hub: Georgia Community. See what we send.").performClick()
+        assertEquals(1, opened)
+        compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()
+    }
+
+    /** No map installed: exactly the v1.1 chip and controls. */
+    @Test fun withHubEverythingAsV11() {
+        show()
+        compose.onNodeWithContentDescription("Connected to Georgia Community. See what we send.").assertHasClickAction()
+        compose.onNodeWithContentDescription("Report something on the road").assertHasClickAction()
     }
 
     @Test fun reportShownInside() {

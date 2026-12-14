@@ -124,6 +124,8 @@ class A11yFixtures : java.io.Closeable {
         "location" to { AllowLocationScreen(onboarding, onWhatWeSend = {}) },
         "map" to { MapContent(state = mapState, map = { Box(it) }, nowMinute = 1_012) },
         "map-details" to { MapContent(state = mapState.copy(selected = crash), map = { Box(it) }, nowMinute = 1_012) },
+        "map-pack-hub" to { MapContent(state = mapState.copy(packName = "Georgia"), map = { Box(it) }, nowMinute = 1_012) },
+        "map-pack-no-hub" to { MapContent(state = mapState.copy(packName = "Georgia", serverName = null, hubConfigured = false), map = { Box(it) }, nowMinute = 1_012) },
         "search" to { SearchScreen(search, onBack = {}) },
         "preview" to { RoutePreviewScreen(preview, map = { Box(it) }, onBack = {}, onAddStop = {}, onAddServer = {}) },
         "settings" to { SettingsScreen(settings, {}, {}, {}) },
