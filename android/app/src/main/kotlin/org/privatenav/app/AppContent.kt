@@ -14,6 +14,9 @@ import com.stadiamaps.ferrostar.maplibreui.runtime.rememberNavigationMapState
 import org.privatenav.app.map.LiveMap
 import org.privatenav.app.ui.map.MapScreen
 import org.privatenav.app.ui.map.MapViewModel
+import org.privatenav.app.routing.EngineRouteSource
+import org.privatenav.app.ui.preview.RoutePreviewScreen
+import org.privatenav.app.ui.preview.RoutePreviewViewModel
 import org.privatenav.app.ui.onboarding.AllowLocationScreen
 import org.privatenav.app.ui.search.SearchScreen
 import org.privatenav.app.ui.search.SearchViewModel
@@ -33,6 +36,7 @@ fun AppContent(graph: AppGraph, router: AppRouter, screen: Screen) {
             viewModel(key = "search", factory = factory { SearchViewModel(graph, router) }),
             onBack = { router.back() },
         )
+        is Screen.Preview -> PreviewRoute(graph, router, screen)
         else -> Box(Modifier.fillMaxSize()) { Text(screen.toString()) }
     }
 }
@@ -69,5 +73,36 @@ private fun MapRoute(graph: AppGraph, router: AppRouter) {
         onResume = {
             graph.endedTrip.value?.lastOrNull()?.let { router.go(Screen.Preview(it)) }
         },
+    )
+}
+
+@Composable
+private fun PreviewRoute(graph: AppGraph, router: AppRouter, screen: Screen.Preview) {
+    val vm: RoutePreviewViewModel = viewModel(
+        key = "preview-${screen.destination.id}-${screen.destination.at}",
+        factory = factory {
+            RoutePreviewViewModel(graph, EngineRouteSource(graph), screen.destination, onGo = { route, _ ->
+                graph.navigationEngine.start(route)
+                router.replaceAll(Screen.Map)
+                router.go(Screen.Navigating)
+            })
+        },
+    )
+    val mapState = rememberNavigationMapState()
+    val s by vm.state.collectAsState()
+    RoutePreviewScreen(
+        vm = vm,
+        map = { m ->
+            val sel = s.cards.getOrNull(s.selected)
+            LiveMap(
+                graph, mapState, uiState = null, modifier = m,
+                reports = graph.reportRepository.reports.collectAsState().value,
+                route = sel?.summary?.line,
+                alternatives = s.cards.filterIndexed { i, _ -> i != s.selected }.map { it.summary.line },
+            )
+        },
+        onBack = { router.back() },
+        onAddStop = { router.go(Screen.Search) },
+        onAddServer = { router.go(Screen.Servers) },
     )
 }

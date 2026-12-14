@@ -81,3 +81,30 @@ fun pass(ms: Long) {
         Thread.sleep(20)
     }
 }
+
+fun ferrostarRoute(points: List<org.privatenav.core.geo.LatLng>, distance: Double, duration: Double, road: String? = null): uniffi.ferrostar.Route {
+    val geo = points.map { uniffi.ferrostar.GeographicCoordinate(it.lat, it.lon) }
+    val step = uniffi.ferrostar.RouteStep(geo, distance, duration, road, emptyList(), "", emptyList(), emptyList(), null, emptyList(), null, null)
+    return uniffi.ferrostar.Route(geo, uniffi.ferrostar.BoundingBox(geo.first(), geo.last()), distance, emptyList(), listOf(step))
+}
+
+/** A route summary along [points] taking [durationS]. */
+fun summary(points: List<org.privatenav.core.geo.LatLng>, durationS: Double, distanceM: Double = 5_000.0, via: String? = null) =
+    org.privatenav.app.routing.RouteSummary(ferrostarRoute(points, distanceM, durationS, via), durationS, distanceM, org.privatenav.core.geo.Polyline(points), via)
+
+class FakeRouteSource(private val graph: AppGraph? = null) : org.privatenav.app.routing.RouteSource {
+    var routes: List<org.privatenav.app.routing.RouteSummary> = emptyList()
+    /** Answers per call (by call index); falls back to [routes]. */
+    var answers: MutableList<List<org.privatenav.app.routing.RouteSummary>> = mutableListOf()
+    var fail: Exception? = null
+    val calls get() = stopsSeen.size
+    val stopsSeen = mutableListOf<List<org.privatenav.core.geo.LatLng>>()
+    val closuresSeen = mutableListOf<List<org.privatenav.core.geo.LatLng>>()
+
+    override suspend fun routes(from: org.privatenav.core.geo.LatLng, stops: List<org.privatenav.core.geo.LatLng>): List<org.privatenav.app.routing.RouteSummary> {
+        stopsSeen += stops
+        closuresSeen += graph?.closures?.value ?: emptyList()
+        fail?.let { throw it }
+        return if (answers.isNotEmpty()) answers.removeAt(0) else routes
+    }
+}

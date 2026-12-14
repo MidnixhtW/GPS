@@ -1,0 +1,213 @@
+package org.privatenav.app.ui.preview
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.privatenav.app.AppGraph
+import org.privatenav.app.routing.RouteHttpException
+import org.privatenav.app.routing.RouteSource
+import org.privatenav.app.routing.RouteSummary
+import org.privatenav.core.format.Distances
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.hub.ReportType
+import org.privatenav.core.places.Place
+import org.privatenav.core.routing.RouteOptions
+import org.privatenav.core.routing.ValhallaOptions
+import org.privatenav.core.routing.closuresOn
+import org.privatenav.core.routing.reportsOn
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+enum class PreviewError { SERVER_DIDNT_ANSWER, NO_ROUTE, NO_LOCATION }
+
+data class RouteCardUi(
+    val minutes: Int,
+    val tag: String,
+    val distanceText: String,
+    val via: String?,
+    val chips: List<String>,
+    val summary: RouteSummary,
+)
+
+data class PreviewUi(
+    val stops: List<Place>,
+    val loading: Boolean = false,
+    val cards: List<RouteCardUi> = emptyList(),
+    val selected: Int = 0,
+    val outside: Boolean = false,
+    val error: PreviewError? = null,
+    val options: RouteOptions = RouteOptions(),
+)
+
+class RoutePreviewViewModel(
+    private val graph: AppGraph,
+    private val routeSource: RouteSource,
+    destination: Place,
+    private val onGo: (RouteSummary, List<Place>) -> Unit,
+    private val here: suspend () -> LatLng? = { graph.gps.lastFix ?: graph.gps.lastLocation()?.let { LatLng(it.latitude, it.longitude) } },
+) : ViewModel() {
+    private val _state = MutableStateFlow(
+        PreviewUi(
+            stops = graph.tripStops.value.takeIf { it.lastOrNull() == destination } ?: listOf(destination),
+            options = graph.settings.value.routeOptions,
+        ),
+    )
+    val state: StateFlow<PreviewUi> = _state.asStateFlow()
+
+    val serverName: String? get() = graph.serverRepository.registry.value.primary?.info?.name
+
+    private var job: Job? = null
+    private var started = false
+
+    /** Loads routes once (the screen calls this; later changes re-route by themselves). */
+    fun start() {
+        if (started) return
+        started = true
+        load()
+    }
+
+    fun load() {
+        job?.cancel()
+        job = viewModelScope.launch { route() }
+    }
+
+    private suspend fun route() {
+        _state.value = _state.value.copy(loading = true, error = null)
+        val from = here()
+        if (from == null) {
+            _state.value = _state.value.copy(loading = false, cards = emptyList(), error = PreviewError.NO_LOCATION)
+            return
+        }
+        val stops = _state.value.stops.map { it.at }
+        graph.closures.value = emptyList()
+        try {
+            var routes = routeSource.routes(from, stops)
+            if (routes.isEmpty()) return fail(PreviewError.NO_ROUTE)
+            routes.forEach { graph.reportRepository.refreshForRoute(it.line) }
+            val fastest = routes.minBy { it.durationS }
+            val closures = closuresOn(fastest.line, graph.reportRepository.reports.value)
+            if (closures.isNotEmpty()) {
+                graph.closures.value = closures
+                val second = routeSource.routes(from, stops)
+                if (second.isNotEmpty()) {
+                    routes = second
+                    routes.forEach { graph.reportRepository.refreshForRoute(it.line) }
+                }
+            }
+            show(routes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RouteHttpException) {
+            fail(if (e.code in 400..499) PreviewError.NO_ROUTE else PreviewError.SERVER_DIDNT_ANSWER)
+        } catch (_: Exception) {
+            fail(PreviewError.SERVER_DIDNT_ANSWER)
+        }
+    }
+
+    private fun fail(e: PreviewError) {
+        _state.value = _state.value.copy(loading = false, cards = emptyList(), error = e)
+    }
+
+    private fun show(routes: List<RouteSummary>) {
+        val reports = graph.reportRepository.reports.value
+        val units = graph.settings.value.units
+        val sorted = routes.sortedBy { it.durationS }.take(3)
+        val m0 = minutes(sorted.first().durationS)
+        val cards = sorted.mapIndexed { i, r ->
+            val m = minutes(r.durationS)
+            RouteCardUi(
+                minutes = m,
+                tag = if (i == 0) "Fastest" else "+${max(0, m - m0)} min",
+                distanceText = Distances.short(r.distanceM, units),
+                via = r.viaName,
+                chips = chips(reportsOn(r.line, reports)),
+                summary = r,
+            )
+        }
+        _state.value = _state.value.copy(loading = false, cards = cards, selected = 0, error = null)
+        updateOutside()
+    }
+
+    private fun updateOutside() {
+        val s = _state.value
+        val line = s.cards.getOrNull(s.selected)?.summary?.line
+        val coverage = graph.serverRepository.registry.value.primary?.coverage
+        _state.value = s.copy(outside = line != null && coverage != null && coverage.fractionOutside(line) > 0.0)
+    }
+
+    fun select(i: Int) {
+        if (i !in _state.value.cards.indices) return
+        _state.value = _state.value.copy(selected = i)
+        updateOutside()
+    }
+
+    fun addStop(p: Place) {
+        val s = _state.value.stops
+        if (s.size >= ValhallaOptions.MAX_STOPS) return
+        _state.value = _state.value.copy(stops = s.dropLast(1) + p + s.last())
+        load()
+    }
+
+    fun moveStop(from: Int, to: Int) {
+        val s = _state.value.stops.toMutableList()
+        if (from !in s.indices || to !in s.indices || from == to) return
+        s.add(to, s.removeAt(from))
+        _state.value = _state.value.copy(stops = s)
+        load()
+    }
+
+    fun removeStop(i: Int) {
+        val s = _state.value.stops
+        if (s.size <= 1 || i !in s.indices) return
+        _state.value = _state.value.copy(stops = s.filterIndexed { j, _ -> j != i })
+        load()
+    }
+
+    /** Saves the avoid options and routes again with them. */
+    fun setOptions(o: RouteOptions) {
+        _state.value = _state.value.copy(options = o)
+        job?.cancel()
+        job = viewModelScope.launch {
+            graph.settingsStore.update { it.copy(routeOptions = o) }
+            graph.settings.first { it.routeOptions == o }
+            route()
+        }
+    }
+
+    /** Asks search for another stop. */
+    fun requestStop() {
+        graph.stopPicker.value = { p -> addStop(p) }
+    }
+
+    fun go() {
+        val s = _state.value
+        val card = s.cards.getOrNull(s.selected) ?: return
+        graph.tripStops.value = s.stops
+        onGo(card.summary, s.stops)
+    }
+
+    companion object {
+        fun minutes(durationS: Double): Int = max(1, (durationS / 60.0).roundToInt())
+
+        fun chips(counts: Map<ReportType, Int>): List<String> {
+            if (counts.isEmpty()) return listOf("No reports.")
+            return ReportType.entries.mapNotNull { t ->
+                val n = counts[t] ?: return@mapNotNull null
+                when (t) {
+                    ReportType.CRASH -> if (n == 1) "1 crash reported" else "$n crashes reported"
+                    ReportType.POLICE -> "Police reported"
+                    ReportType.HAZARD -> if (n == 1) "1 hazard reported" else "$n hazards reported"
+                    ReportType.CLOSED -> "Road closed"
+                    ReportType.CONSTRUCTION -> "Construction"
+                    ReportType.STALLED -> if (n == 1) "Stalled car reported" else "$n stalled cars reported"
+                }
+            }
+        }
+    }
+}

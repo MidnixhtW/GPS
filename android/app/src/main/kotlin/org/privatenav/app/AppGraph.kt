@@ -116,6 +116,12 @@ class AppGraph(
     /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
     val endedTrip = MutableStateFlow<List<Place>?>(null)
 
+    /** Stops of the trip being previewed or driven. Memory only; cleared when the trip ends or arrives. */
+    val tripStops = MutableStateFlow<List<Place>>(emptyList())
+
+    /** Set while route preview waits for search to pick an extra stop. */
+    val stopPicker = MutableStateFlow<((Place) -> Unit)?>(null)
+
     val clipPlayer = AssetClipPlayer(app)
     val segmentTiles = SegmentTileCache(http)
 

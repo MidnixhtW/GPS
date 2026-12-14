@@ -105,11 +105,21 @@ class SearchViewModel(
     fun pick(row: ResultRow) {
         val place = row.toPlace(PlaceKind.RECENT)
         viewModelScope.launch { graph.placesStore.addRecent(place, enabled = graph.settings.value.rememberRecents) }
-        router.go(Screen.Preview(place))
+        open(place)
     }
 
-    fun pickSaved(place: Place) {
-        router.go(Screen.Preview(place))
+    fun pickSaved(place: Place) = open(place)
+
+    /** Adds the place as a stop when route preview asked for one; otherwise previews a route to it. */
+    private fun open(place: Place) {
+        val picker = graph.stopPicker.value
+        if (picker != null) {
+            graph.stopPicker.value = null
+            picker(place)
+            router.back()
+        } else {
+            router.go(Screen.Preview(place))
+        }
     }
 
     fun save(row: ResultRow, kind: PlaceKind) {

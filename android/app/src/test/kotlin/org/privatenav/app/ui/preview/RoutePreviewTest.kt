@@ -1,0 +1,172 @@
+package org.privatenav.app.ui.preview
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.privatenav.app.routing.RouteSummary
+import org.privatenav.app.testing.FakeHub
+import org.privatenav.app.testing.FakeRouteSource
+import org.privatenav.app.testing.awaitTrue
+import org.privatenav.app.testing.reply
+import org.privatenav.app.testing.summary
+import org.privatenav.app.testing.testGraph
+import org.privatenav.app.testing.testServer
+import org.privatenav.app.ui.theme.PrivateNavTheme
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.hub.HubException
+import org.privatenav.core.places.Place
+import org.privatenav.core.places.PlaceKind
+import org.privatenav.core.routing.RouteOptions
+import org.privatenav.core.routing.ValhallaOptions
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class RoutePreviewTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val start = LatLng(33.749, -84.388)
+    private val end = LatLng(33.785, -84.373)
+    private val lineA = listOf(start, LatLng(33.767, -84.388), end)
+    private val lineB = listOf(start, LatLng(33.749, -84.373), end)
+    private var reportsJson = "[]"
+    private val hub = FakeHub { r -> if (r.url.encodedPath == "/v1/reports") reply(200, reportsJson) else reply(404) }
+    private val graph = testGraph()
+    private val fake = FakeRouteSource(graph)
+    private var started: RouteSummary? = null
+    private val dest = Place("d", "Piedmont Park", null, end, PlaceKind.RECENT)
+
+    private fun place(i: Int) = Place("p$i", "Stop $i", null, LatLng(33.7 + i * 0.01, -84.4), PlaceKind.RECENT)
+
+    private fun vm(coverage: String? = null): RoutePreviewViewModel {
+        runBlocking {
+            val s = if (coverage == null) testServer(base = hub.base) else testServer(base = hub.base, coverage = coverage)
+            graph.serverRepository.add(s, makePrimary = true)
+        }
+        return RoutePreviewViewModel(graph, fake, dest, onGo = { r, _ -> started = r }, here = { start })
+    }
+
+    private fun RoutePreviewViewModel.loadAndWait() {
+        load()
+        awaitTrue { !state.value.loading && (state.value.cards.isNotEmpty() || state.value.error != null) }
+    }
+
+    @After fun close() = hub.close()
+
+    private fun report(id: String, type: String, at: LatLng) =
+        """{"id":"$id","type":"$type","lat":${at.lat},"lon":${at.lon},"source":"user","created_minute":1,"last_confirmed_minute":1}"""
+
+    @Test fun cardsTaggedAndSorted() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 900.0), summary(lineB, 720.0))
+        vm.loadAndWait()
+        with(vm.state.value) {
+            assertEquals(listOf(12, 15), cards.map { it.minutes })
+            assertEquals("Fastest", cards[0].tag)
+            assertEquals("+3 min", cards[1].tag)
+        }
+    }
+
+    @Test fun closureTriggersSecondRequest() {
+        reportsJson = "[${report("c1", "closed", LatLng(33.749, -84.380))}]"
+        val vm = vm()
+        fake.routes = listOf(summary(lineB, 600.0), summary(lineA, 700.0))
+        vm.loadAndWait()
+        assertEquals(2, fake.calls)
+        assertTrue(fake.closuresSeen[0].isEmpty())
+        assertEquals(listOf(LatLng(33.749, -84.380)), fake.closuresSeen[1])
+        val opts = ValhallaOptions.build(RouteOptions(), fake.closuresSeen[1], graph.settings.value.units, 1).toString()
+        assertTrue(opts.contains("exclude_polygons"))
+    }
+
+    @Test fun reportChips() {
+        reportsJson = "[${report("x1", "crash", LatLng(33.749, -84.380))}]"
+        val vm = vm()
+        fake.routes = listOf(summary(lineB, 600.0), summary(lineA, 700.0))
+        vm.loadAndWait()
+        assertEquals(listOf("1 crash reported"), vm.state.value.cards[0].chips)
+        assertEquals(listOf("No reports."), vm.state.value.cards[1].chips)
+    }
+
+    @Test fun outsideBanner() {
+        // Coverage covering only the southern half of the route.
+        val half = """{"type":"Polygon","coordinates":[[[-85.0,33.0],[-84.0,33.0],[-84.0,33.76],[-85.0,33.76],[-85.0,33.0]]]}"""
+        val vm = vm(coverage = half)
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        assertTrue(vm.state.value.outside)
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("Part of this trip is outside Georgia Community's area").assertExists()
+    }
+
+    @Test fun insideHasNoBanner() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        assertFalse(vm.state.value.outside)
+    }
+
+    @Test fun serverErrorCopy() {
+        val vm = vm()
+        fake.fail = HubException(HubException.Kind.UNREACHABLE)
+        vm.loadAndWait()
+        assertEquals(PreviewError.SERVER_DIDNT_ANSWER, vm.state.value.error)
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("Couldn't find a route. Georgia Community didn't answer.").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertExists()
+    }
+
+    @Test fun noRouteCopy() {
+        val vm = vm()
+        fake.routes = emptyList()
+        vm.loadAndWait()
+        assertEquals(PreviewError.NO_ROUTE, vm.state.value.error)
+    }
+
+    @Test fun stopsCappedAtFive() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 600.0))
+        repeat(7) { vm.addStop(place(it)) }
+        assertEquals(5, vm.state.value.stops.size)
+        assertEquals(dest, vm.state.value.stops.last())
+    }
+
+    @Test fun moveStop() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.addStop(place(1)); vm.addStop(place(2))
+        // stops: Stop 1, Stop 2, Piedmont Park
+        vm.moveStop(2, 0)
+        assertEquals(listOf("Piedmont Park", "Stop 1", "Stop 2"), vm.state.value.stops.map { it.name })
+        awaitTrue { fake.calls >= 1 && !vm.state.value.loading }
+        assertEquals(vm.state.value.stops.map { it.at }, fake.stopsSeen.last())
+    }
+
+    @Test fun avoidTollsPersistsAndReroutes() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 600.0))
+        vm.loadAndWait()
+        vm.setOptions(RouteOptions(avoidTolls = true))
+        awaitTrue { fake.calls == 2 }
+        assertTrue(runBlocking { graph.settingsStore.current() }.routeOptions.avoidTolls)
+        assertTrue(graph.settings.value.routeOptions.avoidTolls)
+    }
+
+    @Test fun goStartsSelected() {
+        val vm = vm()
+        fake.routes = listOf(summary(lineA, 900.0), summary(lineB, 720.0))
+        vm.loadAndWait()
+        vm.select(1)
+        vm.go()
+        assertEquals(900.0, started!!.durationS, 0.0)
+        assertEquals(listOf(dest), graph.tripStops.value)
+    }
+}
