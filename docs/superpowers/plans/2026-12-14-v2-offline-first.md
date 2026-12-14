@@ -1109,6 +1109,7 @@ object SegmentKey { fun of(wayId: Long, shape: List<LatLng>): String }
 // trafficLines(segments, speeds) matches by key when both have one, else by (wayId,index)
 ```
 
+- `SegmentKey` hashes integer microdegrees (packs/README.md, amended in P4 fix round 1): each coordinate is `Math.round(v * 1e6)`, written `BigDecimal.valueOf(n, 6).toPlainString()`. Check each vector's `text` field before the hash.
 - The queue sends nothing for a segment without a key, which can only happen against an old full server whose tiles lack `k`.
 
 - [ ] **Step 1: Write the failing tests.**

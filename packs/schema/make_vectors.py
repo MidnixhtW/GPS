@@ -23,15 +23,19 @@ HERE = Path(__file__).resolve().parent
 PREFIX = "pn-seg-v1"
 
 
-def _coord(v: float) -> str:
-    """Rounded to 5 decimals, half-even on the exact binary value (Python's correctly rounded '%.5f').
+def micro(v: float) -> int:
+    """The coordinate as integer microdegrees, n = round(v * 1e6): the integers polyline6 stores. The input is a
+    microdegree value (Valhalla's n * 1e-6, a polyline6 decoder's n / 1e6), so it is never a half-way case."""
+    return round(v * 1_000_000)
 
-    Kotlin must match with BigDecimal(v).setScale(5, RoundingMode.HALF_EVEN), not String.format (which
-    rounds the shortest decimal form half-up and differs on values such as 33.999995). A negative zero,
-    including a tiny negative that rounds to zero, is written as 0.00000.
-    """
-    s = f"{v:.5f}"
-    return "0.00000" if s == "-0.00000" else s
+
+def _coord(v: float) -> str:
+    """n / 1e6 written from the integer with exactly 6 decimals, no rounding and no float formatting: 33750055 →
+    "33.750055", -1 → "-0.000001", 0 (including -0.0) → "0.000000". Kotlin: BigDecimal.valueOf(n, 6).toPlainString()."""
+    n = micro(v)
+    sign = "-" if n < 0 else ""
+    n = abs(n)
+    return f"{sign}{n // 1_000_000}.{n % 1_000_000:06d}"
 
 
 def _point(p) -> str:
@@ -39,17 +43,19 @@ def _point(p) -> str:
     return f"{_coord(lat)},{_coord(lon)}"
 
 
-def reference_key(way_id: int, shape) -> str:
-    """Key of one directed edge: shape is [[lon, lat], ...] in travel direction, at least 2 points.
-
-    hex(sha256("pn-seg-v1|{way_id}|{lat0},{lon0}|{lat1},{lon1}|{latN},{lonN}"))[0:16]: the first,
-    second and last point (a two-point shape repeats its last point). Duplicate keys within one build
-    get "|n" appended by the builder, which is not part of this function.
-    """
+def key_text(way_id: int, shape) -> str:
+    """"pn-seg-v1|{way_id}|{lat0},{lon0}|{lat1},{lon1}|{latN},{lonN}": the first, second and last point (a two-point
+    shape repeats its last point), each coordinate as _coord writes it."""
     if len(shape) < 2:
         raise ValueError("a segment shape needs at least 2 points")
-    text = "|".join([PREFIX, str(int(way_id)), _point(shape[0]), _point(shape[1]), _point(shape[-1])])
-    return hashlib.sha256(text.encode("ascii")).hexdigest()[:16]
+    return "|".join([PREFIX, str(int(way_id)), _point(shape[0]), _point(shape[1]), _point(shape[-1])])
+
+
+def reference_key(way_id: int, shape) -> str:
+    """Key of one directed edge: shape is [[lon, lat], ...] in travel direction, at least 2 points.
+    hex(sha256(key_text))[0:16]. Duplicate keys within one build get "|n" appended to the text by the builder,
+    which is not part of this function."""
+    return hashlib.sha256(key_text(way_id, shape).encode("ascii")).hexdigest()[:16]
 
 
 LOOP = [[-84.39000, 33.75000], [-84.38900, 33.75100], [-84.38800, 33.75000], [-84.39000, 33.75000]]
@@ -57,17 +63,21 @@ LOOP = [[-84.39000, 33.75000], [-84.38900, 33.75100], [-84.38800, 33.75000], [-8
 CASES = [
     {"note": "two-point shape (last point repeated)", "way_id": 4242, "shape": [[-84.388, 33.749], [-84.387, 33.7495]]},
     {"note": "three-point shape", "way_id": 19570471, "shape": [[-84.3880, 33.7490], [-84.3875, 33.7493], [-84.3870, 33.7495]]},
-    {"note": "negative zero and a tiny negative that rounds to zero", "way_id": 7, "shape": [[-0.0, 0.0], [-0.000001, 0.5], [1.0, -0.0]]},
+    {"note": "negative zero, and a tiny negative under half a microdegree (the integer 0)", "way_id": 7, "shape": [[-0.0, 0.0], [-0.0000001, 0.5], [1.0, -0.0]]},
+    {"note": "one microdegree below zero", "way_id": 8, "shape": [[-0.000001, 0.000001], [0.0, 0.5], [1.0, 2.0]]},
     {"note": "loop, one direction", "way_id": 555, "shape": LOOP},
     {"note": "same loop, other direction (key differs)", "way_id": 555, "shape": list(reversed(LOOP))},
-    {"note": "coordinates that round at the 6th decimal (-84.999995 is just below a half in binary: -84.99999, not -85.00000)", "way_id": 1001,
-     "shape": [[-84.123455, 33.000005], [-84.1234551, 33.0000049], [-84.999995, 33.999995]]},
+    {"note": "6th-decimal tie values (33750055 * 1e-6 = 33.750054999999996 but 33750055 / 1e6 = 33.750055: both are the integer 33750055)", "way_id": 1001,
+     "shape": [[-84.390005, 33.750055], [-84.389995, 33.750065], [-84.999995, 33.999995]]},
+    {"note": "a value off the microdegree grid is first rounded to it (-84.1234551 → -84123455)", "way_id": 1002,
+     "shape": [[-84.1234551, 33.0000049], [-84.123455, 33.000005], [-84.0, 33.0]]},
     {"note": "large way id", "way_id": 13000000000, "shape": [[-81.09, 32.08], [-81.08, 32.081], [-81.07, 32.082]]},
 ]
 
 
 def segment_vectors() -> list[dict]:
-    return [{"note": c["note"], "way_id": c["way_id"], "shape": c["shape"], "key": reference_key(c["way_id"], c["shape"])} for c in CASES]
+    return [{"note": c["note"], "way_id": c["way_id"], "shape": c["shape"], "text": key_text(c["way_id"], c["shape"]),
+             "key": reference_key(c["way_id"], c["shape"])} for c in CASES]
 
 
 SIGNED_MESSAGE = b'{"format": 1, "note": "Private Nav signature test vector"}\n'
@@ -96,11 +106,15 @@ def _dump(path: Path, data) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--write", action="store_true", help="write both vector files next to this script")
+    ap.add_argument("--segments", action="store_true", help="with --write: only segment-key-vectors.json")
     args = ap.parse_args()
     if not args.write:
         print(json.dumps(segment_vectors(), indent=1))
         return
     _dump(HERE / "segment-key-vectors.json", segment_vectors())
+    if args.segments:
+        print("wrote segment-key-vectors.json")
+        return
     _dump(HERE / "signature-vector.json", signature_vector())
     print("wrote segment-key-vectors.json and signature-vector.json")
 

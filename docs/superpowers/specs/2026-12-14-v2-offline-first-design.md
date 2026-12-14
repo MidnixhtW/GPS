@@ -85,7 +85,7 @@ Pick: **A**, with C available as a pack definition (judgment call; more thorough
 
 | Option | Trade-off |
 |---|---|
-| **A. A stable segment key computed from OSM data, sent instead of `(way_id, index)` (chosen)** | `key = first 8 bytes of SHA-256("pn-seg-v1|way_id|start|second|end")` over the directed edge's shape points, rounded to 5 decimals, written as 16 lowercase hex characters. It does not depend on Valhalla GraphIds. A road the map didn't change keeps its key across pack versions, so reports from phones on different packs average together. Nothing extra goes on the wire. |
+| **A. A stable segment key computed from OSM data, sent instead of `(way_id, index)` (chosen)** | `key = first 8 bytes of SHA-256("pn-seg-v1|way_id|start|second|end")` over the directed edge's shape points as integer microdegrees (the polyline6 integers; amended in P4 fix round 1, first written as 5 rounded decimals), written as 16 lowercase hex characters. It does not depend on Valhalla GraphIds. A road the map didn't change keeps its key across pack versions, so reports from phones on different packs average together. Nothing extra goes on the wire. |
 | B. `(way_id, index)` plus a `map` version on every speed item | Exact, but it adds a field to every speed item that splits users into groups by pack version. The hub would also need every version's index and could not merge speeds across versions. |
 | C. Keep `(way_id, index)` and hope builds agree | Indexes shift whenever Valhalla splits a way differently, so speeds land on the wrong road. Unsafe. |
 
@@ -231,7 +231,7 @@ CREATE TABLE abbreviations(short TEXT PRIMARY KEY, long TEXT) WITHOUT ROWID; -- 
 `alt` holds expanded and contracted forms ("Peachtree St NE" also as "peachtree street northeast"), written by the pipeline.
 
 **Segment key** (`SegmentKey.kt` and `segment_index.segment_key`):
-`hex(sha256("pn-seg-v1|{way_id}|{lat0:.5f},{lon0:.5f}|{lat1:.5f},{lon1:.5f}|{latN:.5f},{lonN:.5f}"))[0:16]` over the edge shape in travel direction (first, second, last point; a two-point shape repeats the last). Duplicates within one build (rare loops) get `|n` appended by edge_id order. `-0.00000` is written as `0.00000`. Vectors in `packs/schema/segment-key-vectors.json` are tested by both languages.
+`hex(sha256("pn-seg-v1|{way_id}|{lat0},{lon0}|{lat1},{lon1}|{latN},{lonN}"))[0:16]` over the edge shape in travel direction (first, second, last point; a two-point shape repeats the last). Each coordinate is the integer `n = round(v·10⁶)`, the same integer polyline6 stores, written as `n/10⁶` with exactly 6 decimals from the integer (`33.750055`, `-0.000001`, `0.000000`). So the key recomputes exactly from the shape `data.sqlite` stores and from Valhalla's own `n·10⁻⁶` doubles. (Amended in P4 fix round 1. The first rule rounded the double to 5 decimals, and at 6th-decimal ties `n·10⁻⁶` and `n/10⁶` rounded apart, so about 15 % of real keys would not have recomputed.) Duplicates within one build (rare loops) get `|n` appended by edge_id order. Vectors in `packs/schema/segment-key-vectors.json` are tested by both languages.
 
 **On the phone:**
 

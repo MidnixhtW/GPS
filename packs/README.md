@@ -30,12 +30,19 @@ to sign generate their own keys at run time. The real pack signing key is made a
 - A file's `name` (where it is installed) and `url` (the release asset, relative to the manifest) are
   relative paths: no leading `/`, no `\`, no `.` or `..` segment.
 - Entries inside `style.tar` and a `.pnpack` follow the same rules, except a path segment may hold inner
-  spaces (font stack folders such as `fonts/Noto Sans Regular/0-255.pbf`). Only plain ustar files and
+  spaces (font stack folders such as `fonts/Noto Sans Regular/0-255.pbf`) and an inner `@` (MapLibre's
+  `sprites/sprite@2x.json`). Only plain ustar files and
   folders; links, pax and GNU headers are refused.
 - `sha256` and `unpacked_sha256` are 64 lowercase hex characters. `compression` is `none` or `gzip`; gzip
   files also carry `unpacked_bytes` and `unpacked_sha256`. Every release asset is under 2 GiB.
-- Segment keys round each coordinate to 5 decimals half-even on the exact binary value (Python's `%.5f`;
-  Kotlin `BigDecimal(v).setScale(5, HALF_EVEN)`, not `String.format`), and write `-0.00000` as `0.00000`.
+- Segment keys (`pn-seg-v1`) hash each coordinate as integer microdegrees, `n = round(v * 1e6)`: the same
+  integers polyline6 stores, so Valhalla's `n * 1e-6`, a polyline6 reader's `n / 1e6` and the builder all give
+  the same key (P4 review I1; a 6th-decimal tie such as 33750055 makes those two doubles differ). `n` is written
+  as `n / 1e6` with exactly 6 decimals, built from the integer, not by formatting a double: `33.750055`,
+  `-0.000001`, `0.000000` (never `-0.000000`). Python `segment_index._coord`; Kotlin
+  `BigDecimal.valueOf(Math.round(v * 1e6), 6).toPlainString()`; Rust `format!("{sign}{}.{:06}", a / 1_000_000,
+  a % 1_000_000)` on `a = n.abs()`. Inputs are microdegree values, so `round` never meets a half-way case. Each
+  vector in `schema/segment-key-vectors.json` carries its exact `text` before hashing.
 - Duplicate keys within one build (rare loops) are taken in `edge_id` order: the lowest keeps the plain key,
   the n-th after it gets the key of the same text with `|n` appended (`|1`, `|2`, ...), skipping any value
   already used (`segment_index.assign_keys`).

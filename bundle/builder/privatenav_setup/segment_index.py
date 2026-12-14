@@ -38,10 +38,19 @@ class Segment:
 KEY_PREFIX = "pn-seg-v1"
 
 
+def micro(v: float) -> int:
+    """Integer microdegrees, n = round(v * 1e6): the integers polyline6 stores (packs/README.md)."""
+    return round(v * 1_000_000)
+
+
 def _coord(v: float) -> str:
-    """5 decimals, half-even on the exact binary value; -0.00000 is written 0.00000 (packs/README.md)."""
-    s = f"{v:.5f}"
-    return "0.00000" if s == "-0.00000" else s
+    """n / 1e6 written from the integer with exactly 6 decimals: 33750055 → "33.750055", -1 → "-0.000001", 0 and -0.0 →
+    "0.000000". Hashing the integers, not the doubles, makes Valhalla's n * 1e-6 and a polyline6 reader's n / 1e6 give
+    the same key (P4 review I1)."""
+    n = micro(v)
+    sign = "-" if n < 0 else ""
+    n = abs(n)
+    return f"{sign}{n // 1_000_000}.{n % 1_000_000:06d}"
 
 
 def _key_text(way_id: int, shape: list[Point]) -> str:
@@ -172,7 +181,7 @@ def polyline6(points: list[Point], precision: int = 6) -> str:
     factor = 10**precision
     out, prev = [], (0, 0)
     for lon, lat in points:
-        cur = (round(lat * factor), round(lon * factor))
+        cur = (micro(lat), micro(lon)) if precision == 6 else (round(lat * factor), round(lon * factor))
         for delta in (cur[0] - prev[0], cur[1] - prev[1]):
             v = ~(delta << 1) if delta < 0 else delta << 1
             while v >= 0x20:

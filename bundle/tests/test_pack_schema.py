@@ -2,6 +2,7 @@
 
 import base64
 import copy
+import hashlib
 import importlib.util
 import json
 import sqlite3
@@ -73,8 +74,12 @@ def test_segment_vectors_match_reference():
     loops = [v["key"] for v in vectors if v["way_id"] == 555]
     assert len(loops) == 2 and loops[0] != loops[1]
     assert any(v["way_id"] > 2**32 for v in vectors)
-    # Negative zero is written as 0.00000.
-    assert mv.reference_key(7, [[0.0, 0.0], [0.0, 0.5], [1.0, 0.0]]) == mv.reference_key(7, [[-0.0, -0.0], [-0.000001, 0.5], [1.0, -0.0]])
+    # Negative zero is the integer 0.
+    assert mv.reference_key(7, [[0.0, 0.0], [0.0, 0.5], [1.0, 0.0]]) == mv.reference_key(7, [[-0.0, -0.0], [-0.0000001, 0.5], [1.0, -0.0]])
+    # Every vector states its exact key text, so other languages can check their text before hashing.
+    for v in vectors:
+        assert mv.key_text(v["way_id"], v["shape"]) == v["text"], v
+        assert hashlib.sha256(v["text"].encode("ascii")).hexdigest()[:16] == v["key"]
     # Two-point shape = the last point repeated.
     assert mv.reference_key(1, [[1.0, 2.0], [3.0, 4.0]]) == mv.reference_key(1, [[1.0, 2.0], [3.0, 4.0], [3.0, 4.0]])
 
@@ -98,3 +103,21 @@ def test_manifest_schema_rejects_dotdot_name():
         m["files"][0][field] = bad
         with pytest.raises(jsonschema.ValidationError):
             v.validate(m)
+
+
+def test_segment_key_text_is_integer_microdegrees():
+    """pn-seg-v1 hashes each coordinate as the integer n = round(v * 1e6), written n / 1e6 with exactly 6 decimals
+    (packs/README.md): the same integers polyline6 stores, so a reader that decodes n / 1e6 and Valhalla's n * 1e-6
+    give the same key (P4 review I1)."""
+    mv = _make_vectors()
+    assert mv.key_text(1, [[-84.39, 33.750055], [0.0, -0.000001], [-0.0, 1.5]]) == \
+        "pn-seg-v1|1|33.750055,-84.390000|-0.000001,0.000000|1.500000,0.000000"
+    vectors = _load("segment-key-vectors.json")
+    ties = [v for v in vectors if "tie" in v["note"]]
+    assert ties, "a vector with 6th-decimal ties"
+    for v in ties:
+        n = [[round(c * 1e6) for c in p] for p in v["shape"]]
+        as_valhalla = [[c * 1e-6 for c in p] for p in n]   # how pyvalhalla's get_edge_shape gives them
+        as_reader = [[c / 1e6 for c in p] for p in n]      # how a polyline6 decoder gives them
+        assert as_valhalla != as_reader, "the vector must contain doubles that differ between the two"
+        assert mv.reference_key(v["way_id"], as_valhalla) == mv.reference_key(v["way_id"], as_reader) == v["key"]

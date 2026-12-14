@@ -7,7 +7,8 @@ import pytest
 
 from conftest import REPO
 from privatenav_setup.routing import build_routing
-from privatenav_setup.segment_index import Segment, assign_keys, build_segments, segment_key, write_csv, write_tiles
+from privatenav_setup.segment_index import (Segment, assign_keys, build_segments, polyline6, segment_key, write_csv,
+                                            write_tiles)
 
 VECTORS = json.loads((REPO / "packs/schema/segment-key-vectors.json").read_text())
 
@@ -38,7 +39,7 @@ def test_duplicates_get_suffix_by_edge_id():
     c = Segment(9, 2, 30, "primary", 0, 0, list(shape))
     assign_keys([a, b, c])
     base = segment_key(9, shape)
-    text = "pn-seg-v1|9|33.75000,-84.39000|33.75100,-84.38900|33.75000,-84.39000"
+    text = "pn-seg-v1|9|33.750000,-84.390000|33.751000,-84.389000|33.750000,-84.390000"
     assert hashlib.sha256(text.encode()).hexdigest()[:16] == base
     assert b.key == base  # lowest edge id keeps the plain key
     assert a.key == hashlib.sha256((text + "|1").encode()).hexdigest()[:16]
@@ -64,3 +65,39 @@ def test_keys_stable_across_rebuild(tmp_path, sample_pbf):
     a = build_segments(build_routing(sample_pbf, tmp_path / "a"))
     b = build_segments(build_routing(sample_pbf, tmp_path / "b"))
     assert {s.key for s in a} == {s.key for s in b}
+
+
+def _decode_polyline6(s: str) -> list[tuple[float, float]]:
+    """As the app (Polyline6.kt) and the hub decode: integers / 1e6, returned as (lon, lat)."""
+    out, i, lat, lon = [], 0, 0, 0
+    while i < len(s):
+        vals = []
+        for _ in range(2):
+            shift = result = 0
+            while True:
+                b = ord(s[i]) - 63
+                i += 1
+                result |= (b & 0x1F) << shift
+                shift += 5
+                if b < 0x20:
+                    break
+            vals.append(~(result >> 1) if result & 1 else result >> 1)
+        lat += vals[0]
+        lon += vals[1]
+        out.append((lon / 1e6, lat / 1e6))
+    return out
+
+
+def test_key_recomputes_from_stored_polyline(segments):
+    """P4 review I1: a key must recompute from the shape data.sqlite stores (polyline6, decoded as n / 1e6)."""
+    for s in segments:
+        assert segment_key(s.way_id, _decode_polyline6(polyline6(s.shape))) == s.key
+
+
+def test_key_same_for_valhalla_and_reader_doubles_at_ties():
+    n = [(-84390005, 33750055), (-84389995, 33750065), (-84388885, 33751115)]
+    valhalla = [(x * 1e-6, y * 1e-6) for x, y in n]
+    reader = _decode_polyline6(polyline6(valhalla))
+    assert reader == [(x / 1e6, y / 1e6) for x, y in n]
+    assert valhalla != reader  # the doubles really differ
+    assert segment_key(77, valhalla) == segment_key(77, reader)
