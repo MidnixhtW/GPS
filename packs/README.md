@@ -41,7 +41,7 @@ to sign generate their own keys at run time. The real pack signing key is made a
   as `n / 1e6` with exactly 6 decimals, built from the integer, not by formatting a double: `33.750055`,
   `-0.000001`, `0.000000` (never `-0.000000`). Python `segment_index._coord`; Kotlin
   `BigDecimal.valueOf(Math.round(v * 1e6), 6).toPlainString()`; Rust `format!("{sign}{}.{:06}", a / 1_000_000,
-  a % 1_000_000)` on `a = n.abs()`. Inputs are microdegree values, so `round` never meets a half-way case. Each
+  a % 1_000_000)` on `a = n.abs()`. Inputs are microdegree values, so `round` never meets a half-way case: `SegmentKey` (and `segment_key`) take only shapes decoded from polyline6, or Valhalla's own edge shapes. Never pass raw GPS fixes or interpolated points; Python, Kotlin and Rust round an exact half differently. Each
   vector in `schema/segment-key-vectors.json` carries its exact `text` before hashing.
 - Duplicate keys within one build (rare loops) are taken in `edge_id` order: the lowest keeps the plain key,
   the n-th after it gets the key of the same text with `|n` appended (`|1`, `|2`, ...), skipping any value

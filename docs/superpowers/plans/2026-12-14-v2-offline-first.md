@@ -1119,7 +1119,7 @@ object SegmentKey { fun of(wayId: Long, shape: List<LatLng>): String }
   - `TrafficTest.fallsBackToWayIndexForOldServers`.
   - `SpeedUploadQueueTest.segmentWithoutKeyIsNotSent`.
 - [ ] **Step 2: Run** `$G :core:test --tests '*SegmentKeyTest' --tests '*HubClientTest' --tests '*TrafficTest' --tests '*SpeedUploadQueueTest'`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Format with `String.format(Locale.ROOT, "%.5f")` and normalize `-0.00000` to `0.00000`.
+- [ ] **Step 3: Implement.** Use the microdegree rule in the note above. Each coordinate becomes `n = Math.round(v * 1e6)`, the polyline6 integer, and is written from that integer with exactly 6 decimals as `BigDecimal.valueOf(n, 6).toPlainString()` (`33.750055`, `-0.000001`, `0.000000`). Never format a double. Check each vector's `text`. Shapes come only from polyline6 decoding (packs/README.md).
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** with the message "speeds: stable segment keys on the wire".
 
