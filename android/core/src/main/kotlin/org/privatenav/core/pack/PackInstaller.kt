@@ -35,10 +35,10 @@ class PackInstallException(val reason: Reason, cause: Throwable? = null) : IOExc
  * is refused. Null skips the check (no engine in the app yet).
  */
 class PackInstaller(
-    private val store: PackStore,
+    internal val store: PackStore,
     private val verifier: () -> SignatureVerifier,
     private val downloader: (PackSource) -> PackDownloader,
-    private val freeBytes: () -> Long,
+    internal val freeBytes: () -> Long,
     private val seen: CatalogSeen,
     private val engineValhallaVersion: String? = null,
 ) {
@@ -151,8 +151,8 @@ class PackInstaller(
 
     companion object {
         private const val SIG_SUFFIX = ".sig"
-        private const val MAX_JSON = 8L * 1024 * 1024
-        private const val MAX_SIG = 4096L
+        internal const val MAX_JSON = 8L * 1024 * 1024
+        internal const val MAX_SIG = 4096L
 
         private fun instant(s: String): Instant = try {
             Instant.parse(s)
