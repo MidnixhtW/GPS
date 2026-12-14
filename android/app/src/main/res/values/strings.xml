@@ -411,7 +411,6 @@
     <string name="details_traffic_none">Not available on this phone</string>
     <string name="details_traffic_live">On</string>
     <string name="details_traffic_reopen">On (refreshes every 2 min)</string>
-    <string name="details_traffic_unknown">Checked on your first trip with a hub</string>
     <string name="details_signed">Signed by</string>
     <string name="details_signed_pinned">Private Nav (the app\'s own key)</string>
     <string name="details_signed_unknown">A key that isn\'t in your trusted keys</string>

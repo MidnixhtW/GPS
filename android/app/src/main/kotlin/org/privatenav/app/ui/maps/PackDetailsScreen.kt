@@ -49,18 +49,15 @@ fun PackDetailsContent(
     val m = pack.manifest
     InfoRow(stringResource(R.string.details_map_from), stringResource(R.string.details_map_from_value, MapsFormat.date(m.builtAt), MapsFormat.monthDay(m.osmTimestamp)))
     InfoRow(stringResource(R.string.details_size), MapsFormat.exact(m.phoneFiles.sumOf { it.installedBytes }))
-    // This phone's traffic probe result for this version (spec §7.4).
-    InfoRow(
-        stringResource(R.string.details_traffic),
-        stringResource(
-            when (traffic) {
-                org.privatenav.app.traffic.TrafficMode.LIVE -> R.string.details_traffic_live
-                org.privatenav.app.traffic.TrafficMode.REOPEN -> R.string.details_traffic_reopen
-                org.privatenav.app.traffic.TrafficMode.OFF -> R.string.details_traffic_none
-                null -> R.string.details_traffic_unknown
-            },
-        ),
-    )
+    // This phone's traffic probe result for this version (spec §7.4): only its three answers, so no row until the
+    // probe has run (on the first on-device route with a hub saved).
+    val trafficText = when (traffic) {
+        org.privatenav.app.traffic.TrafficMode.LIVE -> R.string.details_traffic_live
+        org.privatenav.app.traffic.TrafficMode.REOPEN -> R.string.details_traffic_reopen
+        org.privatenav.app.traffic.TrafficMode.OFF -> R.string.details_traffic_none
+        null -> null
+    }
+    if (trafficText != null) InfoRow(stringResource(R.string.details_traffic), stringResource(trafficText))
     InfoRow(
         stringResource(R.string.details_signed),
         when (signer) {
