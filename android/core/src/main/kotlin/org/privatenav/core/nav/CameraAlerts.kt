@@ -8,9 +8,10 @@ data class CameraAlert(val poi: Poi, val aheadM: Double)
 
 /**
  * Camera alerts, computed on the phone from the place tiles already fetched for the trip. A camera counts when it is
- * 0 to [ALERT_AHEAD_M] ahead and either tagged for the route's direction of travel (within [MAX_TURN_DEG]) and
- * within [MAX_OFFSET_M] of the line, or untagged and within [UNTAGGED_OFFSET_M], so a camera for the other
- * carriageway or a cross street stays quiet. Each camera is announced once per trip.
+ * 0 to [ALERT_AHEAD_M] ahead and within [MAX_OFFSET_M] of the route line. An OSM direction is read only as the road's
+ * axis (mappers tag the lens or the traffic, either way along it), so the one camera it silences is one roughly
+ * across the route ([AXIS_TOLERANCE_DEG] either side of perpendicular is a cross street). A missed real camera is
+ * worse than an occasional alert for the other carriageway. Each camera is announced once per trip.
  */
 class CameraAlerts {
     private val alerted = HashSet<Poi>()
@@ -23,16 +24,29 @@ class CameraAlerts {
             .mapNotNull { p ->
                 val proj = line.project(p.at)
                 val ahead = proj.alongM - alongM
-                if (ahead > 0.0 && ahead <= ALERT_AHEAD_M && faces(p, proj.offsetM, proj.bearingDeg)) CameraAlert(p, ahead) else null
+                if (ahead > 0.0 && ahead <= ALERT_AHEAD_M && proj.offsetM <= MAX_OFFSET_M && alongTheRoute(p, line, proj)) {
+                    CameraAlert(p, ahead)
+                } else {
+                    null
+                }
             }
             .minByOrNull { it.aheadM }
     }
 
-    private fun faces(p: Poi, offsetM: Double, routeBearingDeg: Double): Boolean {
-        val dir = p.dirDeg ?: return offsetM <= UNTAGGED_OFFSET_M
-        if (offsetM > MAX_OFFSET_M) return false
-        val diff = Math.floorMod((dir - routeBearingDeg).toInt(), 360).let { if (it > 180) 360 - it else it }
-        return diff <= MAX_TURN_DEG
+    /**
+     * Untagged cameras always count. A tagged one counts when its axis matches the route's heading, either on the
+     * segment it projects onto or over the [HEADING_BACK_M] of route before that point, so a camera at a turn that
+     * enforces the approach still alerts.
+     */
+    private fun alongTheRoute(p: Poi, line: Polyline, proj: org.privatenav.core.geo.Projection): Boolean {
+        val dir = p.dirDeg ?: return true
+        val back = org.privatenav.core.geo.Geo.bearingDeg(line.pointAt(maxOf(0.0, proj.alongM - HEADING_BACK_M)), line.pointAt(proj.alongM))
+        return sameAxis(dir.toDouble(), proj.bearingDeg) || (proj.alongM > 1.0 && sameAxis(dir.toDouble(), back))
+    }
+
+    private fun sameAxis(a: Double, b: Double): Boolean {
+        val diff = Math.floorMod(Math.round(a - b).toInt(), 360).let { if (it > 180) 360 - it else it }
+        return diff <= AXIS_TOLERANCE_DEG || diff >= 180 - AXIS_TOLERANCE_DEG
     }
 
     /** [next], but only the first time that camera comes up this trip. */
@@ -45,8 +59,8 @@ class CameraAlerts {
 
     companion object {
         const val MAX_OFFSET_M = 30.0
-        const val UNTAGGED_OFFSET_M = 15.0
-        const val MAX_TURN_DEG = 60
+        const val AXIS_TOLERANCE_DEG = 60
+        const val HEADING_BACK_M = 50.0
         const val ALERT_AHEAD_M = 500.0
     }
 }

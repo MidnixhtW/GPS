@@ -35,17 +35,34 @@ class CameraAlertsTest {
         assertEquals(200.0, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 25.0, dirDeg = 80)))!!.aheadM, 5.0)
     }
 
-    @Test fun cameraForTheOtherCarriagewayIsIgnored() {
-        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 0.0, dirDeg = 270))))
+    /** N2: a direction is read as an axis: lens or traffic, either way along the road still alerts. */
+    @Test fun cameraTaggedTheOtherWayAlongTheRoadStillAlerts() {
+        assertEquals(200.0, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 0.0, dirDeg = 270)))!!.aheadM, 5.0)
+        assertEquals(200.0, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 0.0, dirDeg = 130)))!!.aheadM, 5.0)
     }
 
     @Test fun cameraForACrossStreetIsIgnored() {
         assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.RED_LIGHT_CAMERA, 1_200.0, 5.0, dirDeg = 0))))
+        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.RED_LIGHT_CAMERA, 1_200.0, 5.0, dirDeg = 160))))
     }
 
-    @Test fun cameraWithoutADirectionMustBeRightOnTheRoute() {
-        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 25.0))))
-        assertEquals(PoiKind.SPEED_CAMERA, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 12.0)))!!.poi.kind)
+    /** N2: untagged cameras keep the 30 m reach (poles beside wide roads, offset imagery). */
+    @Test fun cameraWithoutADirectionAlertsWithin30m() {
+        assertEquals(PoiKind.SPEED_CAMERA, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 25.0)))!!.poi.kind)
+        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 35.0))))
+    }
+
+    /**
+     * N2: heading north, turn right at the light. The camera (enforcing the northbound approach) is mapped on the
+     * corner, nearer the eastbound segment, so the nearest segment alone says 90° off. It must still alert.
+     */
+    @Test fun cameraAtATurnStillAlerts() {
+        val corner = LatLng(33.75 + 1_000 / M_PER_DEG_LAT, -84.40)
+        val mPerDegLon = 92_600.0
+        val turn = Polyline(listOf(LatLng(33.75, -84.40), corner, LatLng(corner.lat, corner.lon + 1_000 / mPerDegLon)))
+        val cam = Poi(PoiKind.RED_LIGHT_CAMERA, LatLng(corner.lat + 8 / M_PER_DEG_LAT, corner.lon + 10 / mPerDegLon), null, null, emptyList(), 0)
+        val a = CameraAlerts().newAlert(turn, 800.0, listOf(cam))
+        assertEquals(cam, a?.poi)
     }
 
     @Test fun cameraOnAParallelRoadIsIgnored() {

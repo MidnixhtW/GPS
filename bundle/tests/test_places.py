@@ -62,7 +62,7 @@ def test_camera_direction_from_direction_or_camera_direction(places_pbf):
 
 @pytest.mark.parametrize(
     "value,expected",
-    [("90", 90), ("360", 0), ("-90", 270), ("12.6", 13), ("N", 0), ("SSW", 202), ("forward", None), ("", None), ("10;190", None)],
+    [("90", 90), ("360", 0), ("-90", 270), ("12.6", 13), ("N", 0), ("SSW", 202), ("forward", None), ("backward", None), ("both", None), ("45-90", None), ("", None), ("10;190", None)],
 )
 def test_direction_degrees(value, expected):
     assert _direction_deg(value) == expected

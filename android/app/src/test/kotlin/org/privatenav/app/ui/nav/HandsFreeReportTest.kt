@@ -242,6 +242,44 @@ class HandsFreeReportTest {
         graph.registerHandsFree(null)
     }
 
+    /** N1: a report made in the Report sheet is canceled only by its own Undo, never by a volume nudge. */
+    @Test fun aVolumePressDuringASheetReportLeavesItAlone() {
+        val vm = vm()
+        vm.fix(inside)
+        graph.registerHandsFree(vm.handsFreeTarget())
+        val real = HandsFreeKeys(HandsFreeTrigger({ keyNow }), { graph.handsFreeKeyTarget() }) { delay, run -> due += (keyNow + delay) to run }
+        assertTrue(vm.report.open())
+        vm.report.choose(ReportType.CRASH)
+        advance(5_000)
+        assertFalse(real.onKeyDown(down, 0))
+        assertFalse(real.onKeyDown(KeyEvent.KEYCODE_VOLUME_UP, 0))
+        assertFalse(real.onKeyDown(KeyEvent.KEYCODE_HEADSETHOOK, 0))
+        assertEquals(ReportType.CRASH, (vm.report.state.value as ReportFlowState.Pending).type)
+        graph.registerHandsFree(null)
+    }
+
+    @Test fun aShortcutTapDuringASheetReportLeavesItAlone() {
+        val vm = vm()
+        vm.fix(inside)
+        graph.registerHandsFree(vm.handsFreeTarget())
+        assertTrue(vm.report.open())
+        vm.report.choose(ReportType.CRASH)
+        graph.shortcutReport(tripRunning = true)
+        assertEquals(ReportType.CRASH, (vm.report.state.value as ReportFlowState.Pending).type)
+        graph.registerHandsFree(null)
+    }
+
+    @Test fun theShortcutStillCancelsItsOwnReport() {
+        val vm = vm(on = false)
+        vm.fix(inside)
+        graph.registerHandsFree(vm.handsFreeTarget())
+        graph.shortcutReport(tripRunning = true)
+        assertEquals(ReportType.HAZARD, (vm.report.state.value as ReportFlowState.Pending).type)
+        graph.shortcutReport(tripRunning = true)
+        assertEquals(ReportFlowState.Canceled, vm.report.state.value)
+        graph.registerHandsFree(null)
+    }
+
     @Test fun shortcutTappedJustBeforeTheDrivingScreenStillReports() {
         graph.shortcutReport(tripRunning = true)
         now += 3_000

@@ -155,7 +155,14 @@ class NavigationViewModel(
         if (handsFreePending()) handsFreeCancel() else handsFreeStart(fromShortcut)
     }
 
-    fun handsFreePending(): Boolean = !ended && report.pending()
+    /** The pending report hands-free keys or the shortcut started; a report from the sheet is never theirs. */
+    private var handsFreeReport: org.privatenav.core.reports.ReportFlowState? = null
+
+    /** A report the keys or the shortcut started is waiting out its Undo window (they may cancel only that one). */
+    fun handsFreePending(): Boolean {
+        if (ended || !report.pending()) return false
+        return report.state.value === handsFreeReport
+    }
 
     /** Undo of a pending hands-free or shortcut report; true when there was one. */
     fun handsFreeCancel(): Boolean {
@@ -167,11 +174,12 @@ class NavigationViewModel(
 
     /** A quick report: the shortcut's hazard, or the type chosen in Settings. True when one started. */
     fun handsFreeStart(fromShortcut: Boolean): Boolean {
-        if (ended || report.pending()) return false
+        if (ended || report.pending()) return false // a sheet report's own Undo is the only way to cancel it
         if (!fromShortcut && !graph.settings.value.handsFreeReport) return false
         if (!tracker.inside) return false
         val type = if (fromShortcut) ReportType.HAZARD else graph.settings.value.handsFreeType
         if (!report.quick(type)) return false
+        handsFreeReport = report.state.value
         speak(PhraseAssembler.handsFree(type), alert = true)
         return true
     }

@@ -79,8 +79,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Acts on the "Report hazard" shortcut once. The action is cleared after use, and a task brought back from
-     * Recents (which re-delivers the intent that first started it) never reports.
+     * Acts on the "Report hazard" shortcut. A task brought back from Recents re-delivers the intent that first started
+     * it, with FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY set; that flag is what keeps it from reporting again. Clearing the
+     * action only stops this activity instance from seeing it twice (the task's base intent is unchanged).
      */
     private fun handleShortcut(intent: android.content.Intent?) {
         if (intent?.action != ACTION_REPORT_HAZARD) return
