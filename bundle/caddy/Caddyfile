@@ -1,0 +1,43 @@
+# Private Nav server bundle: the only public service.
+# No `log` directive anywhere: Caddy then writes no access log. Runtime and
+# certificate messages are kept; per-request error logs are excluded below,
+# because they would contain the request path and the client address.
+{
+	admin off
+	{$CADDY_EMAIL_OPTION}
+	log default {
+		exclude http.log.error
+	}
+}
+
+{$SITE_ADDRESS} {
+	@hub path /.well-known/private-nav /v1/* /status /status.json
+	handle @hub {
+		reverse_proxy {$HUB_UPSTREAM:hub:8080}
+	}
+
+	# Only the route action reaches the router (no status, tile, locate, ...).
+	handle /routing/route {
+		uri strip_prefix /routing
+		reverse_proxy {$ROUTER_UPSTREAM:router:8002}
+	}
+
+	@search path /search/api /search/api/ /search/reverse /search/reverse/
+	handle @search {
+		uri strip_prefix /search
+		reverse_proxy {$PHOTON_UPSTREAM:photon:2322}
+	}
+
+	# Static map tiles, style, fonts, sprites and segment tiles.
+	@static path /tiles/* /segments/*
+	handle @static {
+		root * {$WWW_ROOT:/srv/www}
+		file_server {
+			precompressed gzip
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}
