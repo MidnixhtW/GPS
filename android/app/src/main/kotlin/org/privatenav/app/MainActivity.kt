@@ -60,9 +60,11 @@ class MainActivity : ComponentActivity() {
 
     /** Volume-down twice or the headset button, only while the driving screen is shown. */
     private val keys by lazy {
-        HandsFreeKeys(org.privatenav.core.nav.HandsFreeTrigger(android.os.SystemClock::uptimeMillis)) {
-            graph.handsFreeKeyHandler()
-        }
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        HandsFreeKeys(
+            org.privatenav.core.nav.HandsFreeTrigger(android.os.SystemClock::uptimeMillis),
+            { graph.handsFreeKeyTarget() },
+        ) { delay, run -> main.postDelayed(run, delay) }
     }
 
     // onKeyDown, not dispatchKeyEvent: androidx's ComponentActivity marks dispatchKeyEvent restricted (lint RestrictedApi).
@@ -76,8 +78,15 @@ class MainActivity : ComponentActivity() {
         handleShortcut(intent)
     }
 
+    /**
+     * Acts on the "Report hazard" shortcut once. The action is cleared after use, and a task brought back from
+     * Recents (which re-delivers the intent that first started it) never reports.
+     */
     private fun handleShortcut(intent: android.content.Intent?) {
-        if (intent?.action == ACTION_REPORT_HAZARD) graph.shortcutReport()
+        if (intent?.action != ACTION_REPORT_HAZARD) return
+        setIntent(android.content.Intent(intent).setAction(null))
+        if (intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        graph.shortcutReport()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

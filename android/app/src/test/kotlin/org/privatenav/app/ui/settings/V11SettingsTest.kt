@@ -84,6 +84,7 @@ class V11SettingsTest {
         withServer(cameras = true)
         compose.setContent { PrivateNavTheme(false) { WhatWeSendScreen(vm, onBack = {}) } }
         compose.onNodeWithText("fuel, charging, parking and cameras along your route", substring = true).performScrollTo().assertExists()
-        compose.onNodeWithText("Your parking spot. It stays on this phone.").performScrollTo().assertExists()
+        compose.onNodeWithText("Your saved parking spot, unless you ask for directions to it. Then it goes to your server like any destination.").performScrollTo().assertExists()
+        compose.onNodeWithText("It stays on this phone", substring = true).assertDoesNotExist()
     }
 }

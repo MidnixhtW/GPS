@@ -243,7 +243,7 @@
     <string name="wws_never_2">Any ID for you or this phone.</string>
     <string name="wws_never_3">Your trip history. The app doesn\'t keep one.</string>
     <string name="wws_never_4">Anything to advertisers, analytics or Google.</string>
-    <string name="wws_never_5">Your parking spot. It stays on this phone.</string>
+    <string name="wws_never_5">Your saved parking spot, unless you ask for directions to it. Then it goes to your server like any destination.</string>
     <string name="wws_see_t">What the server could see</string>
     <string name="wws_see">The server sees your searches and route requests when you make them.</string>
     <string name="wws_logs_off">%1$s says it\'s set to keep no logs, but whoever runs it could change that. Choose a server run by people you trust.</string>
@@ -279,7 +279,8 @@
     <string name="save_parking">Save parking spot</string>
     <string name="parking_saved">Parking spot saved on this phone.</string>
     <string name="parking_title">Your parking spot</string>
-    <string name="parking_saved_at">Saved at %1$s. Kept on this phone only.</string>
+    <string name="parking_saved_at">Saved at %1$s. Stored only on this phone.</string>
+    <string name="parking_route_note">Directions sends it to your server like any destination.</string>
     <string name="parking_forget">Forget</string>
     <string name="parking_directions">Directions</string>
     <string name="parking_forgotten">Parking spot forgotten.</string>
@@ -294,6 +295,6 @@
     <string name="junction_view">Junction view</string>
     <string name="junction_view_sub">Shows the lanes and the road to take before a junction.</string>
     <string name="hands_free">Hands-free report</string>
-    <string name="hands_free_sub">Press volume down twice, or the headset button, to report while driving. Press again within 5 seconds to cancel.</string>
+    <string name="hands_free_sub">Press volume down twice quickly, or the headset button, to report while driving. Press any of them again within 5 seconds to cancel.</string>
     <string name="hands_free_type">Report type</string>
 </resources>

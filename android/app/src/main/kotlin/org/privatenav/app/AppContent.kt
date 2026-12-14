@@ -166,7 +166,7 @@ private fun NavRoute(graph: AppGraph, router: AppRouter) {
     val reportState by vm.report.state.collectAsState()
     val view = androidx.compose.ui.platform.LocalView.current
     androidx.compose.runtime.DisposableEffect(vm) {
-        graph.registerHandsFree { fromShortcut -> vm.handsFree(fromShortcut) }
+        graph.registerHandsFree(vm.handsFreeTarget())
         onDispose { graph.registerHandsFree(null) }
     }
     LaunchedEffect(vm) {

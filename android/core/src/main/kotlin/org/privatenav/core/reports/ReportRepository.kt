@@ -13,6 +13,7 @@ import org.privatenav.core.hub.HubException
 import org.privatenav.core.hub.Report
 import org.privatenav.core.hub.ReportType
 import org.privatenav.core.poi.Poi
+import org.privatenav.core.poi.PoiFetch
 import org.privatenav.core.server.ServerHealth
 import org.privatenav.core.speeds.TrafficLine
 import kotlin.random.Random
@@ -32,7 +33,7 @@ class ReportRepository(
     private val maxAgeMs: Long = 180_000,
     private val routeTraffic: (suspend (Tile12) -> List<TrafficLine>)? = null,
     /** Places (fuel, charging, parking, cameras) for one planned tile; asked for the same tiles as reports. */
-    private val routePlaces: (suspend (Tile12) -> List<Poi>)? = null,
+    private val routePlaces: (suspend (Tile12) -> PoiFetch)? = null,
 ) {
     private data class TileResult(val fetchedMs: Long, val reports: List<Report>)
 
@@ -83,12 +84,18 @@ class ReportRepository(
         routePlaces?.let { fetchPlaces(planned, it) }
     }
 
-    /** Place tiles never change within a map version, so each planned tile is asked once per trip. */
-    private suspend fun fetchPlaces(planned: List<Tile12>, get: suspend (Tile12) -> List<Poi>) {
+    /**
+     * Place tiles never change within a map version, so each planned tile is kept once found, for this trip only.
+     * A bad tile is skipped and asked again next refresh; an unreachable server stops the loop, as for reports.
+     */
+    private suspend fun fetchPlaces(planned: List<Tile12>, get: suspend (Tile12) -> PoiFetch) {
         for (tile in planned) {
             if (synchronized(placeTiles) { tile in placeTiles }) continue
-            val found = get(tile)
-            synchronized(placeTiles) { placeTiles[tile] = found }
+            when (val r = get(tile)) {
+                is PoiFetch.Found -> synchronized(placeTiles) { placeTiles[tile] = r.places }
+                PoiFetch.Bad -> continue
+                PoiFetch.Unreachable -> break
+            }
         }
         _places.value = synchronized(placeTiles) { placeTiles.values.flatten().distinct() }
     }

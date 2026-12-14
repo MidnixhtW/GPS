@@ -113,6 +113,22 @@ class FindTest {
         awaitTrue { vm.state.value.toast == "Stop added: Corner Fuel" }
     }
 
+    /** M8: a double tap on a row (or a tap on a row left over from before) adds the stop once. */
+    @Test fun choosingTheSameStationTwiceAddsItOnce() {
+        val vm = vm()
+        awaitTrue { graph.reportRepository.places.value.size == 2 }
+        routes.routes = listOf(summary(listOf(inside, fuel, end), 600.0))
+        vm.openFind()
+        vm.findList(PoiKind.FUEL)
+        val station = (vm.state.value.find as FindUi.Results).items.single()
+        vm.chooseStop(station)
+        vm.chooseStop(station)
+        awaitTrue { drive.replaced.size == 1 }
+        idle()
+        assertEquals(1, routes.calls)
+        assertEquals(listOf("Corner Fuel", "Krog Street Market"), graph.tripStops.value.map { it.name })
+    }
+
     @Test fun choosingParkingReplacesTheLastStop() {
         val vm = vm()
         awaitTrue { graph.reportRepository.places.value.size == 2 }

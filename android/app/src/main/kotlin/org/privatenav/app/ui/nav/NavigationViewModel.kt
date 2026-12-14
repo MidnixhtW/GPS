@@ -151,16 +151,36 @@ class NavigationViewModel(
      * Nothing happens with the setting off (the shortcut is its own explicit choice), with no fix, or outside the area.
      */
     fun handsFree(fromShortcut: Boolean = false) {
-        if (ended) return
         if (!fromShortcut && !graph.settings.value.handsFreeReport) return
-        if (report.pending()) {
-            report.undo()
-            speak(PhraseAssembler.reportCanceled(), alert = true)
-            return
-        }
-        if (!tracker.inside) return
+        if (handsFreePending()) handsFreeCancel() else handsFreeStart(fromShortcut)
+    }
+
+    fun handsFreePending(): Boolean = !ended && report.pending()
+
+    /** Undo of a pending hands-free or shortcut report; true when there was one. */
+    fun handsFreeCancel(): Boolean {
+        if (!handsFreePending()) return false
+        report.undo()
+        speak(PhraseAssembler.reportCanceled(), alert = true)
+        return true
+    }
+
+    /** A quick report: the shortcut's hazard, or the type chosen in Settings. True when one started. */
+    fun handsFreeStart(fromShortcut: Boolean): Boolean {
+        if (ended || report.pending()) return false
+        if (!fromShortcut && !graph.settings.value.handsFreeReport) return false
+        if (!tracker.inside) return false
         val type = if (fromShortcut) ReportType.HAZARD else graph.settings.value.handsFreeType
-        if (report.quick(type)) speak(PhraseAssembler.handsFree(type), alert = true)
+        if (!report.quick(type)) return false
+        speak(PhraseAssembler.handsFree(type), alert = true)
+        return true
+    }
+
+    /** What the keys and the shortcut act on while this screen is shown. */
+    fun handsFreeTarget(): org.privatenav.app.HandsFreeTarget = object : org.privatenav.app.HandsFreeTarget {
+        override fun pending() = handsFreePending()
+        override fun cancel() = handsFreeCancel()
+        override fun start(fromShortcut: Boolean) = handsFreeStart(fromShortcut)
     }
 
     /** Speeds go out only with sharing on, inside a server's area, while navigating. */
@@ -429,9 +449,13 @@ class NavigationViewModel(
      * Fuel or charging becomes the next stop; parking becomes the last stop. This is an ordinary route request with
      * the stops listed (What We Send); the route only changes once the new one is in hand.
      */
+    /** Places added from Find this trip (or being added), so a double tap or a stale row adds a place once. */
+    private val chosen = HashSet<org.privatenav.core.poi.Poi>()
+
     fun chooseStop(found: org.privatenav.core.poi.Found) {
         closeFind()
         val from = position ?: drive.drive.value.position ?: return
+        if (!chosen.add(found.poi)) return
         val stops = drive.remainingStops()
         val parking = found.poi.kind == org.privatenav.core.poi.PoiKind.PARKING
         val newStops = if (parking) stops.dropLast(1) + found.poi.at else listOf(found.poi.at) + stops
@@ -445,6 +469,7 @@ class NavigationViewModel(
                 null
             }
             if (best == null || ended) {
+                chosen.remove(found.poi)
                 if (!ended) toast(graph.app.getString(R.string.find_failed))
                 return@launch
             }

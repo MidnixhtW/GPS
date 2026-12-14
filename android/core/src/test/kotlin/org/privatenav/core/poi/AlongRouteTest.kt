@@ -15,8 +15,8 @@ private const val M_PER_DEG_LAT = 111_195.0
 private fun at(alongM: Double, offsetM: Double = 0.0): LatLng =
     line.pointAt(alongM).let { LatLng(it.lat + offsetM / M_PER_DEG_LAT, it.lon) }
 
-private fun poi(kind: PoiKind, alongM: Double, offsetM: Double = 0.0, name: String? = null) =
-    Poi(kind, at(alongM, offsetM), name, null, emptyList())
+private fun poi(kind: PoiKind, alongM: Double, offsetM: Double = 0.0, name: String? = null, dirDeg: Int? = null) =
+    Poi(kind, at(alongM, offsetM), name, null, emptyList(), dirDeg)
 
 class CameraAlertsTest {
     @Test fun cameraAheadOnTheRouteAlertsOnce() {
@@ -28,6 +28,24 @@ class CameraAlertsTest {
         assertNull(alerts.newAlert(line, 1_050.0, listOf(cam)))
         // Still the one to show until it's passed.
         assertEquals(cam, alerts.next(line, 1_050.0, listOf(cam))!!.poi)
+    }
+
+    @Test fun cameraFacingTheRouteDirectionAlertsAFewMetersOff() {
+        // The line runs due east (90°); a camera tagged for eastbound traffic, 25 m off, counts.
+        assertEquals(200.0, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 25.0, dirDeg = 80)))!!.aheadM, 5.0)
+    }
+
+    @Test fun cameraForTheOtherCarriagewayIsIgnored() {
+        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 0.0, dirDeg = 270))))
+    }
+
+    @Test fun cameraForACrossStreetIsIgnored() {
+        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.RED_LIGHT_CAMERA, 1_200.0, 5.0, dirDeg = 0))))
+    }
+
+    @Test fun cameraWithoutADirectionMustBeRightOnTheRoute() {
+        assertNull(CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 25.0))))
+        assertEquals(PoiKind.SPEED_CAMERA, CameraAlerts().newAlert(line, 1_000.0, listOf(poi(PoiKind.SPEED_CAMERA, 1_200.0, 12.0)))!!.poi.kind)
     }
 
     @Test fun cameraOnAParallelRoadIsIgnored() {

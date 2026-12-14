@@ -39,6 +39,7 @@ class Place:
     n: str | None = None
     m: int | None = None
     s: list[str] = field(default_factory=list)
+    d: int | None = None  # camera: direction of travel it enforces, degrees from north (OSM direction)
 
 
 def _maxspeed_kmh(value: str | None) -> int | None:
@@ -47,6 +48,29 @@ def _maxspeed_kmh(value: str | None) -> int | None:
         return None
     n = int(match.group(1))
     return round(n * 1.609344) if match.group(2) else n
+
+
+_CARDINAL = {
+    name: i * 22.5
+    for i, name in enumerate(
+        ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+    )
+}
+
+
+def _direction_deg(value: str | None) -> int | None:
+    """OSM direction as whole degrees 0-359: a number or a compass point. Anything else
+    (forward/backward, several values) is unknown, and the app then needs the camera right on the route."""
+    v = (value or "").strip().upper()
+    if v in _CARDINAL:
+        return int(round(_CARDINAL[v])) % 360
+    try:
+        deg = float(v)
+    except ValueError:
+        return None
+    if deg != deg or abs(deg) > 3600:
+        return None
+    return int(round(deg)) % 360
 
 
 def _sockets(tags) -> list[str]:
@@ -67,6 +91,7 @@ def _place(kind: str, tags, lat: float, lon: float) -> Place:
         n=name,
         m=_maxspeed_kmh(tags.get("maxspeed")) if kind == "speed_camera" else None,
         s=_sockets(tags) if kind == "charging" else [],
+        d=_direction_deg(tags.get("direction") or tags.get("camera:direction")) if kind.endswith("_camera") else None,
     )
 
 
@@ -148,6 +173,8 @@ def _item(p: Place) -> dict:
         item["m"] = p.m
     if p.s:
         item["s"] = p.s
+    if p.d is not None:
+        item["d"] = p.d
     return item
 
 

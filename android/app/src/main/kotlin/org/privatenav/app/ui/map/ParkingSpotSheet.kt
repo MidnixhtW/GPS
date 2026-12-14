@@ -59,7 +59,7 @@ fun ParkingBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** "Your parking spot / Saved at 9:55. Kept on this phone only. [Forget] [Directions]". */
+/** "Your parking spot / Saved at 9:55. Stored only on this phone. / Directions sends it… [Forget] [Directions]". */
 @Composable
 fun ParkingSheet(spot: ParkingSpot, onForget: () -> Unit, onDirections: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPnPalette.current
@@ -74,6 +74,7 @@ fun ParkingSheet(spot: ParkingSpot, onForget: () -> Unit, onDirections: () -> Un
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.parking_title), style = PnType.title, modifier = Modifier.semantics { heading() })
             Text(stringResource(R.string.parking_saved_at, time), style = PnType.body, color = p.onSurface2)
+            Text(stringResource(R.string.parking_route_note), style = PnType.body, color = p.onSurface2)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SecondaryButton(stringResource(R.string.parking_forget), onForget, Modifier.weight(1f).heightIn(min = 56.dp))
                 PrimaryButton(stringResource(R.string.parking_directions), onDirections, Modifier.weight(1f).heightIn(min = 56.dp))

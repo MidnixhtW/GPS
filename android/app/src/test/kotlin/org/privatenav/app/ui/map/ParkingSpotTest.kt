@@ -142,7 +142,9 @@ class ParkingSpotTest {
             }
         }
         compose.onNodeWithText("Your parking spot").assertIsDisplayed()
-        compose.onNodeWithText("Kept on this phone only.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Stored only on this phone.", substring = true).assertIsDisplayed()
+        // I1: said before routing, because Directions sends the spot like any destination.
+        compose.onNodeWithText("Directions sends it to your server like any destination.").assertIsDisplayed()
         compose.onNodeWithText("Forget").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("Directions").assertHeightIsAtLeast(48.dp).performClick()
         assertTrue(forgot && directions)
@@ -153,7 +155,7 @@ class ParkingSpotTest {
             PrivateNavTheme(false) { MapContent(mapState(null, false), map = { Box(it) }, nowMinute = 0L) }
         }
         compose.onNodeWithContentDescription("Your parking spot").assertDoesNotExist()
-        compose.onNodeWithText("Kept on this phone only.", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Stored only on this phone.", substring = true).assertDoesNotExist()
     }
 
     @Test fun parkingFeatureForTheMap() {

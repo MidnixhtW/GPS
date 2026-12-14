@@ -57,11 +57,11 @@ fun CameraSign(alert: CameraAlert, units: Units, modifier: Modifier = Modifier) 
             Column(Modifier.padding(start = 12.dp)) {
                 Text(kind, style = PnType.driveM)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(Distances.short(alert.aheadM, units), style = PnType.label)
+                    Text(Distances.short(alert.aheadM, units), style = PnType.driveM)
                     alert.poi.maxKmh?.let { kmh ->
                         Text(
                             "  ·  " + stringResource(R.string.camera_limit, displaySpeed(kmh.toDouble(), units), if (units == Units.MILES) "mph" else "km/h"),
-                            style = PnType.label,
+                            style = PnType.driveM,
                         )
                     }
                 }

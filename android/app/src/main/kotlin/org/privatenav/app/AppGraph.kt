@@ -39,7 +39,8 @@ import org.privatenav.app.routing.cueForUtterance
 import org.privatenav.app.voice.ClipInstructionObserver
 import org.privatenav.core.places.PlacesStore
 import org.privatenav.core.poi.Poi
-import org.privatenav.core.poi.PoiTileCache
+import org.privatenav.core.poi.PoiFetch
+import org.privatenav.core.poi.PoiTileFetcher
 import org.privatenav.core.reports.ReportRepository
 import org.privatenav.core.routing.ValhallaOptions
 import org.privatenav.core.server.CommunityEntry
@@ -86,18 +87,18 @@ class AppGraph(
 
     val placesStore = PlacesStore(File(app.filesDir, if (settingsName == "settings") "places.json" else "$settingsName-places.json"))
 
-    /** Set by the driving screen while it is shown: what a hands-free press does. Null elsewhere (keys left alone). */
-    @Volatile var handsFreeHandler: ((fromShortcut: Boolean) -> Unit)? = null
+    /** Set by the driving screen while it is shown: what hands-free presses act on. Null elsewhere (keys left alone). */
+    @Volatile var handsFreeTarget: HandsFreeTarget? = null
         private set
     @Volatile private var shortcutAtMs: Long? = null
 
-    /** The driving screen registers (or, with null, unregisters) its handler; a shortcut tap just before counts. */
-    fun registerHandsFree(handler: ((fromShortcut: Boolean) -> Unit)?) {
-        handsFreeHandler = handler
+    /** The driving screen registers (or, with null, unregisters) its target; a shortcut tap just before counts. */
+    fun registerHandsFree(target: HandsFreeTarget?) {
+        handsFreeTarget = target
         val at = shortcutAtMs ?: return
-        if (handler == null) return
+        if (target == null) return
         shortcutAtMs = null
-        if (nowMs() - at <= SHORTCUT_WAIT_MS) handler(true)
+        if (nowMs() - at <= SHORTCUT_WAIT_MS) target.shortcut()
     }
 
     /**
@@ -105,18 +106,17 @@ class AppGraph(
      * up to 10 s. With no trip running it only opens the app, and nothing is kept for a trip started later.
      */
     fun shortcutReport(tripRunning: Boolean = tripRunning()) {
-        val h = handsFreeHandler
+        val t = handsFreeTarget
         when {
-            h != null -> h(true)
+            t != null -> t.shortcut()
             tripRunning -> shortcutAtMs = nowMs()
         }
     }
 
-    /** What volume-down and the headset button do: only on the driving screen with "Hands-free report" on. */
-    fun handsFreeKeyHandler(): (() -> Unit)? {
-        val h = handsFreeHandler ?: return null
-        if (!settings.value.handsFreeReport) return null
-        return { h(false) }
+    /** What volume keys and the headset button act on: only on the driving screen with "Hands-free report" on. */
+    fun handsFreeKeyTarget(): HandsFreeTarget? {
+        val t = handsFreeTarget ?: return null
+        return if (settings.value.handsFreeReport) t else null
     }
 
     /** "Remember where I parked": one spot, on this phone only, gone after 7 days. Never sent. */
@@ -159,12 +159,15 @@ class AppGraph(
         routePlaces = { tile -> placesFor(gps.lastFix, tile) },
     )
 
-    val placeTiles = PoiTileCache(http, nowMs = nowMs)
+    val placeTiles = PoiTileFetcher(http)
 
-    /** Places for one planned tile from the server covering [at]; none when it publishes no place tiles. */
-    private suspend fun placesFor(at: LatLng?, tile: Tile12): List<Poi> {
-        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
-        val base = server.info.services.places ?: return emptyList()
+    /**
+     * Places for one planned tile from the server covering [at]: none when it publishes no place tiles; skipped (and
+     * asked again next refresh) while no server covers where we are.
+     */
+    private suspend fun placesFor(at: LatLng?, tile: Tile12): PoiFetch {
+        val server = serverRepository.registry.value.serverFor(at) ?: return PoiFetch.Bad
+        val base = server.info.services.places ?: return PoiFetch.Found(emptyList())
         return placeTiles.places(base, tile)
     }
 

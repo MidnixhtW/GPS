@@ -8,7 +8,7 @@ import osmium
 import pytest
 
 from conftest import FIX
-from privatenav_setup.places import Place, extract_places, write_place_tiles
+from privatenav_setup.places import Place, _direction_deg, extract_places, write_place_tiles
 from privatenav_setup.segment_index import tile12
 
 
@@ -50,6 +50,29 @@ def test_cameras_only_when_enabled(places_pbf):
     assert [p.m for p in speed] == [50, 56]  # 35 mph -> 56 km/h
     (red,) = by_kind(on, "red_light_camera")
     assert (red.lat, red.lon) == (33.755, -84.3852)
+
+
+def test_camera_direction_from_direction_or_camera_direction(places_pbf):
+    on = extract_places(places_pbf, cameras=True)
+    speed = sorted(by_kind(on, "speed_camera"), key=lambda p: p.lon)
+    assert [p.d for p in speed] == [90, 45]  # direction=90, camera:direction=NE
+    (red,) = by_kind(on, "red_light_camera")
+    assert red.d is None
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("90", 90), ("360", 0), ("-90", 270), ("12.6", 13), ("N", 0), ("SSW", 202), ("forward", None), ("", None), ("10;190", None)],
+)
+def test_direction_degrees(value, expected):
+    assert _direction_deg(value) == expected
+
+
+def test_camera_direction_written_to_tile(tmp_path):
+    write_place_tiles([Place("speed_camera", 33.75, -84.39, None, 50, [], 90)], tmp_path, "v9")
+    x, y = tile12(33.75, -84.39)
+    body = json.loads((tmp_path / "places" / "v9" / "12" / str(x) / f"{y}.json").read_text())
+    assert body["places"] == [{"k": "speed_camera", "lat": 33.75, "lon": -84.39, "m": 50, "d": 90}]
 
 
 def test_charging_sockets(places_pbf):

@@ -19,6 +19,7 @@ import org.privatenav.core.hub.HubClient
 import org.privatenav.core.hub.Report
 import org.privatenav.core.hub.ReportSource
 import org.privatenav.core.hub.ReportType
+import org.privatenav.core.poi.PoiFetch
 import org.privatenav.core.server.ServerHealth
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.random.Random
@@ -165,7 +166,7 @@ class ReportRepositoryTest {
         val asked = ArrayList<Tile12>()
         val poi = org.privatenav.core.poi.Poi(org.privatenav.core.poi.PoiKind.FUEL, LatLng(33.75, -84.39), null, null, emptyList())
         val hub = HubClient(OkHttpClient(), server.url("/").toString())
-        val r = ReportRepository({ hub }, health, { now }, Random(3), routePlaces = { t -> asked += t; listOf(poi) })
+        val r = ReportRepository({ hub }, health, { now }, Random(3), routePlaces = { t -> asked += t; PoiFetch.Found(listOf(poi)) })
         r.refreshForRoute(twoTileLine())
         val reportTiles = requests.map { it.url.queryParameter("tile") }
         // Same tiles, same order, as the report requests: places add no request pattern of their own.
@@ -173,5 +174,56 @@ class ReportRepositoryTest {
         assertEquals(listOf(poi), r.places.value)
         r.beginTrip()
         assertTrue(r.places.value.isEmpty())
+    }
+
+    private val fuel = org.privatenav.core.poi.Poi(org.privatenav.core.poi.PoiKind.FUEL, LatLng(33.75, -84.39), null, null, emptyList())
+
+    @Test fun aBadPlaceTileIsNotKeptAndIsAskedAgainOnTheNextRefresh() = runTest {
+        val asked = ArrayList<Tile12>()
+        var bad: Tile12? = null
+        val hub = HubClient(OkHttpClient(), server.url("/").toString())
+        val r = ReportRepository({ hub }, health, { now }, Random(3), routePlaces = { t ->
+            asked += t
+            if (bad == null) bad = t
+            if (t == bad && asked.count { it == t } == 1) PoiFetch.Bad else PoiFetch.Found(listOf(fuel))
+        })
+        r.refreshForRoute(twoTileLine())
+        val first = asked.size
+        assertEquals(5, first) // a bad tile is skipped, the rest are still asked
+        r.refreshForRoute(twoTileLine())
+        // Only the failed tile is asked again; the good ones are kept for the trip.
+        assertEquals(listOf(bad), asked.drop(first))
+        assertEquals(listOf(fuel), r.places.value)
+    }
+
+    @Test fun anUnreachableServerStopsThePlaceTilesAtTheFirstFailure() = runTest {
+        val asked = ArrayList<Tile12>()
+        var down = true
+        val hub = HubClient(OkHttpClient(), server.url("/").toString())
+        val r = ReportRepository({ hub }, health, { now }, Random(3), routePlaces = { t ->
+            asked += t
+            if (down) PoiFetch.Unreachable else PoiFetch.Found(listOf(fuel))
+        })
+        r.refreshForRoute(twoTileLine())
+        assertEquals(1, asked.size)
+        assertTrue(r.places.value.isEmpty())
+        down = false
+        r.refreshForRoute(twoTileLine())
+        assertEquals(1 + 5, asked.size) // nothing was kept from the failure: every tile is asked again
+        assertEquals(listOf(fuel), r.places.value)
+    }
+
+    @Test fun aSecondTripAsksForItsWholePlanAgainEvenWhereItOverlapsTheFirst() = runTest {
+        val asked = ArrayList<Tile12>()
+        val hub = HubClient(OkHttpClient(), server.url("/").toString())
+        val r = ReportRepository({ hub }, health, { now }, Random(3), routePlaces = { t -> asked += t; PoiFetch.Found(emptyList()) })
+        r.refreshForRoute(twoTileLine())
+        val routeTiles = Tile12.along(twoTileLine())
+        r.beginTrip()
+        val before = asked.size
+        r.refreshForRoute(twoTileLine())
+        val second = asked.drop(before)
+        assertEquals(5, second.size)
+        assertTrue(second.containsAll(routeTiles))
     }
 }

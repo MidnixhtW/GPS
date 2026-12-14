@@ -19,6 +19,7 @@
   <node id="204" version="1" lat="33.7505" lon="-84.3860">
     <tag k="highway" v="speed_camera"/>
     <tag k="maxspeed" v="50"/>
+    <tag k="direction" v="90"/>
   </node>
   <node id="205" version="1" lat="33.7550" lon="-84.3852"/>
   <node id="206" version="1" lat="33.7551" lon="-84.3849"/>
@@ -29,6 +30,7 @@
   <node id="207" version="1" lat="33.7502" lon="-84.3830">
     <tag k="highway" v="speed_camera"/>
     <tag k="maxspeed" v="35 mph"/>
+    <tag k="camera:direction" v="NE"/>
   </node>
   <way id="300" version="1">
     <nd ref="211"/>
