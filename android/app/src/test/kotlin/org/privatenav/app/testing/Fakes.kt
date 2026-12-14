@@ -108,3 +108,26 @@ class FakeRouteSource(private val graph: AppGraph? = null) : org.privatenav.app.
         return if (answers.isNotEmpty()) answers.removeAt(0) else routes
     }
 }
+
+class FakePlayer : org.privatenav.app.voice.ControllableClipPlayer {
+    val played = mutableListOf<List<String>>()
+    private val _muted = kotlinx.coroutines.flow.MutableStateFlow(false)
+    override val muted: kotlinx.coroutines.flow.StateFlow<Boolean> = _muted
+    override fun play(clips: List<String>) { played += clips }
+    override fun stop() {}
+    override fun setMuted(m: Boolean) { _muted.value = m }
+}
+
+class FakeDriveSource(var line: org.privatenav.core.geo.Polyline? = null) : org.privatenav.app.routing.DriveSource {
+    override val drive = kotlinx.coroutines.flow.MutableStateFlow(org.privatenav.app.routing.DriveState(navigating = true))
+    override val fixes = kotlinx.coroutines.flow.MutableSharedFlow<org.privatenav.core.speeds.Fix>(extraBufferCapacity = 16)
+    override val routeLine = kotlinx.coroutines.flow.MutableStateFlow(line)
+    var stops: List<org.privatenav.core.geo.LatLng> = emptyList()
+    val replaced = mutableListOf<org.privatenav.app.routing.RouteSummary>()
+    var stopped = false
+    override fun remainingStops() = stops
+    override fun replace(route: org.privatenav.app.routing.RouteSummary) { replaced += route }
+    override fun stop() { stopped = true }
+}
+
+fun idle() = org.robolectric.shadows.ShadowLooper.idleMainLooper()

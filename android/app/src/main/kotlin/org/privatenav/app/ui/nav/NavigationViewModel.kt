@@ -1,0 +1,388 @@
+package org.privatenav.app.ui.nav
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.privatenav.app.AppGraph
+import org.privatenav.app.R
+import org.privatenav.app.routing.DriveSource
+import org.privatenav.app.routing.DriveState
+import org.privatenav.app.routing.RouteSource
+import org.privatenav.app.routing.RouteSummary
+import org.privatenav.app.voice.ControllableClipPlayer
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.geo.Tile12
+import org.privatenav.core.hub.HubException
+import org.privatenav.core.hub.ReportType
+import org.privatenav.core.nav.CoverageEvent
+import org.privatenav.core.nav.CoverageTracker
+import org.privatenav.core.nav.FasterRoute
+import org.privatenav.core.nav.Odometer
+import org.privatenav.core.nav.OverspeedMonitor
+import org.privatenav.core.nav.Prompt
+import org.privatenav.core.nav.PromptArbiter
+import org.privatenav.core.nav.RecheckPolicy
+import org.privatenav.core.nav.RouteChoice
+import org.privatenav.core.nav.StillThere
+import org.privatenav.core.routing.closuresOn
+import org.privatenav.core.routing.reportsOn
+import org.privatenav.core.settings.Units
+import org.privatenav.core.speeds.Fix
+import org.privatenav.core.speeds.SegmentMatcher
+import org.privatenav.core.speeds.SpeedSampler
+import org.privatenav.core.speeds.SpeedUploadQueue
+import org.privatenav.core.voice.PhraseAssembler
+import org.privatenav.core.voice.VoiceMode
+import kotlin.random.Random
+
+enum class Pill { OUTSIDE_AREA, BACK_IN_AREA, UNREACHABLE, OFF_ROUTE_OUTSIDE, REROUTING }
+
+data class NavUi(
+    val drive: DriveState = DriveState(),
+    val prompt: Prompt? = null,
+    val promptSecondsLeft: Int? = null,
+    val pill: Pill? = null,
+    val overspeed: Boolean = false,
+    val units: Units = Units.MILES,
+    val muted: Boolean = false,
+    val reportVisible: Boolean = true,
+    val arrived: Boolean = false,
+    val toast: String? = null,
+    val serverName: String? = null,
+    val destinationName: String? = null,
+)
+
+/**
+ * Orchestrates a trip: coverage, prompts, speed sharing, reports along the route, rechecks and voice.
+ * Nothing about the trip is stored; ending or arriving drops everything still pending.
+ */
+class NavigationViewModel(
+    private val graph: AppGraph,
+    private val drive: DriveSource,
+    private val routes: RouteSource,
+    private val nowMs: () -> Long = graph.nowMs,
+    private val player: ControllableClipPlayer = graph.clipPlayer,
+    private val random: Random = Random.Default,
+    private val onExit: () -> Unit = {},
+    private val tickMs: Long = 1_000,
+    private val recheckMs: Long = 180_000,
+    scope: CoroutineScope? = null,
+) : ViewModel() {
+    private val scope: CoroutineScope = scope ?: viewModelScope
+    private val _state = MutableStateFlow(NavUi(units = graph.settings.value.units, muted = player.muted.value))
+    val state: StateFlow<NavUi> = _state.asStateFlow()
+
+    private val arbiter = PromptArbiter(nowMs)
+    private val tracker = CoverageTracker({ p -> graph.serverRepository.registry.value.covers(p) })
+    private val odometer = Odometer()
+    private val sampler = SpeedSampler()
+    private val overspeed = OverspeedMonitor({ graph.settings.value.units }, { graph.settings.value.overspeed })
+    private val recheck = RecheckPolicy(nowMs)
+    private val asked = HashSet<String>()
+    private val candidates = HashMap<String, RouteSummary>()
+    private var seenClosures = emptySet<String>()
+    private var seenCrashes = emptySet<String>()
+    private var position: LatLng? = null
+    private var wasOffRoute = false
+    private var ended = false
+    private var toastJob: Job? = null
+    private var backInAreaUntil = 0L
+
+    val queue = SpeedUploadQueue(
+        scope = this.scope,
+        random = random,
+        nowMs = nowMs,
+        canSend = { speedSharingAllowed() },
+        send = { item -> graph.hubFor(position)?.submitSpeed(item) },
+    )
+
+    private var started = false
+
+    /** Speeds go out only with sharing on, inside a server's area, while navigating. */
+    fun speedSharingAllowed(): Boolean =
+        graph.settings.value.shareSpeeds && tracker.inside && drive.drive.value.navigating && !ended
+
+    fun start() {
+        if (started) return
+        started = true
+        queue.tripStarted()
+        _state.value = _state.value.copy(
+            serverName = graph.serverRepository.registry.value.primary?.info?.name,
+            destinationName = graph.tripStops.value.lastOrNull()?.name,
+        )
+        scope.launch { drive.fixes.collect { onFix(it) } }
+        scope.launch { drive.drive.collect { onDrive(it) } }
+        scope.launch { player.muted.collect { m -> _state.value = _state.value.copy(muted = m) } }
+        scope.launch { arbiter.current.collect { onPromptShown(it) } }
+        if (tickMs > 0) scope.launch { while (isActive) { delay(tickMs); tick() } }
+        if (recheckMs > 0) scope.launch { while (isActive) { delay(recheckMs); refreshAndRecheck() } }
+    }
+
+    // --- per fix ---------------------------------------------------------------------------------
+
+    suspend fun onFix(fix: Fix) {
+        if (ended) return
+        position = fix.at
+        odometer.onFix(fix)
+        queue.onOdometer(odometer.meters)
+
+        when (tracker.update(fix.at)) {
+            CoverageEvent.LEFT -> {
+                arbiter.offer(Prompt.LeftArea(_state.value.serverName ?: ""))
+            }
+            CoverageEvent.RETURNED -> {
+                arbiter.withdraw(org.privatenav.core.nav.PromptKind.LEFT_AREA)
+                backInAreaUntil = nowMs() + BACK_IN_AREA_MS
+                speak(PhraseAssembler.backInArea(), alert = true)
+            }
+            null -> Unit
+        }
+
+        matchSpeed(fix)
+        checkStillThere()
+
+        val d = drive.drive.value
+        val o = overspeed.update(d.speedKmh, d.limitKmh, nowMs())
+        if (o.playTone) speak(PhraseAssembler.overspeed(), alert = true)
+        _state.value = _state.value.copy(overspeed = o.over)
+        tick()
+    }
+
+    private suspend fun matchSpeed(fix: Fix) {
+        val server = graph.serverRepository.registry.value.serverFor(fix.at) ?: return sampler.reset()
+        val base = server.info.services.segments
+        val version = server.info.mapData?.version
+        val candidates = if (base != null && version != null && graph.settings.value.shareSpeeds) {
+            graph.segmentTiles.segments(base, version, Tile12.of(fix.at))
+        } else {
+            emptyList()
+        }
+        val matched = SegmentMatcher.match(fix, candidates)
+        sampler.onFix(fix, matched, odometer.meters)?.let(queue::onCompleted)
+    }
+
+    private fun checkStillThere() {
+        val line = drive.routeLine.value ?: return
+        val along = drive.drive.value.alongM ?: return
+        if (!tracker.inside) return
+        val c = StillThere.candidate(line, along, graph.reportRepository.reports.value, asked, graph.reportRepository.ownIds.value) ?: return
+        asked += c.first.id
+        arbiter.offer(Prompt.StillThere(c.first, c.second))
+    }
+
+    // --- drive state ------------------------------------------------------------------------------
+
+    private fun onDrive(d: DriveState) {
+        if (ended) return
+        if (d.arrived && !_state.value.arrived) {
+            arrive()
+            return
+        }
+        val off = d.offRoute || d.recalculating
+        if (off && !wasOffRoute && tracker.inside) speak(PhraseAssembler.rerouting(), alert = true)
+        wasOffRoute = off
+        _state.value = _state.value.copy(drive = d)
+        updatePill()
+    }
+
+    private fun updatePill() {
+        val d = drive.drive.value
+        val now = nowMs()
+        val pill = when {
+            !tracker.inside && (d.offRoute) -> Pill.OFF_ROUTE_OUTSIDE
+            !tracker.inside -> Pill.OUTSIDE_AREA
+            d.offRoute || d.recalculating -> Pill.REROUTING
+            !graph.serverHealth.reachable.value -> Pill.UNREACHABLE
+            now < backInAreaUntil -> Pill.BACK_IN_AREA
+            else -> null
+        }
+        _state.value = _state.value.copy(
+            pill = if (pill == Pill.OUTSIDE_AREA && _state.value.prompt is Prompt.LeftArea) null else pill,
+            reportVisible = tracker.inside,
+        )
+    }
+
+    // --- prompts ----------------------------------------------------------------------------------
+
+    fun tick() {
+        val d = drive.drive.value
+        arbiter.tick(d.distanceToManeuverM, d.alongM)
+        val shownAt = arbiter.shownAtMs
+        _state.value = _state.value.copy(
+            prompt = arbiter.current.value,
+            promptSecondsLeft = shownAt?.let { (((PROMPT_MS - (nowMs() - it)) + 999) / 1000).toInt().coerceAtLeast(0) },
+        )
+        updatePill()
+    }
+
+    private var lastShown: Prompt? = null
+
+    private fun onPromptShown(p: Prompt?) {
+        if (p == null || p == lastShown) {
+            lastShown = p
+            return
+        }
+        lastShown = p
+        when (p) {
+            is Prompt.LeftArea -> speak(PhraseAssembler.leftArea(), alert = true)
+            is Prompt.StillThere -> speak(PhraseAssembler.stillThere(p.report.type), alert = true)
+            is Prompt.FasterRoute -> speak(PhraseAssembler.fasterRoute(), alert = true)
+        }
+    }
+
+    fun answerStillThere(stillThere: Boolean) {
+        val p = arbiter.current.value as? Prompt.StillThere ?: return
+        arbiter.answer()
+        tick()
+        scope.launch {
+            val hub = graph.hubFor(p.report.at) ?: return@launch
+            try {
+                hub.vote(p.report.id, stillThere)
+                toast(graph.app.getString(if (stillThere) R.string.thanks_still_there else R.string.thanks_gone))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: HubException) {
+                // Not retried.
+            }
+        }
+    }
+
+    fun switchRoute() {
+        val p = arbiter.current.value as? Prompt.FasterRoute ?: return
+        arbiter.answer()
+        candidates.remove(p.route.id)?.let { drive.replace(it) }
+        candidates.clear()
+        tick()
+        toast(graph.app.getString(R.string.switched))
+    }
+
+    fun keepRoute() {
+        if (arbiter.current.value !is Prompt.FasterRoute) return
+        arbiter.answer()
+        candidates.clear()
+        tick()
+    }
+
+    fun dismissLeftArea() {
+        if (arbiter.current.value !is Prompt.LeftArea) return
+        arbiter.answer()
+        tick()
+    }
+
+    // --- reports and rechecks ---------------------------------------------------------------------
+
+    /** Every 180 s inside coverage while reachable: refresh reports along the rest of the route; maybe recheck. */
+    suspend fun refreshAndRecheck() {
+        if (ended) return
+        val line = drive.routeLine.value ?: return
+        val d = drive.drive.value
+        val along = d.alongM ?: 0.0
+        val remaining = line.slice(along, line.lengthM)
+        val inside = tracker.inside
+        val reachable = graph.serverHealth.reachable.value
+        if (inside && reachable) graph.reportRepository.refreshForRoute(remaining)
+        val reports = graph.reportRepository.reports.value
+        graph.closures.value = closuresOn(remaining, reports)
+        val onRoute = reports.filter { remaining.points.size >= 2 && remaining.project(it.at).offsetM <= 40.0 }
+        val closures = onRoute.filter { it.type == ReportType.CLOSED }.map { it.id }.toSet()
+        val crashes = onRoute.filter { it.type == ReportType.CRASH }.map { it.id }.toSet()
+        val newClosure = (closures - seenClosures).isNotEmpty()
+        val newCrash = (crashes - seenCrashes).isNotEmpty()
+        seenClosures = seenClosures + closures
+        seenCrashes = seenCrashes + crashes
+        if (!recheck.shouldRecheck(newClosure, newCrash, 0.0, inside, reachable)) return
+        recheck.markChecked()
+        val from = position ?: d.position ?: return
+        val stops = drive.remainingStops().ifEmpty { return }
+        val found = try {
+            routes.routes(from, stops)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        val best = found.minByOrNull { it.durationS } ?: return
+        val currentS = d.remainingS ?: return
+        val counts = reportsOn(remaining, reports)
+        val result = FasterRoute.evaluate(
+            currentRemainingS = currentS,
+            candidateS = best.durationS,
+            currentClosures = counts[ReportType.CLOSED] ?: 0,
+            candidateClosures = closuresOn(best.line, reports).size,
+            currentCrashes = counts[ReportType.CRASH] ?: 0,
+        ) ?: return
+        val id = "r${nowMs()}"
+        candidates[id] = best
+        arbiter.offer(Prompt.FasterRoute(RouteChoice(id), result.first, result.second))
+        tick()
+    }
+
+    // --- end ----------------------------------------------------------------------------------------
+
+    fun toggleMute() = player.setMuted(!player.muted.value)
+
+    /** Ends early: stops guidance, drops pending speeds, offers "Trip ended [Resume]" on the map. */
+    fun end() {
+        if (ended) return
+        ended = true
+        drive.stop()
+        queue.tripEnded()
+        player.stop()
+        arbiter.clear()
+        graph.closures.value = emptyList()
+        graph.endedTrip.value = drive.remainingStops().let { remaining ->
+            val stops = graph.tripStops.value
+            stops.takeLast(remaining.size.coerceAtLeast(1)).ifEmpty { stops }
+        }
+        onExit()
+    }
+
+    private fun arrive() {
+        ended = true
+        queue.tripEnded()
+        arbiter.clear()
+        graph.closures.value = emptyList()
+        graph.tripStops.value = emptyList()
+        _state.value = _state.value.copy(arrived = true, prompt = null, pill = null)
+    }
+
+    /** "Done" on the arrival card. */
+    fun done() {
+        drive.stop()
+        onExit()
+    }
+
+    private fun speak(clips: List<String>, alert: Boolean) {
+        val mode = graph.settings.value.voiceMode
+        if (mode == VoiceMode.OFF || player.muted.value) return
+        if (!alert && mode != VoiceMode.ALL) return
+        player.play(clips)
+    }
+
+    private fun toast(text: String) {
+        toastJob?.cancel()
+        _state.value = _state.value.copy(toast = text)
+        toastJob = scope.launch {
+            delay(TOAST_MS)
+            _state.value = _state.value.copy(toast = null)
+        }
+    }
+
+    override fun onCleared() {
+        queue.tripEnded()
+    }
+
+    companion object {
+        const val PROMPT_MS = 10_000L
+        const val BACK_IN_AREA_MS = 4_000L
+        const val TOAST_MS = 3_000L
+    }
+}

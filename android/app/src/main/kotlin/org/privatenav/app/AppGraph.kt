@@ -18,6 +18,8 @@ import org.privatenav.app.data.asChecker
 import org.privatenav.app.location.GpsLocationProvider
 import org.privatenav.app.map.MapStyleLoader
 import org.privatenav.core.places.Place
+import org.privatenav.app.routing.DriveSource
+import org.privatenav.app.routing.EngineDriveSource
 import org.privatenav.app.routing.NavigationEngine
 import org.privatenav.app.voice.AssetClipPlayer
 import org.privatenav.core.geo.LatLng
@@ -123,6 +125,9 @@ class AppGraph(
     val stopPicker = MutableStateFlow<((Place) -> Unit)?>(null)
 
     val clipPlayer = AssetClipPlayer(app)
+
+    /** The Ferrostar trip as the navigation screen sees it (one for the app's lifetime). */
+    val driveSource: DriveSource by lazy { EngineDriveSource(this, scope) }
     val segmentTiles = SegmentTileCache(http)
 
     private var mapHttpInstalled = false

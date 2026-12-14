@@ -17,6 +17,11 @@ import org.privatenav.app.ui.map.MapViewModel
 import org.privatenav.app.routing.EngineRouteSource
 import org.privatenav.app.ui.preview.RoutePreviewScreen
 import org.privatenav.app.ui.preview.RoutePreviewViewModel
+import androidx.compose.runtime.LaunchedEffect
+import org.privatenav.app.map.showWhole
+import org.privatenav.app.ui.nav.NavigationScreen
+import org.privatenav.app.ui.nav.NavigationViewModel
+import org.privatenav.app.voice.ClipInstructionObserver
 import org.privatenav.app.ui.onboarding.AllowLocationScreen
 import org.privatenav.app.ui.search.SearchScreen
 import org.privatenav.app.ui.search.SearchViewModel
@@ -37,6 +42,7 @@ fun AppContent(graph: AppGraph, router: AppRouter, screen: Screen) {
             onBack = { router.back() },
         )
         is Screen.Preview -> PreviewRoute(graph, router, screen)
+        Screen.Navigating -> NavRoute(graph, router)
         else -> Box(Modifier.fillMaxSize()) { Text(screen.toString()) }
     }
 }
@@ -90,6 +96,8 @@ private fun PreviewRoute(graph: AppGraph, router: AppRouter, screen: Screen.Prev
     )
     val mapState = rememberNavigationMapState()
     val s by vm.state.collectAsState()
+    val selectedLine = s.cards.getOrNull(s.selected)?.summary?.line
+    LaunchedEffect(selectedLine) { mapState.showWhole(selectedLine) }
     RoutePreviewScreen(
         vm = vm,
         map = { m ->
@@ -104,5 +112,42 @@ private fun PreviewRoute(graph: AppGraph, router: AppRouter, screen: Screen.Prev
         onBack = { router.back() },
         onAddStop = { router.go(Screen.Search) },
         onAddServer = { router.go(Screen.Servers) },
+    )
+}
+
+@Composable
+private fun NavRoute(graph: AppGraph, router: AppRouter) {
+    val engine = graph.navigationEngine
+    val vm: NavigationViewModel = viewModel(
+        key = "nav",
+        factory = factory {
+            NavigationViewModel(
+                graph, graph.driveSource, EngineRouteSource(graph),
+                onExit = { router.replaceAll(Screen.Map) },
+            ).also { nav ->
+                engine.setSpokenObserver(
+                    ClipInstructionObserver(
+                        graph.clipPlayer,
+                        currentCue = { nav.state.value.drive.cue },
+                        units = { graph.settings.value.units },
+                        mode = { graph.settings.value.voiceMode },
+                    ),
+                )
+                nav.start()
+            }
+        },
+    )
+    val mapState = rememberNavigationMapState()
+    val ui by engine.viewModel.navigationUiState.collectAsState()
+    val reports by graph.reportRepository.reports.collectAsState()
+    val line by graph.driveSource.routeLine.collectAsState()
+    NavigationScreen(
+        vm = vm,
+        map = { m -> LiveMap(graph, mapState, uiState = ui, modifier = m, reports = reports) },
+        nowMs = graph.nowMs,
+        onReport = {},
+        onOverview = {
+            if (mapState.isTrackingUser) mapState.showWhole(line) else mapState.recenter(isNavigating = true)
+        },
     )
 }

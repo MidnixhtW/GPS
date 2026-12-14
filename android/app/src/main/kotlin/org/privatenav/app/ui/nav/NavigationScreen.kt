@@ -1,0 +1,153 @@
+package org.privatenav.app.ui.nav
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.stadiamaps.ferrostar.composeui.runtime.KeepScreenOnDisposableEffect
+import org.privatenav.app.R
+import org.privatenav.app.ui.components.PrimaryButton
+import org.privatenav.app.ui.components.PromptCard
+import org.privatenav.app.ui.components.ReportButton
+import org.privatenav.app.ui.map.MapSlot
+import org.privatenav.app.ui.map.Toast
+import org.privatenav.app.ui.theme.LocalPnPalette
+import org.privatenav.app.ui.theme.PnType
+import org.privatenav.core.nav.Prompt
+
+@Composable
+fun NavigationScreen(
+    vm: NavigationViewModel,
+    map: MapSlot,
+    nowMs: () -> Long,
+    onReport: () -> Unit,
+    onOverview: () -> Unit,
+    reportOverlay: @Composable () -> Unit = {},
+    reportHidden: Boolean = false,
+) {
+    val s by vm.state.collectAsState()
+    KeepScreenOnDisposableEffect()
+    NavContent(
+        s = s,
+        map = map,
+        nowMs = nowMs(),
+        onEnd = vm::end,
+        onOverview = onOverview,
+        onToggleMute = vm::toggleMute,
+        onReport = onReport,
+        onPromptLeft = {
+            when (s.prompt) {
+                is Prompt.StillThere -> vm.answerStillThere(false)
+                is Prompt.FasterRoute -> vm.keepRoute()
+                else -> Unit
+            }
+        },
+        onPromptRight = {
+            when (s.prompt) {
+                is Prompt.StillThere -> vm.answerStillThere(true)
+                is Prompt.FasterRoute -> vm.switchRoute()
+                is Prompt.LeftArea -> vm.dismissLeftArea()
+                null -> Unit
+            }
+        },
+        onDone = vm::done,
+        reportOverlay = reportOverlay,
+        reportHidden = reportHidden,
+    )
+}
+
+@Composable
+fun pillText(pill: Pill, serverName: String): String = when (pill) {
+    Pill.OUTSIDE_AREA -> stringResource(R.string.pill_outside)
+    Pill.BACK_IN_AREA -> stringResource(R.string.back_in_area, serverName)
+    Pill.UNREACHABLE -> stringResource(R.string.unreachable_title, serverName)
+    Pill.OFF_ROUTE_OUTSIDE -> stringResource(R.string.off_route_outside)
+    Pill.REROUTING -> stringResource(R.string.rerouting)
+}
+
+@Composable
+fun NavContent(
+    s: NavUi,
+    map: MapSlot,
+    nowMs: Long,
+    onEnd: () -> Unit = {},
+    onOverview: () -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onReport: () -> Unit = {},
+    onPromptLeft: () -> Unit = {},
+    onPromptRight: () -> Unit = {},
+    onDone: () -> Unit = {},
+    reducedMotion: Boolean = false,
+    reportOverlay: @Composable () -> Unit = {},
+    reportHidden: Boolean = false,
+) {
+    val p = LocalPnPalette.current
+    val name = s.serverName ?: ""
+    Box(Modifier.fillMaxSize()) {
+        map(Modifier.fillMaxSize())
+        if (s.arrived) {
+            Surface(
+                color = p.surface,
+                contentColor = p.onSurface,
+                shape = RoundedCornerShape(28.dp),
+                shadowElevation = 10.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp).fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.arrived), style = PnType.label, color = p.guide)
+                    s.destinationName?.let { Text(it, style = PnType.title, modifier = Modifier.semantics { heading() }) }
+                    Text(stringResource(R.string.you_arrived), style = PnType.driveL)
+                    Text(stringResource(R.string.no_record), style = PnType.body)
+                    PrimaryButton(stringResource(R.string.done), onDone)
+                }
+            }
+            return@Box
+        }
+        // Bottom: speed, Report, trip bar. Drawn before the top so the turn sign stays above any sheet.
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+            reportOverlay()
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom) {
+                org.privatenav.app.ui.nav.SpeedCluster(s.drive.speedKmh, s.drive.limitKmh, s.units, s.overspeed)
+                Spacer(Modifier.weight(1f))
+                if (s.reportVisible && !reportHidden) ReportButton(onReport, driving = true)
+            }
+            TripBar(s.drive.remainingS, s.drive.remainingM, s.units, nowMs, s.muted, onEnd, onOverview, onToggleMute)
+        }
+        Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TurnSign(s.drive, s.units)
+            s.pill?.let { pill ->
+                Surface(
+                    color = p.onSurface,
+                    contentColor = p.surface,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).semantics { liveRegion = LiveRegionMode.Polite },
+                ) { Text(pillText(pill, name), style = PnType.label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
+            }
+            s.prompt?.let { PromptCard(it, s.promptSecondsLeft, reducedMotion, name, onPromptLeft, onPromptRight) }
+            s.toast?.let { Toast(it) }
+        }
+    }
+}
