@@ -7,11 +7,7 @@ import org.privatenav.app.ui.settings.WhatWeSendScreen
 import org.privatenav.app.ui.report.ReportSheet
 import org.privatenav.app.ui.report.hidesReportButton
 import org.privatenav.core.reports.ReportFlowState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
