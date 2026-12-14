@@ -2,3 +2,10 @@ target/
 *.db
 .superpowers/
 .claude/worktrees/
+android/**/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
