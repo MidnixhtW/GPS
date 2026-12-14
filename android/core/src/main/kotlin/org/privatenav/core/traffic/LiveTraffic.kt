@@ -44,8 +44,10 @@ class LiveTraffic(
                 if (unreadable) return@run null
                 val found = try {
                     edgeFor(key)
-                } catch (_: Exception) {
-                    // data.sqlite couldn't be read just now: not a miss, so the key is looked up again next time.
+                } catch (e: Exception) {
+                    // data.sqlite couldn't be read just now (not open, an SQLite error, closed under us): not a miss,
+                    // so the key is looked up again next time. Anything else is a bug and is thrown.
+                    if (e !is java.io.IOException && e !is org.privatenav.core.pack.PackDbException && e !is IllegalStateException) throw e
                     unreadable = true
                     return@run null
                 }

@@ -153,4 +153,26 @@ class LiveTrafficTest {
         assertEquals(TrafficTar.encodeSpeed(kmh), read(edge))
         assertEquals(listOf(key, key), asked)
     }
+
+    /** An SQLite error or a database closed under the lookup is "unreadable just now", like an IOException. */
+    @Test fun databaseErrorsAreUnreadableNotMisses() {
+        file = tmp.newFile().also { it.writeBytes(golden("golden-zeroed.tar")) }
+        tar = TrafficTar(file)
+        val (key, edge, kmh) = speeds[0]
+        val errors = ArrayDeque<RuntimeException>(listOf(
+            org.privatenav.core.pack.PackDbException("disk I/O error", null), IllegalStateException("closed"),
+        ))
+        val l = LiveTraffic({ tar }, { k -> errors.removeFirstOrNull()?.let { throw it }; edges[k] }, { now })
+        repeat(3) { l.update(listOf(TileSpeed(segment = key, speedKmh = kmh))) }
+        assertEquals(TrafficTar.encodeSpeed(kmh), read(edge))
+    }
+
+    /** Review P6 Minor 8: a programming error in the lookup surfaces instead of passing for "unreadable" forever. */
+    @Test(expected = IllegalArgumentException::class)
+    fun programmingErrorsSurface() {
+        file = tmp.newFile().also { it.writeBytes(golden("golden-zeroed.tar")) }
+        tar = TrafficTar(file)
+        val l = LiveTraffic({ tar }, { throw IllegalArgumentException("bug") }, { now })
+        l.update(listOf(TileSpeed(segment = speeds[0].first, speedKmh = 50)))
+    }
 }

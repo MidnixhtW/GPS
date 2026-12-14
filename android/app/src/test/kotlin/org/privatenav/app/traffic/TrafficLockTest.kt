@@ -60,6 +60,22 @@ class TrafficLockTest {
         }
     }
 
+    /**
+     * P5 Minor 2, deterministically (review P6 Minor 9): the probed mode is read from memory, so a settings copy that
+     * doesn't have it yet (here: has it removed) never starts a second probe for the same pack version.
+     */
+    @Test fun theProbedModeIsReadFromMemoryNotTheSettingsCopy() {
+        val graph = graphWithPackAndHub()
+        val runs = AtomicInteger()
+        graph.onProbeRun = { runs.incrementAndGet() }
+        runBlocking { route(graph) }
+        assertEquals(1, runs.get())
+        runBlocking { graph.settingsStore.update { it.copy(trafficModes = emptyMap()) } }
+        awaitTrue { graph.settings.value.trafficModes.isEmpty() }
+        runBlocking { route(graph) }
+        assertEquals("the settings copy lacking the mode starts no second probe", 1, runs.get())
+    }
+
     @Test fun hubSpeedsDuringTheProbeWaitForIt() {
         val graph = graphWithPackAndHub()
         val started = CompletableDeferred<Unit>()
