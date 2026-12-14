@@ -1,12 +1,16 @@
-FROM rust:1.97 AS builder
+FROM rust:1.100 AS builder
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 RUN cargo build --release
 
-# reqwest uses rustls with bundled webpki roots, so no system CA store is needed.
+# reqwest 0.13 checks feed certificates against the system CA store (rustls platform verifier),
+# so the runtime image carries ca-certificates.
 FROM debian:stable-slim
-RUN groupadd --system --gid 10001 hub \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 hub \
     && useradd --system --no-create-home --uid 10001 --gid 10001 hub \
     && mkdir -p /var/lib/private-nav /etc/private-nav \
     && chown hub /var/lib/private-nav

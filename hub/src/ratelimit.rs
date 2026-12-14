@@ -2,7 +2,7 @@
 //! the raw IP is never stored and nothing is logged. The salt is replaced and
 //! all counters cleared whenever the hour changes.
 
-use rand::RngCore;
+use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -37,7 +37,7 @@ pub struct RateLimiter {
 
 fn random_salt() -> [u8; 32] {
     let mut salt = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut salt);
+    rand::rng().fill_bytes(&mut salt);
     salt
 }
 
