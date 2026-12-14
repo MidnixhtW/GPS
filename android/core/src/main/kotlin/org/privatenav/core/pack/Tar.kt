@@ -6,7 +6,7 @@ import java.io.InputStream
 /**
  * A minimal POSIX ustar reader for pack archives (`style.tar`, `.pnpack`). Regular files and directories only: links,
  * devices, pax and GNU long-name headers are refused (the pipeline writes plain ustar). Every name is checked with
- * [PackFormat.safeName], so no entry can point outside the directory it is unpacked into.
+ * [PackFormat.safeEntryName], so no entry can point outside the directory it is unpacked into.
  */
 class TarReader(private val input: InputStream) {
     data class Entry(val name: String, val size: Long, val isDirectory: Boolean)
@@ -33,7 +33,7 @@ class TarReader(private val input: InputStream) {
         val dir = type == '5'
         if (type != '0' && type != '\u0000' && !dir) throw TarException("entry type '$type' refused")
         val name = raw.removeSuffix("/")
-        if (!PackFormat.safeName(name)) throw TarException("unsafe entry name")
+        if (!PackFormat.safeEntryName(name)) throw TarException("unsafe entry name")
         val size = octal(h, 124, 12)
         if (size < 0 || (dir && size != 0L)) throw TarException("bad size")
         left = size

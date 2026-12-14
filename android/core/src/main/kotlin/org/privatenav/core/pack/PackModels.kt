@@ -95,6 +95,7 @@ object PackFormat {
     private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
     private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")
     private val SEGMENT = Regex("^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$")
+    private val ENTRY_SEGMENT = Regex("^[A-Za-z0-9_](?:[A-Za-z0-9._ -]{0,98}[A-Za-z0-9._-])?$")
     private val KEY = Regex("^[0-9a-f]{16}$")
     private val RESERVED = setOf("manifest.json", "manifest.json.sig", "current", "style")
 
@@ -138,6 +139,15 @@ object PackFormat {
     fun safeName(name: String): Boolean {
         if (name.isEmpty() || name.length > 200) return false
         return name.split('/').all { SEGMENT.matches(it) && it != "." && it != ".." }
+    }
+
+    /**
+     * An entry name inside an archive: [safeName] rules, but a segment may also hold inner spaces, as font stack
+     * folders do (`fonts/Noto Sans Regular/0-255.pbf`).
+     */
+    fun safeEntryName(name: String): Boolean {
+        if (name.isEmpty() || name.length > 200) return false
+        return name.split('/').all { ENTRY_SEGMENT.matches(it) && it != "." && it != ".." }
     }
 
     private fun checkId(id: String, version: String) {

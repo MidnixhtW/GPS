@@ -126,4 +126,10 @@ class PackModelsTest {
         val s = PackFormat.parseSignature("""{"alg":"ed25519","key_id":"pn-2027a","sig":"AAAA","x":1}""".encodeToByteArray())
         assertEquals("pn-2027a", s.keyId)
     }
+
+    @Test fun archiveEntryNamesAllowInnerSpacesOnly() {
+        assertTrue(PackFormat.safeEntryName("fonts/Noto Sans Regular/0-255.pbf"))
+        assertFalse(PackFormat.safeName("fonts/Noto Sans Regular/0-255.pbf"))
+        listOf(" x", "x ", "a/ b", "../x", "/x", "a//b", "a/./b", "a\\b", "").forEach { assertFalse(it, PackFormat.safeEntryName(it)) }
+    }
 }
