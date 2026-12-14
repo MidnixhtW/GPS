@@ -15,8 +15,9 @@ import kotlin.math.ln
  * `bm25 + KIND_WEIGHT + DISTANCE_WEIGHT · ln(1 + km) − WEIGHT_FACTOR · weight`, lower is better (plus
  * [HOUSE_NUMBER_WEIGHT] for an address whose typed house number matched). `weight` (0 to 1) is the pipeline's place
  * weight from type and population, so a large city can outrank a nearer hamlet of the same name (P3 review M8).
- * With no house number typed, address rows rank after all other rows (P4 fix round 2), so a street's houses never
- * outrank or crowd out the street.
+ * With no house number typed, plain address rows (named "{housenumber} {street}", or not named) rank after all other
+ * rows (P4 fix round 2), so a street's houses never outrank or crowd out the street. A named building ranks by score,
+ * as a POI does (P4 re-review 2).
  */
 class LocalSearch(
     private val dbs: () -> List<PackDb>,
@@ -29,7 +30,7 @@ class LocalSearch(
 ) {
     private val abbreviations: MutableMap<PackDb, Map<String, String>> = Collections.synchronizedMap(WeakHashMap())
 
-    /** [tier] 1: an address row when no house number was typed; it sorts after everything else. */
+    /** [tier] 1: a plain address row when no house number was typed; it sorts after everything else. */
     private class Candidate(val result: SearchResult, val score: Double, val weight: Double, val tier: Int = 0)
 
     /**
@@ -68,10 +69,12 @@ class LocalSearch(
         } else {
             " AND (e.kind != 'address' OR lower(e.housenumber) IN (${numbers.joinToString(",") { "?" }}))"
         }
-        // With no house number typed, address rows come after every other row, both in the candidate cut and in the
-        // result: a long street's hundreds of houses can't outrank or crowd out the street itself (controller ruling,
-        // P4 fix round 2). They still fill the list after it, and a named building is still found by its name.
-        val order = if (numbers.isEmpty()) "(e.kind = 'address'), rank" else "rank"
+        // With no house number typed, plain address rows come after every other row, both in the candidate cut and in
+        // the result: a long street's hundreds of houses can't outrank or crowd out the street itself (controller
+        // ruling, P4 fix round 2). They still fill the list after it. A named building is not plain: it ranks by score
+        // like a POI, so one next to the phone beats a same-named street far away (P4 re-review 2). [isPlainAddress]
+        // is the same test in Kotlin.
+        val order = if (numbers.isEmpty()) "$PLAIN_ADDRESS_SQL, rank" else "rank"
         db.query(
             "SELECT e.name, e.housenumber, e.street, e.city, e.kind, e.category, e.lat, e.lon, e.weight, " +
                 "bm25(entries_fts, 10, 4, 2, 3) AS rank " +
@@ -96,7 +99,7 @@ class LocalSearch(
                 val weight = if (st.isNull(8)) 0.0 else st.getDouble(8).coerceIn(0.0, 1.0)
                 val score = st.getDouble(9) + (KIND_WEIGHT[kind] ?: 0.0) + house + DISTANCE_WEIGHT * ln(1 + km) -
                     WEIGHT_FACTOR * weight
-                val tier = if (numbers.isEmpty() && kind == "address") 1 else 0
+                val tier = if (numbers.isEmpty() && isPlainAddress(kind, text(0), housenumber, street)) 1 else 0
                 Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight, tier)
             }
         }.filterNotNull()
@@ -125,6 +128,20 @@ class LocalSearch(
         /** Added for an address whose house number was typed (and matched), so "123 Peachtree St" is that house. */
         const val HOUSE_NUMBER_WEIGHT = -2.0
         private const val CANDIDATES = 200
+
+        /** SQL for [isPlainAddress] over `entries e`: 1 for a plain address, else 0. */
+        private const val PLAIN_ADDRESS_SQL = "(e.kind = 'address' AND (e.name IS NULL OR trim(e.name) = '' OR " +
+            "lower(trim(e.name)) = lower(coalesce(e.housenumber, '') || ' ' || coalesce(e.street, ''))))"
+
+        /**
+         * An address row whose name is only "{housenumber} {street}" (case aside), or that has no name: the pipeline
+         * names plain addresses that way. A named building ("South Tower") is not plain.
+         */
+        fun isPlainAddress(kind: String, name: String?, housenumber: String?, street: String?): Boolean {
+            if (kind != "address") return false
+            val n = name?.trim().orEmpty()
+            return n.isEmpty() || n.equals("${housenumber.orEmpty()} ${street.orEmpty()}", ignoreCase = true)
+        }
         private const val SAME_PLACE_M = 100.0
 
         /**

@@ -59,9 +59,28 @@ class LocalSearchTest {
     @Test fun streetBeatsItsAddressesWithoutANumber() {
         val near = LatLng(33.7500, -84.3990) // at the first houses, 1.3 km from the street's middle
         val r = search(longStreet()).search("south ave", near)
-        assertEquals(r.map { it.name }.toString(), "South Ave", r.first().name)
+        val names = r.map { it.name }
+        // The street comes before every plain address. The named building "South Tower" on South Ave is not plain
+        // (P4 re-review 2): it ranks by score, as a POI there would, and here that puts it first.
+        val firstPlain = names.indexOfFirst { Regex("""\d+ South Ave""").matches(it) }
+        assertTrue(names.toString(), "South Ave" in names && names.indexOf("South Ave") < firstPlain)
+        assertTrue(names.toString(), names.indexOf("South Ave") <= 1)
         // A named building with an address is still found by its name.
         assertEquals("South Tower", search(opened.last()).search("south tower", near).first().name)
+    }
+
+    /**
+     * P4 re-review 2 Minor: only plain addresses (name = "{housenumber} {street}") rank after other rows. A named
+     * building next to the phone ranks by score, as a POI does, so it beats a same-named street 300 km away.
+     */
+    @Test fun nearbyNamedBuildingBeatsAFarSameNamedStreet() {
+        val near = LatLng(33.7860, -84.3830) // Midtown Atlanta
+        val building = Row("Colony Square", "address", 33.7862, -84.3832, city = "Atlanta", housenumber = "1197",
+            street = "Peachtree St NE")
+        val farStreet = Row("Colony Square Dr", "street", 31.0800, -81.4200, city = "Brunswick", category = "Street",
+            street = "Colony Square Dr", alt = "colony square drive")
+        val r = search(db(listOf(farStreet, building) + SearchFixtures.GEORGIA, "colony.sqlite")).search("colony square", near)
+        assertEquals(r.map { it.name }.toString(), "Colony Square", r.first().name)
     }
 
     @Test fun typedHouseNumberFindsThatHouse() {
