@@ -64,6 +64,16 @@ Steps:
 |---|---|---|---|---|
 | | | | | |
 
+Pack database memory (P3 R5): each installed pack version keeps up to 3 open connections per database (search and
+data), each with SQLite's default page cache of up to about 2 MB. With Georgia installed, run 20 searches and pan
+over Atlanta with traffic on, then `adb shell dumpsys meminfo org.privatenav.app` and note the "SQL" section's
+`MEMORY_USED` and `PAGECACHE_OVERFLOW` (and TOTAL PSS). With two packs installed (import a second `.pnpack`), repeat.
+
+| Device | Packs | SQL memory used | TOTAL PSS | Date |
+|---|---|---|---|---|
+| | 1 | | | |
+| | 2 | | | |
+
 ## 4. Traffic probe
 
 The probe (spec §7.4, `app/traffic/TrafficProbe.kt`) runs once per pack version, before the first on-device route with
@@ -147,11 +157,28 @@ Steps:
 5. After a newer Georgia release: "Check for updates", then Update. Only the changed files are fetched (compare the
    bytes received with the manifest's sizes); the old map stays usable until the new one passes its check.
 6. Kill the app mid-download and again during "Checking the new map": on restart the download goes on, and a map
-   that fails its check rolls back with "Update not installed".
+   that fails its check rolls back with "Update not installed. The new Georgia map didn't pass its checks. Still
+   using the map from {date}." in Settings › Maps (also when the rollback happens at the next start). Killing it once during the check's probe route runs
+   the check again at the next start; only a second interrupted probe leaves a first install without local
+   routing.
+7. **"Checking the new map" duration (P3 R3).** Time the Georgia install from the card showing "Checking the new map"
+   to the map being ready (screen recording). The database check (`quick_check` over every page) can't be cancelled,
+   so Cancel or losing Wi-Fi during it takes effect only when it ends: record that wait too.
+8. **Full disk during install.** Fill the phone until less than the sheet's "Needs about … free" is left but the
+   download itself fits (for example with `adb shell dd if=/dev/zero of=/sdcard/fill bs=1m count=…`, then delete
+   part of it during the download). When the install runs out of space while it is put in place, the card says
+   "Not enough space. The Georgia map needs about … free while it installs. Free up space and try again." (not
+   "Download stopped. The connection dropped."), the old map
+   (if any) still works, and after freeing space Get maps › Download fetches nothing again (proxy: no file requests).
+9. **Pack update during a trip.** Start a Georgia trip with a hub saved, then (from the notification, or Settings ›
+   Maps on a second screen) confirm an update to a newer Georgia version mid-trip. The trip goes on, the next
+   reroute uses the new version, live traffic
+   for the old version is dropped (its working copy deleted) and the new version is probed before its first route.
+   No crash, and nothing is sent that the trip didn't already send.
 
-| Device | Resume | Reuse | Date |
-|---|---|---|---|
-| | | | |
+| Device | Resume | Reuse | Check duration | Full disk | Update during trip | Date |
+|---|---|---|---|---|---|---|
+| | | | | | | |
 
 ## 8. APK growth per ABI
 
@@ -207,7 +234,9 @@ system pieces (notifications, WorkManager, volume keys).
    remove the last hub: the menu entry goes and the pinned copy is greyed out ("Add a hub to report hazards."); add a
    hub again and the pinned copy works. After the v1.1 → 2.0.0 upgrade (step 5), a "Report hazard" pinned under v1.1
    (id `report_hazard`, from the old manifest) is greyed out by the launcher, and the new one (`report_hazard_v2`)
-   appears in the menu with a hub.
+   appears in the menu with a hub. If the menu entry doesn't appear, check in a debug build (Android Studio's
+   debugger, Evaluate `org.privatenav.app.ReportShortcut.INSTANCE.getFailures()`) whether the launcher refused the
+   sync; the count is never logged.
 4. **What We Send** in four states (no hub; hub; hub and full server; no map with only a hub) matches `docs/design/2026-12-14-app-ux-design.md`
    §13 word for word, and the download row names the current source (GitHub, a custom host, or the hub). With a
    hub, pan the map and check in the hub's log (or a proxy) that only `/v1/reports` and `/v1/speeds` for the squares
@@ -249,8 +278,15 @@ Before a 2.0.0 release, on at least one real phone (and the emulators named in �
 - [ ] §4 traffic probe mode per device, ETA change, shortcut edges.
 - [ ] §5 map offline in airplane mode, no bytes in `dumpsys netstats`.
 - [ ] §6 search under 150 ms, the three queries, `LocalSearchDeviceTest`.
-- [ ] §7 download resume, Wi-Fi only, update reuses files, kill and roll back; the download's foreground
-  notification and WorkManager's network constraint on a real network change (P1).
+- [ ] §7 download resume, Wi-Fi only, update reuses files, kill and roll back (also at the next start); the
+  download's foreground notification and WorkManager's network constraint on a real network change (P1);
+  "Checking the new map" duration (P3 R3); a full disk during install; a pack update confirmed during a trip.
+- [ ] §3 pack database memory with one and two packs (P3 R5).
+- [ ] **Mixed v1.1 and v2 fleet** (final review I2): on a v2 full bundle with pack segment lists loaded
+  (`[packs]` in hub.toml), a v1.1 phone and a v2 phone drive the same Georgia roads with "Share road speeds" on. The
+  v1.1 phone's traffic colors and route traffic keep working in every tile, including tiles where the hub lists
+  pack-only segments (they come with `way_id` 0 and `index` 0, which v1.1 ignores); the v2 phone shows both phones'
+  speeds. See also `bundle/VERIFY.md` (speeds from both apps count together).
 - [ ] P1: "Import a map file" opens the system file picker (SAF), imports a `.pnpack`, and MapLibre draws the
   imported `pmtiles://file://` map.
 - [ ] §8 installed app size recorded.
@@ -288,3 +324,11 @@ Before tagging 2.0.0 (and any later release):
   happened: it needs the repository on GitHub with Actions enabled, and its time and storage are the owner's to
   spend.
 - **The release key** for the APK (`android/README.md`, "Release key") and the device checks above.
+- **Two wording edits made by the stand-in** (P6 review C1 ruling; P6 re-review 2): spec §8.2's sentence on what the
+  hub sees (the map squares on screen go too, for their reports and traffic, without decoys) and §8.3 rule 3's
+  wording ("area, not route": route squares with decoys, viewport squares without). Both describe v1.1's behaviour
+  and loosen no rule, but the privacy rules are the owner's: please confirm or reword them.
+- **The pack public key in the bundles.** Replace the placeholder `bundle/hub-only/pack-public-key.json` with the
+  real pack public key (the same key as `PackKeys.kt`). Both bundles' setup read it (`bundle/hub-only/setup.sh`, and
+  `bundle/setup.sh` for the optional pack mirror and `[packs]`); with the placeholder, setup stops and names the
+  signing key.

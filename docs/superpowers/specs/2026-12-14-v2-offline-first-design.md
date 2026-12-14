@@ -435,6 +435,8 @@ Valhalla-mobile (6.1A), GitHub default host with signed catalog (6.2A), 25 km bu
 2. **Make the signing key** with `tools/pack-key.sh new`, keep it offline, and paste the public key line into the app. This handles a credential, so it is owner-only.
 3. **Publishing.** Publishing each pack release and the catalog makes OSM-derived databases public under the ODbL. The pipeline includes `LICENSE-DATA.txt` with the attribution and the source notice. Publishing, and any reading of what the ODbL requires, is yours. GitHub's terms on bandwidth for release assets are also yours to accept.
 4. **Optional:** whether the project should run its own mirror (it would cost hosting money).
+5. **Two wording edits by the stand-in** (P6): section 8.2's sentence on the viewport squares a hub sees, and section 8.3 rule 3's wording ("area, not route"). Both describe v1.1's behaviour and loosen no rule; please confirm or reword them.
+6. **The pack public key in the bundles:** replace the placeholder `bundle/hub-only/pack-public-key.json` with the real public key (both bundles' setup read it).
 
 ## 15. Builder-check answers (settled by the stand-in; marked as calls)
 
