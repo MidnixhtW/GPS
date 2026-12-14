@@ -21,7 +21,7 @@ The server side is software anyone can host, for their own city or region, in th
 
 - Walking, cycling, transit. (The routing engine supports them; they can come later.)
 - Social features, profiles, points, leaderboards, friends.
-- Offline map downloads. (Wanted later: it removes even map-tile requests.)
+- Offline map downloads. (Wanted later: it removes even map-tile requests.) (done in v2, see the v2 spec: `2026-12-14-v2-offline-first-design.md`)
 - Server-to-server federation (servers sharing reports with each other).
 - Languages other than English.
 

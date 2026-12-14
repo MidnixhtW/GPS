@@ -2,7 +2,8 @@
 
 The checks from spec §12 that can't run in the build container: valhalla-mobile's native library, androidTest, and
 real downloads, rendering and timing. Record each result with the device, Android version and date. Nothing here has
-been run on a device yet.
+been run on a device yet. The full list is at the end ("Every device check, in one list"), with the steps
+only the real owner can take.
 
 Run the device tests with `./gradlew :app:connectedDebugAndroidTest` (from `android/`) on an emulator or phone.
 
@@ -49,6 +50,15 @@ a trip leaving the pack with only a hub saved shows "This trip goes outside your
 
 Route time and peak memory (target under 4 s and under 300 MB). Atlanta to Chattanooga works (border buffer).
 
+Steps:
+
+1. Install the Georgia pack (Settings › Maps › Get maps, or import a `.pnpack` made with `tools/make-pnpack.sh`).
+2. Remove every server (Settings › Your servers) so routing can only be local.
+3. Search "Savannah", open the route preview, and time from the tap to the cards appearing (screen recording, or
+   `adb logcat` timestamps). Repeat three times; record the slowest.
+4. Peak memory: `adb shell dumpsys meminfo org.privatenav.app` right after the route appears (TOTAL PSS).
+5. Route Atlanta to Chattanooga, Tennessee: a route appears (the pack's 25 km buffer covers the border).
+
 | Device | Atlanta–Savannah time | Peak memory | Atlanta–Chattanooga | Date |
 |---|---|---|---|---|
 | | | | | |
@@ -87,6 +97,16 @@ Steps on each device:
 Renders in airplane mode with no network request; with the hub removed, `adb shell dumpsys netstats` shows no traffic
 for the app after the download.
 
+Steps:
+
+1. Install the Georgia pack, then remove every server.
+2. Note the app's uid (`adb shell dumpsys package org.privatenav.app | grep userId`) and its bytes in
+   `adb shell dumpsys netstats detail`.
+3. Turn on airplane mode, open the app, pan and zoom around Atlanta and Savannah for a minute, search, and start a
+   short trip.
+4. The map draws everywhere inside Georgia, the hatched edge reads "Outside your Georgia map", and the uid's bytes
+   in `dumpsys netstats` have not changed. Also check with Wi-Fi on (no airplane mode): still no change.
+
 | Device | Result | Date |
 |---|---|---|
 | | | |
@@ -97,6 +117,15 @@ Under 150 ms. "piedmont hospital", "123 peachtree st" and "hartsfield airport" f
 fixture pack, `LocalSearchDeviceTest` checks that the bundled SQLite loads, has FTS5, passes the install check and
 finds "South Ave" (it logs the time; the real target needs the Georgia pack).
 
+Steps:
+
+1. `./gradlew :app:connectedDebugAndroidTest --tests '*LocalSearchDeviceTest'` (fixture pack).
+2. With the Georgia pack and no server: type each query; the first result is Piedmont Atlanta Hospital, 123 Peachtree
+   St NE, and Hartsfield-Jackson Atlanta International Airport. Time from the last keystroke to results with a
+   screen recording (frame count); record the slowest of five.
+3. The note under the field reads "Searches stay on this phone." With a full server saved and a query with no local
+   result, one row "Search {server} instead" appears and nothing is sent until it is tapped.
+
 | Device | Times | Results | Date |
 |---|---|---|---|
 | | | | |
@@ -104,6 +133,20 @@ finds "South Ave" (it logs the time; the real target needs the Georgia pack).
 ## 7. Download resume and reuse
 
 A Georgia download over Wi-Fi resumes after airplane mode in the middle. An update reuses the unchanged files.
+
+Steps:
+
+1. Settings › Maps › Get maps: the disclosure sheet names the source before anything is fetched (check with a proxy
+   or `dumpsys netstats`: no bytes before "See the maps").
+2. Download Georgia over Wi-Fi. At about 40 %, turn on airplane mode: the card says the download stopped; the
+   notification shows it paused or waiting.
+3. Turn airplane mode off: it resumes from where it stopped (the progress doesn't go back to 0; the hosting side or
+   a proxy shows `Range` requests).
+4. On mobile data with "Wi-Fi only" on, "Download over Wi-Fi" waits; only "Download now, using mobile data" uses it.
+5. After a newer Georgia release: "Check for updates", then Update. Only the changed files are fetched (compare the
+   bytes received with the manifest's sizes); the old map stays usable until the new one passes its check.
+6. Kill the app mid-download and again during "Checking the new map": on restart the download goes on, and a map
+   that fails its check rolls back with "Update not installed".
 
 | Device | Resume | Reuse | Date |
 |---|---|---|---|
@@ -142,3 +185,75 @@ Record the size on a device (Settings › Apps) here:
 | Device | App size installed | Date |
 |---|---|---|
 | | | |
+
+## 9. v2 screens on a device (P6)
+
+Unit and Robolectric tests cover these screens' rules; a device is still needed for the real look, TalkBack and the
+system pieces (notifications, WorkManager, volume keys).
+
+1. **Fresh install, first run.** Welcome reads "Maps, search and directions run on this phone." Get your map lists
+   Georgia from the list built into the app with no network request (proxy or `dumpsys netstats`). Choosing it shows
+   the disclosure sheet; Back dismisses it and nothing is contacted. Download over Wi-Fi, allow location, then
+   Reports and traffic: "Not now" opens the map with no Report button, no traffic colors and no "Share road speeds".
+2. **No hub.** Map: the chip reads "Georgia map, on this phone" (TalkBack "Georgia map, on this phone. See what we
+   send."), no Report button. Driving: no Report button, no outside-the-area pill, volume-down twice and the headset
+   button only change the volume (no report, no tone). Settings shows "Reports and traffic: Add a hub" and no
+   "Share road speeds" or "Hands-free report" rows. Find along the route still lists fuel, charging and parking.
+3. **Add a hub** (Settings › Reports and traffic › a community hub). The chip adds the hub's name (TalkBack "…Hub:
+   {hub}. See what we send."), Report and traffic come back, and the hands-free keys work as in v1.1.
+4. **What We Send** in three states (no hub; hub; hub and full server) matches `docs/design/2026-12-14-app-ux-design.md`
+   §13 word for word, and the download row names the current source (GitHub, a custom host, or the hub).
+5. **Migration (v1.1 → 2.0.0).** Install the v1.1 APK, add a server, change some settings, then install 2.0.0 over
+   it. Saved servers and settings are kept, nothing new is contacted at start (proxy), and the map shows once:
+   "Maps can now run on this phone. Download the Georgia map so your searches and routes stay here." Not now hides
+   it for good; Get the map opens Settings › Maps with the disclosure sheet.
+6. **60-day notice.** With a Georgia map built more than 60 days ago (or the phone's date moved forward), the map shows
+   "Your Georgia map is from {month}." once for that map version; Check for updates opens Maps and starts the check
+   (sheet first if the source wasn't accepted).
+7. **Check automatically.** Off by default (`adb shell dumpsys jobscheduler | grep -A3 org.privatenav.app` lists no
+   periodic job). Turning it on for an undisclosed source shows the sheet first. Once on: one periodic job, every
+   30 days, unmetered network, battery not low. Turning it off removes it. Force a run with
+   `adb shell cmd jobscheduler run -f org.privatenav.app <job id>`: only the catalog is fetched, and a newer version
+   gives the notification "Georgia map update available"; nothing downloads.
+8. **TalkBack** on Get your map, the disclosure sheet, Maps (progress bar and its live status line), the download
+   notification's Pause and Cancel, the map chip, both notices and the new Settings row. Targets: 48 dp, driving 64 dp.
+
+| Device | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | Date |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | |
+
+## Every device check, in one list
+
+Before a 2.0.0 release, on at least one real phone (and the emulators named in §1):
+
+- [ ] §1 valhalla-mobile loads: arm64 and x86_64 emulators, a 16 KB page device, a real mid-range phone.
+- [ ] §2 `LocalRoutingDeviceTest` (fixture route within 5 %, probe, config) and a trip inside the pack with no request.
+- [ ] §3 Atlanta–Savannah under 4 s and 300 MB; Atlanta–Chattanooga routes.
+- [ ] §4 traffic probe mode per device, ETA change, shortcut edges.
+- [ ] §5 map offline in airplane mode, no bytes in `dumpsys netstats`.
+- [ ] §6 search under 150 ms, the three queries, `LocalSearchDeviceTest`.
+- [ ] §7 download resume, Wi-Fi only, update reuses files, kill and roll back.
+- [ ] §8 installed app size recorded.
+- [ ] §9 first run, no hub, add a hub, What We Send, migration from v1.1, 60-day notice, automatic checks, TalkBack.
+- [ ] v1 and v1.1 checks still to do (`android/README.md`, "Device checks still to do"): first launch without Play
+  Services, a real server route with voice and rerouting, voice ducking, TalkBack order while driving, sunlight and
+  night legibility, font scaling, the R8 release build at runtime, hands-free keys and the launcher shortcut, the
+  heads-up display, camera alerts, the Find sheet, and a network capture (PCAPdroid) showing only the chosen hosts
+  plus, during a download or update check, the chosen download source.
+
+## For the real owner (the stand-in can't do these)
+
+- **Privacy amendment (spec §8.1).** v2 contacts the map download source the user chose. The anti-goal "the only
+  network peer is the user's chosen server(s)" needs the owner's yes to the §8.1 wording before a release. The v1
+  design's Non-goals line says offline maps are done in v2; the anti-goal itself is unchanged until then.
+- **The pack signing key.** Run `tools/pack-key.sh new <folder outside every repo>` on your own computer, keep the
+  folder and passphrase offline, and paste the printed public key into `android/core/.../pack/PackKeys.kt` and the
+  hub's `[packs] public_keys`. Until then release builds install packs only from user-trusted keys
+  (`tools/README.md`).
+- **Publishing.** Publishing a pack release makes the map data public under the ODbL (attribution and share-alike,
+  spec §14.3) and uses GitHub release assets under GitHub's terms. Both are the owner's decision; CI only makes
+  drafts (`tools/README.md`, owner's steps).
+- **The first real CI run** of `.github/workflows/packs.yml` (a monthly Georgia build to a draft release) has not
+  happened: it needs the repository on GitHub with Actions enabled, and its time and storage are the owner's to
+  spend.
+- **The release key** for the APK (`android/README.md`, "Release key") and the device checks above.

@@ -6,6 +6,13 @@ serves reports by map tile, imports official incidents (WZDx work zones and
 511 Events API feeds such as Georgia's 511GA), and
 describes itself at `/.well-known/private-nav`. License: AGPL-3.0-only.
 
+**v2 (offline-first apps).** Phones with a map pack identify a road piece by
+its stable segment key (`POST /v1/speeds` with `{"segment": "<16 hex>"}`, see
+API notes). The hub learns those keys from the bundle's `segments.csv` (its
+`key` column) and, with `[packs]`, from the signed segment lists of the map
+packs, which it fetches and checks itself. The same hub runs inside the full
+server bundle and alone in the [hub-only server](../bundle/hub-only/README.md).
+
 ## Configure
 
 Copy `hub.example.toml` and edit it. Fields:

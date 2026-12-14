@@ -4,5 +4,5 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class VersionTest {
-    @Test fun versionIsSet() = assertEquals("0.1.0", CoreVersion.NAME)
+    @Test fun versionIsSet() = assertEquals("2.0.0", CoreVersion.NAME)
 }

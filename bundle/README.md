@@ -5,6 +5,16 @@ state: map tiles, routing with live traffic, search, and the hub (reports,
 speeds, official incidents). Built from OpenStreetMap data on your server, so
 no third-party map, routing or search service sees your users.
 
+**With app 2.0 (offline-first)** phones carry the state's map pack and route,
+search and draw the map on their own; this server then sees only their
+reports, votes and speeds while they stay inside their maps. The full bundle
+still serves everything for older apps, phones without a pack and trips outside
+the packs. If you only want reports and traffic, the much smaller
+[hub-only server](hub-only/README.md) is enough (256 MB RAM). The segment index
+now carries a stable segment key per road piece, so speeds from v2 phones (keys)
+and older phones (`(way_id, index)`) count together; `pack_mirror = true` serves
+a checked copy of the map packs (below).
+
 ## Setup as the host experiences it
 
 1. **Get a server** and point a domain name at it (an `A`/`AAAA` record).
@@ -117,6 +127,12 @@ search text, the map tiles a phone loads, and the anonymous reports and
 speeds the app sends. Nothing ties these to an account; there are no
 accounts.
 
+Phones with a map pack (app 2.0) send this server no routes, searches or map
+tiles for trips inside their maps: only reports, "still there?" votes, the
+zoom-12 squares around their route (plus random ones) for reports and traffic,
+and speeds. A route request reaches it only for a trip outside the phone's maps,
+and a search only when the user taps "Search {server} instead".
+
 What it keeps: reports and speeds, in the hub's database, for the short
 lifetimes set in the hub (see `hub/README.md`). No IP addresses, no routes,
 no searches, no tile requests.
@@ -182,7 +198,10 @@ at all, see `hub-only/README.md`.
   (`https://<domain>/segments/<map_data.version>`), so a new build gives new
   URLs. Each segment is
   `{"w": way_id, "i": index, "c": road_class, "g": polyline6}` in travel
-  direction. `(w, i)` is the segment identity for `POST /v1/speeds`.
+  direction, plus `"k"`, the stable segment key (16 hex characters, the same
+  in every build and in the map packs). v2 apps send `{"segment": k}` to
+  `POST /v1/speeds`; older apps send `(w, i)`, which is known only for this
+  build's own index.
 - Places: `<services.places>/12/<x>/<y>.json` (gzip available, 404 = none
   in that tile), versioned like segments. Each place is
   `{"k": kind, "lat", "lon", "n"?: name, "m"?: camera limit km/h, "s"?: sockets}`

@@ -1,7 +1,12 @@
 # Private Nav for Android
 
-The phone app: maps, search, routes, turn-by-turn directions, reports and traffic, all from the one
-server the user chooses. No Google Play Services, no analytics or crash reporting, no account.
+The phone app: maps, search, routes, turn-by-turn directions, reports and traffic. Since 2.0.0 it is
+offline-first: a downloaded map pack (one US state) draws the map, searches and routes on the phone, and a hub
+(any saved server) is optional, for hazard reports and live traffic only. A full v1 server still works for phones
+without a pack and trips outside the packs. No Google Play Services, no analytics or crash reporting, no account.
+
+Version 2.0.0 (`core/src/main/kotlin/org/privatenav/core/Version.kt`). Upgrading from 0.1.0 (v1.1) keeps saved
+servers and settings and contacts nothing new; a card on the map offers the map download once.
 
 ## Prerequisites
 
@@ -30,6 +35,42 @@ Release builds are shrunk with R8 (`app/proguard-rules.pro`) and split per ABI: 
 `armeabi-v7a`, `x86_64` and a universal APK. Version codes are `major*10000 + minor*100 + patch` (from
 `core/src/main/kotlin/org/privatenav/core/Version.kt`) times 10, plus 0 (universal), 1 (armeabi-v7a),
 2 (arm64-v8a) or 3 (x86_64).
+
+## Map packs
+
+- Format and keys: `packs/README.md` and spec `docs/superpowers/specs/2026-12-14-v2-offline-first-design.md`
+  §7.2. The app reads packs in `core/.../pack/` and installs them with `app/.../packs/PackManager.kt`
+  (WorkManager download, one pack at a time, Wi-Fi only by default, resumable, signature and hash checks, an
+  install check that rolls a bad update back).
+- Nothing contacts a download source before its disclosure sheet is accepted. Downloads use their own OkHttp
+  client that resolves only the source's hosts (`packHttpClient`); the source is GitHub by default, a custom
+  https mirror, or a hub's mirror. "Import a map file" (`.pnpack`, made with `tools/make-pnpack.sh`) needs no
+  network at all.
+- "Check automatically" is off by default. When on, `UpdateCheckWorker` runs every 30 days on unmetered Wi-Fi with
+  the battery not low, reads only the signed catalog, and offers an update in a notification; it never downloads.
+- First run lists the packs from a snapshot built into the app (`app/src/main/assets/packs-catalog.json`), so
+  choosing one contacts no one; the download reads the source's live catalog first. Refresh the snapshot with
+  `tools/update-catalog.sh <tag> --app-snapshot`.
+- Release builds trust only the key in `PackKeys.kt`. Until the owner's real key is pasted there (see
+  `tools/README.md`), a release build installs packs only from keys the user adds under Settings › Maps ›
+  Advanced › Trusted map keys.
+
+### Fixture pack
+
+`app/src/androidTest/assets/fixture-pack/` holds a tiny signed pack built from `bundle/tests/fixtures/sample.osm`
+by the real pipeline (`tools/make-fixture-pack.sh`, which needs `bundle/tests/.venv` and osmium-tool): the
+`.pnpack`, the public key that signed it (the private key is never written) and the server-mode route for the
+same trip. Unit tests build their own packs in memory (`core/src/testFixtures/.../FixturePacks.kt`).
+
+### Device tests
+
+```bash
+./gradlew :app:connectedDebugAndroidTest   # needs an emulator or phone
+```
+
+`LocalRoutingDeviceTest` (the native engine routes the fixture pack, the install probe, the traffic probe) and
+`LocalSearchDeviceTest` (bundled SQLite with FTS5). They and every other device-only check are listed with steps in
+`VERIFY-v2.md`; none has been run yet.
 
 ## Release key
 
@@ -77,10 +118,15 @@ later; APKs signed with this key and F-Droid's are not interchangeable updates o
   Vulkan.
 - At runtime every request goes through one OkHttp client whose DNS step refuses any host that is not one of
   the user's chosen servers (`core/.../net/HostAllowlist.kt`); MapLibre's tile and style loading uses the
-  same client.
+  same client. Pack downloads and update checks use a separate client limited to the chosen download source's
+  hosts, and only after its disclosure sheet.
+- With a pack and no hub the app makes no request after the download, except the update checks the user starts
+  or turned on (no Report button, traffic, speed sharing or hands-free report without a hub).
 - The app never logs locations, routes or server responses containing them.
 
 ## Device checks still to do
+
+The v2 checks, and this list, are collected with steps in `VERIFY-v2.md` ("Every device check, in one list").
 
 These can't run in CI or on this build machine (no emulator acceleration), so they need a real phone or an
 emulator before a release:
