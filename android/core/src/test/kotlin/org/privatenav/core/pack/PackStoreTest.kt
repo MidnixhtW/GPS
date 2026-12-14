@@ -122,6 +122,27 @@ class PackStoreTest {
         assertFalse(s.hasPrevious("georgia"))
     }
 
+    @Test fun aProbeMarkerOutlivesTheProcessUntilConfirmOrRollback() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        val p = s.current("georgia")!!
+        assertFalse(s.probeInterrupted(p))
+        s.beginProbe(p)
+        // A new process (the native probe killed the last one) sees it.
+        assertTrue(store().probeInterrupted(p))
+        s.confirm("georgia", routingBroken = true)
+        assertFalse(s.probeInterrupted(p))
+        s.commit("georgia", "2027-02-02", stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2))), sig)
+        val v2 = s.current("georgia")!!
+        s.beginProbe(v2)
+        s.rollback("georgia")
+        assertFalse(s.probeInterrupted(v2))
+        assertFalse(s.probeInterrupted(s.current("georgia")!!))
+        s.beginProbe(s.current("georgia")!!)
+        s.endProbe("georgia")
+        assertFalse(s.probeInterrupted(s.current("georgia")!!))
+    }
+
     @Test fun unconfirmedListsCommittedButUncheckedPacks() {
         val s = store()
         s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)

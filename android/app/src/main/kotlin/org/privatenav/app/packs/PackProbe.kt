@@ -29,7 +29,14 @@ object PackProbe {
         NO_ENGINE,
     }
 
-    suspend fun run(engines: EngineCache, pack: InstalledPack): Result {
+    suspend fun run(engines: EngineCache, pack: InstalledPack): Result = attempt(engines, pack, retry = true)
+
+    /**
+     * Valhalla's own answer decides (an error reply, no legs, or the actor refusing the config). Any other failure,
+     * such as an I/O error writing the engine's config, is tried once more before it counts: a failed probe on a first
+     * install turns directions off for that version.
+     */
+    private suspend fun attempt(engines: EngineCache, pack: InstalledPack, retry: Boolean): Result {
         val probe = pack.manifest.probe
         val reply = try {
             engines.use(pack) { e -> if (probe == null) null else e.route(request(probe.from, probe.to)) }
@@ -37,8 +44,10 @@ object PackProbe {
             throw e
         } catch (_: EngineUnavailableException) {
             return Result.NO_ENGINE
+        } catch (_: IllegalStateException) {
+            return Result.FAILED // valhalla-mobile: the actor couldn't be created on this config and these tiles
         } catch (_: Exception) {
-            return Result.FAILED
+            return if (retry) attempt(engines, pack, retry = false) else Result.FAILED
         } ?: return Result.OK
         return if (routed(reply)) Result.OK else Result.FAILED
     }

@@ -215,7 +215,21 @@ class PackManager(
      */
     suspend fun checkAndConfirm(pack: InstalledPack): Boolean = withContext(Dispatchers.IO) {
         val basic = try { check(pack) } catch (_: Exception) { false }
-        val routed = if (!basic) PackProbe.Result.FAILED else try { probe(pack) } catch (_: Exception) { PackProbe.Result.FAILED }
+        val routed = when {
+            !basic -> PackProbe.Result.FAILED
+            // The last process died inside this probe (a native crash): running it again would crash again.
+            store.probeInterrupted(pack) -> PackProbe.Result.FAILED
+            else -> {
+                store.beginProbe(pack)
+                try {
+                    probe(pack)
+                } catch (_: Exception) {
+                    PackProbe.Result.FAILED
+                } finally {
+                    store.endProbe(pack.id)
+                }
+            }
+        }
         // A probe that fails with a version to fall back to rolls back. With nothing to fall back to, the map and search
         // are kept and local routing is off for this version (it says so on route preview). An engine that can't load
         // on this phone is not the pack's fault.

@@ -149,6 +149,21 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         return current(id)!!
     }
 
+    /**
+     * Written just before the native probe route runs on [p] and removed after. Still there at the next start means the
+     * probe killed the process (a native crash no catch sees): it must not run again.
+     */
+    @Synchronized
+    fun beginProbe(p: InstalledPack) = ops.write(p.version.encodeToByteArray().inputStream(), File(packDir(p.id), PROBING))
+
+    @Synchronized
+    fun endProbe(id: String) {
+        File(packDir(id), PROBING).delete()
+    }
+
+    /** Whether a probe of this exact version started and never finished. */
+    fun probeInterrupted(p: InstalledPack): Boolean = pointer(p.id, PROBING) == p.version
+
     /** Whether a version to fall back to is kept (the current one is not confirmed yet). */
     fun hasPrevious(id: String): Boolean = pointer(id, PREVIOUS)?.let { File(packDir(id), it).isDirectory } == true
 
@@ -163,6 +178,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         else File(packDir(id), ROUTING_BROKEN).delete()
         File(packDir(id), UNCHECKED).delete()
         File(packDir(id), PREVIOUS_UNCHECKED).delete()
+        File(packDir(id), PROBING).delete()
         val prev = pointer(id, PREVIOUS) ?: return
         File(packDir(id), PREVIOUS).delete()
         if (prev != pointer(id, CURRENT)) File(packDir(id), prev).deleteRecursively()
@@ -181,6 +197,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         if (restored) writePointer(id, CURRENT, prev!!) else File(packDir(id), CURRENT).delete()
         File(packDir(id), PREVIOUS).delete()
         File(packDir(id), PREVIOUS_UNCHECKED).delete()
+        File(packDir(id), PROBING).delete()
         if (restoredUnchecked) ops.write(prev!!.encodeToByteArray().inputStream(), File(packDir(id), UNCHECKED)) else File(packDir(id), UNCHECKED).delete()
         if (failed != null && failed != prev) File(packDir(id), failed).deleteRecursively()
     }
@@ -270,6 +287,8 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         private const val PREVIOUS_UNCHECKED = "previous-unchecked"
         /** "<version>" whose probe route failed at install (see [confirm]). */
         private const val ROUTING_BROKEN = "routing-broken"
+        /** "<version>" whose probe route is running (see [beginProbe]). */
+        private const val PROBING = "probing"
         private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 3600 * 1000
         private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
         private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")

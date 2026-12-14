@@ -320,6 +320,44 @@ class PackManagerTest {
         assertEquals(0, probed)
     }
 
+    @Test fun aProbeThatKilledTheAppIsNeverRunAgainOnAFirstInstall() = runBlocking {
+        val p = org.privatenav.app.testing.installFixturePack(File(context.filesDir, "$name-packs"), fx, fx.pack())
+        // The last process died inside the native probe (a crash no catch can see).
+        manager.store.beginProbe(p)
+        var probed = 0
+        probe = { probed++; PackProbe.Result.OK }
+        manager.startUp()
+        assertEquals("not run again: that would crash again", 0, probed)
+        assertTrue(manager.store.current("georgia")!!.routingBroken)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+        assertFalse(manager.store.probeInterrupted(manager.store.current("georgia")!!))
+    }
+
+    @Test fun aProbeThatKilledTheAppRollsAnUpdateBack() = runBlocking {
+        val root = File(context.filesDir, "$name-packs")
+        org.privatenav.app.testing.installFixturePack(root, fx, fx.pack())
+        manager.store.confirm("georgia")
+        val v2 = org.privatenav.app.testing.installFixturePack(root, fx, fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1)))
+        manager.store.beginProbe(v2)
+        val probed = mutableListOf<String>()
+        probe = { probed += it.version; PackProbe.Result.OK }
+        manager.startUp()
+        assertTrue(probed.isEmpty())
+        assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
+        assertFalse(manager.store.current("georgia")!!.routingBroken)
+        assertTrue(manager.store.unconfirmed().isEmpty())
+    }
+
+    @Test fun theProbeMarkerIsSetWhileTheProbeRuns() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        accept()
+        var markedDuring = false
+        probe = { markedDuring = manager.store.probeInterrupted(it); PackProbe.Result.OK }
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        assertTrue(markedDuring)
+        assertFalse(manager.store.probeInterrupted(manager.store.current("georgia")!!))
+    }
+
     @Test fun backupRulesExcludePacks() {
         for (res in listOf(R.xml.backup_rules, R.xml.data_extraction_rules)) {
             val p: XmlResourceParser = context.resources.getXml(res)

@@ -62,4 +62,13 @@ class PackProbeTest {
         assertTrue("nothing to route", engine.inputs.isEmpty())
         assertEquals(PackProbe.Result.FAILED, PackProbe.run(EngineCache { throw IllegalStateException("bad config") }, bare))
     }
+
+    @Test fun aPassingHiccupIsTriedOnceMore() = runBlocking {
+        var opens = 0
+        val engine = Engine { ok }
+        // Writing the engine's config hit a passing I/O error the first time.
+        val cache = EngineCache { _ -> if (opens++ == 0) throw java.io.IOException("disk busy") else engine }
+        assertEquals(PackProbe.Result.OK, PackProbe.run(cache, pack))
+        assertEquals(2, opens)
+    }
 }
