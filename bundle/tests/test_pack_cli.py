@@ -62,3 +62,8 @@ def test_cli_help_lists_build():
     assert r.returncode == 0
     for flag in ("--definition", "--out", "--work", "--tiles-stub", "--version"):
         assert flag in r.stdout
+
+
+def test_fixture_by_name():
+    # The phase gate runs `build --definition fixture`: in a checkout that is the test fixture definition.
+    assert load("fixture") == load(str(FIX / "pack-fixture.toml"))
