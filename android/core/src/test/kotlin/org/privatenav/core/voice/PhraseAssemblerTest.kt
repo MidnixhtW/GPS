@@ -14,16 +14,16 @@ import org.privatenav.core.voice.CueModifier.RIGHT
 import java.io.File
 
 class PhraseAssemblerTest {
-    @Test fun turnLeftIn500Feet() = assertEquals(listOf("turn_left", "in_500_feet"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 150.0, Units.MILES))
-    @Test fun metric1Km() = assertEquals(listOf("keep_right", "in_1_kilometer"), PhraseAssembler.maneuver(ManeuverCue(FORK, RIGHT), 1_050.0, Units.KILOMETERS))
+    @Test fun in500FeetTurnLeft() = assertEquals(listOf("in_500_feet", "turn_left"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 150.0, Units.MILES))
+    @Test fun metric1Km() = assertEquals(listOf("in_1_kilometer", "keep_right"), PhraseAssembler.maneuver(ManeuverCue(FORK, RIGHT), 1_050.0, Units.KILOMETERS))
     // Far from any clip: never a bare "Turn right" (it would sound like "now"); the largest clip not past the turn.
-    @Test fun farFromClipUsesLargestClipBelow() = assertEquals(listOf("turn_right", "in_1_mile"), PhraseAssembler.maneuver(ManeuverCue(TURN, RIGHT), 2_600.0, Units.MILES))
-    @Test fun miles250m() = assertEquals(listOf("turn_left", "in_500_feet"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 250.0, Units.MILES))
-    @Test fun km700m() = assertEquals(listOf("turn_left", "in_500_meters"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 700.0, Units.KILOMETERS))
+    @Test fun farFromClipUsesLargestClipBelow() = assertEquals(listOf("in_1_mile", "turn_right"), PhraseAssembler.maneuver(ManeuverCue(TURN, RIGHT), 2_600.0, Units.MILES))
+    @Test fun miles250m() = assertEquals(listOf("in_500_feet", "turn_left"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 250.0, Units.MILES))
+    @Test fun km700m() = assertEquals(listOf("in_500_meters", "turn_left"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 700.0, Units.KILOMETERS))
     @Test fun nearTurnWithoutClipIsBare() = assertEquals(listOf("turn_left"), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 100.0, Units.MILES))
     @Test fun noClipBelowSaysNothing() = assertEquals(emptyList<String>(), PhraseAssembler.maneuver(ManeuverCue(TURN, LEFT), 125.0, Units.MILES))
     @Test fun nowIsManeuverOnly() = assertEquals(listOf("turn_right"), PhraseAssembler.maneuver(ManeuverCue(TURN, RIGHT), 30.0, Units.MILES))
-    @Test fun roundaboutThird() = assertEquals(listOf("roundabout_exit_3", "in_quarter_mile"), PhraseAssembler.maneuver(ManeuverCue(ROUNDABOUT, null, 3), 400.0, Units.MILES))
+    @Test fun roundaboutThird() = assertEquals(listOf("in_quarter_mile", "roundabout_exit_3"), PhraseAssembler.maneuver(ManeuverCue(ROUNDABOUT, null, 3), 400.0, Units.MILES))
     @Test fun roundaboutNinthSaysNothing() = assertEquals(emptyList<String>(), PhraseAssembler.maneuver(ManeuverCue(ROUNDABOUT, null, 9), 400.0, Units.MILES))
     @Test fun arriveAtStop() = assertEquals(listOf("arrived_at_stop"), PhraseAssembler.maneuver(ManeuverCue(ARRIVE, null, finalArrival = false), null, Units.MILES))
     @Test fun arriveNotSaidEarly() = assertEquals(emptyList<String>(), PhraseAssembler.maneuver(ManeuverCue(ARRIVE, null), 400.0, Units.MILES))

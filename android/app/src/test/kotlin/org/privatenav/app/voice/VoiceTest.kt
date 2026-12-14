@@ -50,7 +50,7 @@ class ClipInstructionObserverTest {
         var haptics = 0
         val o = ClipInstructionObserver(player, { ManeuverCue(CueManeuver.TURN, CueModifier.LEFT) }, { Units.MILES }, { mode }, onManeuver = { haptics++ })
         o.onSpokenInstructionTrigger(instruction())
-        assertEquals(listOf(listOf("turn_left", "in_500_feet")), player.played)
+        assertEquals(listOf(listOf("in_500_feet", "turn_left")), player.played)
         mode = VoiceMode.ALERTS_ONLY; o.onSpokenInstructionTrigger(instruction())
         mode = VoiceMode.OFF; o.onSpokenInstructionTrigger(instruction())
         assertEquals(1, player.played.size)

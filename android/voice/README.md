@@ -1,8 +1,9 @@
 # Voice clips
 
-The app speaks by playing short prerecorded clips back to back, for example `turn_left` then `in_500_feet`.
-The clips are bundled in the APK. **The app never calls ElevenLabs or any other speech service at runtime, and
-no voice audio is ever downloaded.** Playback is `app/src/main/kotlin/org/privatenav/app/voice/AssetClipPlayer.kt`.
+The app speaks by playing short prerecorded clips back to back, for example `in_500_feet` then `turn_left`
+("In five hundred feet, turn left."). The distance always comes first, because the distance clips are recorded
+ending on a comma. The clips are bundled in the APK. **The app never calls ElevenLabs or any other speech
+service at runtime, and no voice audio is ever downloaded.** Playback is `app/src/main/kotlin/org/privatenav/app/voice/AssetClipPlayer.kt`.
 
 ## Files
 
@@ -50,7 +51,7 @@ You need your own ElevenLabs account and API key. Generating audio spends credit
    ```
 
 3. Convert it with the ffmpeg command above to `app/src/main/assets/voice/en-us/turn_left.wav`.
-4. Listen to it next to its neighbours (for example `turn_left` then `in_500_feet`) and run `./gradlew test`.
+4. Listen to it next to its neighbours (for example `in_500_feet` then `turn_left`) and run `./gradlew test`.
 
 If you change a clip's wording, change `phrases.tsv` in the same commit. A new clip id goes in `clip-ids.txt`,
 `ClipIds.ALL` and every voice folder.
