@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import org.privatenav.app.ACTION_OPEN_MAPS
 import org.privatenav.app.MainActivity
 import org.privatenav.app.R
 
@@ -31,14 +32,16 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters, private val 
 
     private fun notify(names: List<String>) {
         val ctx = applicationContext
-        PackWorker.channel(ctx)
+        channel(ctx)
         val open = PendingIntent.getActivity(
-            ctx, NOTIFICATION_ID, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            ctx, NOTIFICATION_ID,
+            Intent(ACTION_OPEN_MAPS).setClass(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val title = if (names.size == 1) ctx.getString(R.string.update_notification_title, names.single())
         else ctx.getString(R.string.update_notification_title_many)
-        val n = NotificationCompat.Builder(ctx, PackWorker.CHANNEL)
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(title)
             .setContentText(ctx.getString(R.string.update_notification_text))
@@ -56,5 +59,17 @@ class UpdateCheckWorker(context: Context, params: WorkerParameters, private val 
     companion object {
         const val WORK = "pack-update-check"
         const val NOTIFICATION_ID = 4108
+
+        /** "Map updates": quiet, and apart from download progress so either can be turned off alone. */
+        const val CHANNEL = "map-updates"
+
+        fun channel(ctx: Context) {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) return
+            val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(CHANNEL) != null) return
+            nm.createNotificationChannel(
+                android.app.NotificationChannel(CHANNEL, ctx.getString(R.string.update_channel), NotificationManager.IMPORTANCE_LOW),
+            )
+        }
     }
 }

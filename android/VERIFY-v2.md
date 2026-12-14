@@ -217,7 +217,9 @@ system pieces (notifications, WorkManager, volume keys).
    periodic job). Turning it on for an undisclosed source shows the sheet first. Once on: one periodic job, every
    30 days, unmetered network, battery not low. Turning it off removes it. Force a run with
    `adb shell cmd jobscheduler run -f org.privatenav.app <job id>`: only the catalog is fetched, and a newer version
-   gives the notification "Georgia map update available"; nothing downloads.
+   gives the notification "Georgia map update available" on its own "Map updates" channel (not "Map downloads");
+   tapping it opens Settings › Maps (and does nothing over the driving screen); nothing downloads. Turning the
+   switch on does not check at once: the job's first run is 30 days later.
 8. **TalkBack** on Get your map, the disclosure sheet, Maps (progress bar and its live status line), the download
    notification's Pause and Cancel, the map chip, both notices and the new Settings row. Targets: 48 dp, driving 64 dp.
 

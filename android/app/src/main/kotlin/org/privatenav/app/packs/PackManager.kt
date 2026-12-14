@@ -119,6 +119,8 @@ class PackManager(
             if (on) {
                 val req = androidx.work.PeriodicWorkRequestBuilder<UpdateCheckWorker>(UPDATE_DAYS, java.util.concurrent.TimeUnit.DAYS)
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).setRequiresBatteryNotLow(true).build())
+                    // "Once every 30 days" (spec §6.6): the first check is a period away, not when the switch goes on.
+                    .setInitialDelay(UPDATE_DAYS, java.util.concurrent.TimeUnit.DAYS)
                     .build()
                 wm.enqueueUniquePeriodicWork(UpdateCheckWorker.WORK, androidx.work.ExistingPeriodicWorkPolicy.KEEP, req)
             } else {

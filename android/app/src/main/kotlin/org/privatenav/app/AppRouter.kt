@@ -63,6 +63,18 @@ class AppRouter(start: Screen, private val stores: EntryStores? = null) {
 
     fun replaceAll(s: Screen) = set(listOf(Entry(nextId++, s)))
 
+    /**
+     * Opens Settings › Maps (the "map update available" notification's tap). Only once first run is done (the stack
+     * starts at the map) and never over the driving screen. True when Maps is showing.
+     */
+    fun openMaps(): Boolean {
+        if (_entries.value.first().screen != Screen.Map || current == Screen.Navigating) return false
+        if (current == Screen.Maps) return true
+        if (current != Screen.Settings) go(Screen.Settings)
+        go(Screen.Maps)
+        return true
+    }
+
     private fun set(list: List<Entry>) {
         _entries.value = list
         _stack.value = list.map { it.screen }

@@ -654,6 +654,9 @@ class AppGraph(
     /** Set by a map notice's action: Settings › Maps starts "Get maps" / "Check for updates" when it opens. */
     @Volatile var checkMapsOnOpen: Boolean = false
 
+    /** Set by the "map update available" notification's tap; the activity opens Settings › Maps and clears it. */
+    val openMapsRequest = MutableStateFlow(false)
+
     /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
     val endedTrip = MutableStateFlow<List<Place>?>(null)
 

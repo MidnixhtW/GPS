@@ -316,6 +316,8 @@ class MapsScreenTest {
         assertEquals(NetworkType.UNMETERED, w.constraints.requiredNetworkType)
         assertTrue(w.constraints.requiresBatteryNotLow())
         assertEquals(30L * 86_400_000, w.periodicityInfo!!.repeatIntervalMillis)
+        // Spec §6.6: "once every 30 days"; the first check is a period away, not the moment the switch goes on.
+        assertEquals(30L * 86_400_000, w.initialDelayMillis)
         assertEquals("turning it on contacts no one", 0, web.requestCount)
         // Off cancels it.
         vm.setAutoUpdate(false)
@@ -371,6 +373,13 @@ class MapsScreenTest {
         val posted = org.robolectric.Shadows.shadowOf(nm).allNotifications
         assertEquals(1, posted.size)
         assertEquals("Georgia map update available", posted.single().extras.getString(android.app.Notification.EXTRA_TITLE))
+        // Its own quiet channel, apart from download progress; a tap opens Settings › Maps.
+        assertEquals(org.privatenav.app.packs.UpdateCheckWorker.CHANNEL, posted.single().channelId)
+        assertEquals("Map updates", nm.getNotificationChannel(org.privatenav.app.packs.UpdateCheckWorker.CHANNEL).name.toString())
+        assertEquals(android.app.NotificationManager.IMPORTANCE_LOW, nm.getNotificationChannel(org.privatenav.app.packs.UpdateCheckWorker.CHANNEL).importance)
+        val tap = org.robolectric.Shadows.shadowOf(posted.single().contentIntent).savedIntent
+        assertEquals(org.privatenav.app.ACTION_OPEN_MAPS, tap.action)
+        assertEquals(org.privatenav.app.MainActivity::class.java.name, tap.component?.className)
         assertEquals("2026-12-01", graph.packManager.registry.value.packs.single().version)
     }
 

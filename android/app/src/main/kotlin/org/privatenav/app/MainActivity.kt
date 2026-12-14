@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         handleShortcut(intent)
+        handleOpenMaps(intent)
     }
 
     /**
@@ -90,10 +91,21 @@ class MainActivity : ComponentActivity() {
         graph.shortcutReport()
     }
 
+    /** The "map update available" notification: open Settings › Maps once the screens are ready. */
+    private fun handleOpenMaps(intent: android.content.Intent?) {
+        if (intent?.action != ACTION_OPEN_MAPS) return
+        setIntent(android.content.Intent(intent).setAction(null))
+        if (intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        graph.openMapsRequest.value = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val graph = graph
-        if (savedInstanceState == null) handleShortcut(intent)
+        if (savedInstanceState == null) {
+            handleShortcut(intent)
+            handleOpenMaps(intent)
+        }
         // Once per process: resume queued map downloads, re-check a pack left unconfirmed, clean up leftovers.
         graph.startPacks()
         setContent {
@@ -107,6 +119,9 @@ class MainActivity : ComponentActivity() {
                 Surface(color = LocalPnPalette.current.surface, modifier = Modifier.fillMaxSize()) {
                     router?.let { r ->
                         val entries by r.entries.collectAsState()
+                        androidx.compose.runtime.LaunchedEffect(r) {
+                            graph.openMapsRequest.collect { if (it) { r.openMaps(); graph.openMapsRequest.value = false } }
+                        }
                         BackHandler(enabled = true) { if (!r.back()) finish() }
                         AppContent(graph, r, entries.last(), shell.stores)
                     } ?: Box(Modifier.fillMaxSize())
@@ -119,6 +134,9 @@ class MainActivity : ComponentActivity() {
 
 /** The launcher shortcut "Report hazard" ([ReportShortcut]). */
 const val ACTION_REPORT_HAZARD = "org.privatenav.app.action.REPORT_HAZARD"
+
+/** The "map update available" notification's tap: opens Settings › Maps. */
+const val ACTION_OPEN_MAPS = "org.privatenav.app.action.OPEN_MAPS"
 
 /** Day or night, re-evaluated every minute from the phone's clock and last GPS fix (never the network). */
 @Composable
