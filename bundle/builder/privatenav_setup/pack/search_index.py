@@ -332,3 +332,108 @@ def assign_cities(rows: list[Row], pbf: Path) -> None:
     for key, r in streets.items():
         r.ref = ";".join(refs.get(key, [])) or None
     rows[:] = out
+
+
+# --- search.sqlite writer (plan Task 29) ---
+
+ABBREVIATIONS: dict[str, str] = {
+    "st": "street", "rd": "road", "ave": "avenue", "av": "avenue", "blvd": "boulevard", "dr": "drive",
+    "ln": "lane", "hwy": "highway", "pkwy": "parkway", "fwy": "freeway", "expy": "expressway", "ct": "court",
+    "pl": "place", "sq": "square", "cir": "circle", "ter": "terrace", "trl": "trail", "xing": "crossing",
+    "n": "north", "s": "south", "e": "east", "w": "west",
+    "ne": "northeast", "nw": "northwest", "se": "southeast", "sw": "southwest",
+    "mt": "mount", "ft": "fort", "i": "interstate", "us": "us", "sr": "state route", "co": "county",
+}
+# Long → short for contracted forms; only single-word long forms, and "us" stays as it is.
+_CONTRACT = {v: k for k, v in ABBREVIATIONS.items() if v != k and " " not in v and k not in ("av",)}
+_MARKS = re.compile(r"[̀-ͯ]+")
+_SPLIT = re.compile(r"[^0-9a-z]+")
+_REF = re.compile(r"^([a-z]+)\s*([0-9]+[a-z]?)$")
+STATE_PREFIXES = {"ga", "sr", "al", "fl", "tn", "nc", "sc"}
+
+
+def _tokens(text: str) -> list[str]:
+    import unicodedata
+
+    plain = _MARKS.sub("", unicodedata.normalize("NFKD", text)).lower()
+    return [t for t in _SPLIT.split(plain) if t]
+
+
+def alt_forms(text: str) -> str:
+    """The text's expanded and contracted forms ("Peachtree St NE" → "peachtree street northeast peachtree st ne"),
+    lowercase and without diacritics, space-joined, each form once."""
+    toks = _tokens(text)
+    forms = []
+    for form in (" ".join(ABBREVIATIONS.get(t, t) for t in toks), " ".join(_CONTRACT.get(t, t) for t in toks)):
+        if form and form not in forms:
+            forms.append(form)
+    return " ".join(forms)
+
+
+def ref_forms(ref: str | None) -> str:
+    """Searchable forms of road numbers ("I 75" → "i75 i 75 interstate 75 interstate75"; "GA 78" → "ga78 ...
+    highway 78 highway78 hwy78 sr78 state route 78"), so "I-75", "i75", "Highway 78" and "hwy 78" find the road."""
+    out: list[str] = []
+    for part in (ref or "").split(";"):
+        m = _REF.match(" ".join(_tokens(part)))
+        if not m:
+            if part.strip():
+                out.append(" ".join(_tokens(part)))
+            continue
+        p, n = m.groups()
+        forms = [f"{p}{n}", f"{p} {n}"]
+        if p == "i":
+            forms += [f"interstate {n}", f"interstate{n}"]
+        elif p == "us" or p in STATE_PREFIXES:
+            forms += [f"highway {n}", f"highway{n}", f"hwy{n}"]
+            if p != "us":
+                forms += [f"sr{n}", f"state route {n}"]
+        elif p in ("cr", "co"):
+            forms += [f"county road {n}"]
+        out += [f for f in forms if f not in out]
+    return " ".join(out)
+
+
+def alt_for(row: Row) -> str:
+    parts = [alt_forms(row.name)]
+    if row.street and row.street != row.name:
+        parts.append(alt_forms(row.street))
+    parts.append(ref_forms(row.ref))
+    seen, out = set(), []
+    for p in parts:
+        if p and p not in seen:
+            seen.add(p)
+            out.append(p)
+    return " ".join(out)
+
+
+def write_search_db(rows: list[Row], path: Path, version: str) -> None:
+    """search.sqlite from packs/schema/search.sql: entries (with alt), the abbreviation table, the FTS index rebuilt
+    and optimized, then VACUUM. Rollback-journal mode, so the phone can open it read-only."""
+    import sqlite3
+
+    from . import schema
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    con = sqlite3.connect(tmp)
+    try:
+        con.execute("PRAGMA journal_mode=DELETE")
+        con.executescript(schema.sql("search"))
+        con.executemany("INSERT INTO meta(k, v) VALUES (?, ?)", [("format", "1"), ("version", version)])
+        con.executemany(
+            "INSERT INTO entries(id, name, housenumber, street, city, kind, category, lat, lon, weight, alt) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            [(i, r.name, r.housenumber, r.street, r.city, r.kind, r.category, r.lat, r.lon, r.weight, alt_for(r) or None)
+             for i, r in enumerate(rows, start=1)],
+        )
+        con.executemany("INSERT INTO abbreviations(short, long) VALUES (?, ?)", sorted(ABBREVIATIONS.items()))
+        con.execute("INSERT INTO entries_fts(entries_fts) VALUES('rebuild')")
+        con.execute("INSERT INTO entries_fts(entries_fts) VALUES('optimize')")
+        con.commit()
+        con.execute("VACUUM")
+    finally:
+        con.close()
+    tmp.replace(path)

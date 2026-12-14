@@ -12,8 +12,9 @@ import kotlin.math.ln
 /**
  * Search in every installed pack's search.sqlite (spec §7.6). Nothing leaves the phone: [near], the phone's position,
  * is used only to rank results here. The top 200 FTS candidates of each pack are rescored as
- * `bm25 + KIND_WEIGHT + DISTANCE_WEIGHT · ln(1 + km)`, lower is better (plus [HOUSE_NUMBER_WEIGHT] for an address
- * whose typed house number matched).
+ * `bm25 + KIND_WEIGHT + DISTANCE_WEIGHT · ln(1 + km) − WEIGHT_FACTOR · weight`, lower is better (plus
+ * [HOUSE_NUMBER_WEIGHT] for an address whose typed house number matched). `weight` (0 to 1) is the pipeline's place
+ * weight from type and population, so a large city can outrank a nearer hamlet of the same name (P3 review M8).
  */
 class LocalSearch(
     private val dbs: () -> List<PackDb>,
@@ -85,8 +86,9 @@ class LocalSearch(
                 val km = near?.let { Geo.distanceM(it, at) / 1000.0 } ?: 0.0
                 // The filter above leaves only addresses whose number was typed: they come before the bare street.
                 val house = if (kind == "address" && numbers.isNotEmpty()) HOUSE_NUMBER_WEIGHT else 0.0
-                val score = st.getDouble(9) + (KIND_WEIGHT[kind] ?: 0.0) + house + DISTANCE_WEIGHT * ln(1 + km)
-                val weight = if (st.isNull(8)) 0.0 else st.getDouble(8)
+                val weight = if (st.isNull(8)) 0.0 else st.getDouble(8).coerceIn(0.0, 1.0)
+                val score = st.getDouble(9) + (KIND_WEIGHT[kind] ?: 0.0) + house + DISTANCE_WEIGHT * ln(1 + km) -
+                    WEIGHT_FACTOR * weight
                 Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight)
             }
         }.filterNotNull()
@@ -109,19 +111,26 @@ class LocalSearch(
         val KIND_WEIGHT: Map<String, Double> = mapOf("place" to -2.0, "poi" to -1.0, "address" to -0.5, "street" to 0.0)
         const val DISTANCE_WEIGHT = 0.8
 
+        /** How much a row's weight (0 to 1, places only) lowers its score. */
+        const val WEIGHT_FACTOR = 2.0
+
         /** Added for an address whose house number was typed (and matched), so "123 Peachtree St" is that house. */
         const val HOUSE_NUMBER_WEIGHT = -2.0
         private const val CANDIDATES = 200
         private const val SAME_PLACE_M = 100.0
 
         /**
-         * "{housenumber} {street}, {city}" for addresses, the city alone for places (their kind when the place is its
+         * "{housenumber} {street}, {city}" for addresses (the city alone when the name already is "{housenumber}
+         * {street}", as the pipeline names plain addresses), the city alone for places (their kind when the place is its
          * own city), "{category}, {city}" otherwise ("Street" when a street has no category). Missing parts are left
          * out; null when nothing is left.
          */
         fun detail(name: String, kind: String, housenumber: String?, street: String?, city: String?, category: String?): String? {
             val parts = when (kind) {
-                "address" -> listOf(listOfNotNull(housenumber, street).joinToString(" ").ifEmpty { null }, city)
+                "address" -> {
+                    val line = listOfNotNull(housenumber, street).joinToString(" ").ifEmpty { null }
+                    listOf(line?.takeUnless { it.equals(name.trim(), ignoreCase = true) }, city)
+                }
                 "place" -> listOf(if (city == null || city.equals(name, ignoreCase = true)) category else city)
                 // The mockup's street rows read "Street, Atlanta"; the pipeline may leave their category empty.
                 "street" -> listOf(category ?: "Street", city)

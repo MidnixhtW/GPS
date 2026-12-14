@@ -15,7 +15,8 @@ object PackDbCheck {
             "SELECT k, v FROM meta LIMIT 1",
             "SELECT id, name, housenumber, street, city, kind, category, lat, lon, weight, alt FROM entries LIMIT 1",
             "SELECT short, long FROM abbreviations LIMIT 1",
-            "SELECT rowid, bm25(entries_fts, 10, 4, 2, 3) FROM entries_fts WHERE entries_fts MATCH '\"a\"*' LIMIT 1",
+            // Two letters: read through the 2-letter prefix index (a one-letter prefix scans every term; P3 R2).
+            "SELECT rowid, bm25(entries_fts, 10, 4, 2, 3) FROM entries_fts WHERE entries_fts MATCH '\"aa\"*' LIMIT 1",
         ),
         "data" to listOf(
             "SELECT k, v FROM meta LIMIT 1",

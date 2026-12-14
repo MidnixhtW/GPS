@@ -45,9 +45,11 @@ class LocalSearchTest {
         val s = search(db())
         val nearAtlanta = s.search("123 peachtree st", ATLANTA).first()
         assertEquals("123 Peachtree St NE", nearAtlanta.name)
-        assertEquals("123 Peachtree St NE, Atlanta", nearAtlanta.detail)
+        // An address named by its number and street doesn't repeat them under the name (P4 ruling).
+        assertEquals("Atlanta", nearAtlanta.detail)
         val nearSavannah = s.search("123 peachtree st", SAVANNAH).first()
-        assertEquals("123 Peachtree St, Savannah", nearSavannah.detail)
+        assertEquals("123 Peachtree St", nearSavannah.name)
+        assertEquals("Savannah", nearSavannah.detail)
     }
 
     @Test fun houseNumberFilters() {
@@ -86,6 +88,41 @@ class LocalSearchTest {
         assertEquals(1, both.count { it.name == "Piedmont Hospital" })
     }
 
+    // P3 review M6: road numbers. The pipeline writes "i75", "highway78" and the like into alt (search_index.ref_forms).
+    @Test fun roadNumbersFindTheRoad() {
+        val rows = SearchFixtures.GEORGIA + listOf(
+            Row("I-75", "street", 33.80, -84.40, city = "Atlanta", street = "I-75", alt = "i 75 i75 interstate 75 interstate75"),
+            Row("I-85", "street", 33.80, -84.38, city = "Atlanta", street = "I-85", alt = "i 85 i85 interstate 85 interstate85"),
+            Row(
+                "Stone Mountain Fwy", "street", 33.81, -84.25, city = "Atlanta", street = "Stone Mountain Fwy",
+                alt = "stone mountain freeway us78 us 78 highway 78 highway78 hwy78",
+            ),
+            Row(
+                "Lawrenceville Hwy", "street", 33.82, -84.25, city = "Atlanta", street = "Lawrenceville Hwy",
+                alt = "lawrenceville highway us29 us 29 highway 29 highway29 hwy29",
+            ),
+        )
+        val s = search(db(rows))
+        assertEquals("I-75", s.search("I-75", ATLANTA).first().name)
+        assertEquals("I-85", s.search("i 85", ATLANTA).first().name)
+        assertEquals("I-75", s.search("i75", ATLANTA).first().name)
+        assertEquals("Stone Mountain Fwy", s.search("Highway 78", ATLANTA).first().name)
+        assertEquals("Stone Mountain Fwy", s.search("hwy 78", ATLANTA).first().name)
+        assertEquals("Lawrenceville Hwy", s.search("US 29", ATLANTA).first().name)
+    }
+
+    // P3 review M8: weight (place type and population) is part of the score, so a large city can outrank a nearer
+    // small place of the same name; distance still wins when the small place is close.
+    @Test fun weightLiftsALargeCity() {
+        val rows = listOf(
+            Row("Athens", "place", 33.9519, -83.3576, city = "Athens", category = "City", weight = 0.95),
+            Row("Athens", "place", 33.55, -84.15, city = "Athens", category = "Hamlet", weight = 0.15),
+        )
+        val s = search(db(rows))
+        assertEquals("City", s.search("athens", ATLANTA).first().detail) // the hamlet is ~45 km nearer, the city wins
+        assertEquals("Hamlet", s.search("athens", LatLng(33.56, -84.15)).first().detail) // a kilometre away: the hamlet
+    }
+
     @Test fun noResultsIsEmpty() {
         val s = search(db())
         assertTrue(s.search("zzzzqx", ATLANTA).isEmpty())
@@ -97,7 +134,10 @@ class LocalSearchTest {
 
     @Test fun detailFormats() {
         val s = search(db())
-        assertEquals("123 Peachtree St NE, Atlanta", s.search("123 peachtree st ne", ATLANTA).first().detail)
+        assertEquals("Atlanta", s.search("123 peachtree st ne", ATLANTA).first().detail)
+        // A named building keeps its address beside its name.
+        assertEquals("300 Mid St, Atlanta", LocalSearch.detail("Grid Tower", "address", "300", "Mid St", "Atlanta", null))
+        assertEquals("Atlanta", LocalSearch.detail("300 mid st", "address", "300", "Mid St", "Atlanta", null))
         assertEquals("Hospital, Atlanta", s.search("piedmont hospital", ATLANTA).first().detail)
         assertEquals("Atlanta", s.search("buckhead", ATLANTA).first().detail)
         // A place that is its own city shows its kind, not its name again.

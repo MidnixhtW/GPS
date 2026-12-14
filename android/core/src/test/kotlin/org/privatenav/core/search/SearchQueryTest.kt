@@ -42,6 +42,19 @@ class SearchQueryTest {
         assertEquals("\"\uD840\uDC00\"", SearchQuery.match(ParsedQuery(listOf("\uD840\uDC00"), emptyList()), emptyMap()))
     }
 
+    // P3 review M6: a word followed by a number also matches them written together ("highway78", "i75"), which the
+    // pipeline writes into alt; the number still filters house numbers.
+    @Test fun roadNumbersJoinTheWordBefore() {
+        val q = SearchQuery.parse("Highway 78")
+        assertEquals(listOf("78"), q.numbers)
+        assertEquals("(\"highway\"* OR \"highway78\"*)", SearchQuery.match(q, abbr))
+        assertEquals("(\"i\" OR \"interstate\"* OR \"i75\"*)", SearchQuery.match(SearchQuery.parse("I-75"), mapOf("i" to "interstate")))
+        assertEquals("(\"hwy\"* OR \"highway\"* OR \"hwy78\"*) AND \"decatur\"*", SearchQuery.match(SearchQuery.parse("hwy 78 decatur"), mapOf("hwy" to "highway")))
+        // A house number before the street joins nothing.
+        assertEquals("\"peachtree\"* AND (\"st\"* OR \"street\"*)", SearchQuery.match(SearchQuery.parse("123 Peachtree St"), abbr))
+        assertEquals(listOf("i75"), SearchQuery.parse("I 75").joined.values.toList())
+    }
+
     @Test fun ftsOperatorsAreEscaped() {
         val db = PackDb.createForTest(tmp.newFile("s.sqlite"), schema())
         db.exec("INSERT INTO entries(id, name, street, city, alt, kind) VALUES (1, 'near a b', 'and', 'quoted', 'x', 'poi')")
