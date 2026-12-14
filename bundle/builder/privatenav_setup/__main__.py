@@ -88,17 +88,24 @@ def load_or_make_build_info(cfg, data: Path) -> dict:
 
 
 def stage_routing(cfg, data: Path) -> None:
-    """Routing graph, traffic file, build facts, segment index and tiles."""
+    """Routing graph, traffic file, build facts, segment index and tiles, place tiles."""
+    from .places import extract_places, write_place_tiles
     from .routing import build_routing
     from .segment_index import build_segments, write_csv, write_tiles
 
     config = build_routing(data / "extract.osm.pbf", data)
     bi = build_info(cfg.state, data / "extract.osm.pbf", datetime.now(UTC))
+    # Whether the place tiles of this build hold cameras (finalize reads it).
+    bi["cameras"] = cfg.camera_alerts
     _write(data / "build.json", json.dumps(bi, indent=2) + "\n")
     segments = build_segments(config)
     write_csv(segments, data / "segments.csv", bi["version"])
     tiles = write_tiles(segments, data / "www", bi["version"])
     print(f"{len(segments)} road segments, {tiles} segment tiles, version {bi['version']}")
+    places = extract_places(data / "extract.osm.pbf", cameras=cfg.camera_alerts)
+    place_tiles = write_place_tiles(places, data / "www", bi["version"])
+    cameras = "with" if cfg.camera_alerts else "without"
+    print(f"{len(places)} places ({cameras} cameras), {place_tiles} place tiles")
 
 
 def _bounds_rings(pbf: Path) -> list:
@@ -133,7 +140,9 @@ def stage_finalize(cfg, data: Path) -> None:
     rings = parse_poly(poly.read_text()) if poly.exists() else _bounds_rings(data / "extract.osm.pbf")
     coverage = coverage_geojson(rings)
     # hub.toml holds the feed API key: root and the hub's group only.
-    _write_private(data / "hub" / "hub.toml", hub_toml(cfg, coverage, bi["version"]), HUB_UID)
+    _write_private(data / "hub" / "hub.toml", hub_toml(cfg, coverage, bi["version"], bi.get("cameras", False)), HUB_UID)
+    if cfg.camera_alerts and not bi.get("cameras", False):
+        print("camera_alerts is on, but this map was built without cameras: run ./setup.sh --refresh")
     _write(data / "bundle.env", caddy_env(cfg))
     traffic = data / "valhalla" / "traffic.tar"
     # The hub (non-root) writes live speeds into this file in place.

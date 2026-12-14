@@ -29,6 +29,9 @@ class BundleConfig:
     feeds: list[dict] = field(default_factory=list)
     # Optional Java heap sizes: tiles_heap, photon_heap, photon_import_heap.
     memory: dict[str, str] = field(default_factory=dict)
+    # Speed and red-light cameras in the place tiles. Off unless the host says
+    # warning of cameras is legal where the server covers.
+    camera_alerts: bool = False
 
 
 MEMORY_KEYS = ("tiles_heap", "photon_heap", "photon_import_heap")
@@ -143,7 +146,11 @@ def load_bundle_config(path: Path) -> BundleConfig:
     extract_url = _text(data, "extract_url", False)
     if extract_url and not extract_url.startswith("https://"):
         raise ConfigError("extract_url: must start with https://")
+    camera_alerts = data.get("camera_alerts", False)
+    if not isinstance(camera_alerts, bool):
+        raise ConfigError("camera_alerts: must be true or false")
     return BundleConfig(
+        camera_alerts=camera_alerts,
         state=state,
         domain=domain,
         name=name,

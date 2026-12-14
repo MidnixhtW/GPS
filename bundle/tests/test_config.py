@@ -154,3 +154,18 @@ def test_extract_url_override(tmp_path):
         "md5": "https://mirror.example/ga.osm.pbf.md5",
         "poly": None,
     }
+
+
+def test_camera_alerts_default_false(tmp_path):
+    assert load_bundle_config(FIX / "private-nav.toml").camera_alerts is False
+
+
+@pytest.mark.parametrize("value, ok", [("true", True), ("false", False), ('"yes"', None), ("1", None)])
+def test_camera_alerts_must_be_bool(tmp_path, value, ok):
+    p = tmp_path / "private-nav.toml"
+    p.write_text((FIX / "private-nav.toml").read_text().replace("[[feeds]]", f"camera_alerts = {value}\n\n[[feeds]]", 1))
+    if ok is None:
+        with pytest.raises(ConfigError, match="camera_alerts"):
+            load_bundle_config(p)
+    else:
+        assert load_bundle_config(p).camera_alerts is ok

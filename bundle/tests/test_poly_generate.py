@@ -48,7 +48,9 @@ def test_hub_toml_round_trips():
         "search": "https://nav.example.org/search",
         "tiles": "https://nav.example.org/tiles/style.json",
         "segments": "https://nav.example.org/segments/georgia-202612140600",
+        "places": "https://nav.example.org/places/georgia-202612140600",
     }
+    assert t["camera_alerts"] is False
     assert t["traffic"] == {"segments": "/data/segments.csv", "file": "/data/valhalla/traffic.tar"}
     assert t["map"] == {"build_info": "/data/build.json"}
     assert t["feeds"][0]["api_key"] == "test-key"
@@ -148,3 +150,12 @@ def test_cli_prepare_bad_config_fails(tmp_path, capsys):
     assert main(["prepare", "--config", str(p), "--data", str(tmp_path / "data")]) != 0
     assert "georgia" in capsys.readouterr().err
     assert not (tmp_path / "data" / "urls.json").exists()
+
+
+def test_hub_toml_camera_flag_needs_config_and_built_cameras():
+    cfg = load_bundle_config(FIX / "private-nav.toml")
+    assert tomllib.loads(hub_toml(cfg, coverage(), "v", cameras_built=True))["camera_alerts"] is False
+    cfg.camera_alerts = True
+    # Turned on after the map was built without cameras: the app must not offer alerts that never fire.
+    assert tomllib.loads(hub_toml(cfg, coverage(), "v", cameras_built=False))["camera_alerts"] is False
+    assert tomllib.loads(hub_toml(cfg, coverage(), "v", cameras_built=True))["camera_alerts"] is True

@@ -26,6 +26,13 @@ name = "Georgia Private Nav"
 # photon_heap = "2g"
 # photon_import_heap = "4g"
 
+# Speed and red-light camera alerts. Warning drivers of fixed cameras is
+# illegal or restricted in some places (for example Germany, France and
+# Switzerland). Set this to true only if it is legal everywhere your server
+# covers. When false, setup leaves cameras out of the map data and the app
+# doesn't offer camera alerts. Changing it needs ./setup.sh --refresh.
+camera_alerts = false
+
 # Official incident feeds. Georgia's 511GA needs a free developer key from
 # https://511ga.org (you accept their developer terms when you register).
 # Replace the api_key text with your key (setup refuses the example text),

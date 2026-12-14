@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic data written for the Private Nav project: invented places near Atlanta. Not OpenStreetMap data. -->
+<osm version="0.6" generator="private-nav-fixture">
+  <node id="201" version="1" lat="33.751234567" lon="-84.389876543">
+    <tag k="amenity" v="fuel"/>
+    <tag k="brand" v="Peach Fuel"/>
+  </node>
+  <node id="202" version="1" lat="33.7560" lon="-84.3810">
+    <tag k="amenity" v="charging_station"/>
+    <tag k="name" v="Mid St Chargers"/>
+    <tag k="socket:type2" v="4"/>
+    <tag k="socket:type2_combo" v="2"/>
+    <tag k="socket:chademo" v="no"/>
+  </node>
+  <node id="203" version="1" lat="33.7590" lon="-84.3895">
+    <tag k="amenity" v="parking"/>
+    <tag k="access" v="private"/>
+  </node>
+  <node id="204" version="1" lat="33.7505" lon="-84.3860">
+    <tag k="highway" v="speed_camera"/>
+    <tag k="maxspeed" v="50"/>
+  </node>
+  <node id="205" version="1" lat="33.7550" lon="-84.3852"/>
+  <node id="206" version="1" lat="33.7551" lon="-84.3849"/>
+  <node id="211" version="1" lat="33.7570" lon="-84.3870"/>
+  <node id="212" version="1" lat="33.7570" lon="-84.3860"/>
+  <node id="213" version="1" lat="33.7580" lon="-84.3860"/>
+  <node id="214" version="1" lat="33.7580" lon="-84.3870"/>
+  <node id="207" version="1" lat="33.7502" lon="-84.3830">
+    <tag k="highway" v="speed_camera"/>
+    <tag k="maxspeed" v="35 mph"/>
+  </node>
+  <way id="300" version="1">
+    <nd ref="211"/>
+    <nd ref="212"/>
+    <nd ref="213"/>
+    <nd ref="214"/>
+    <nd ref="211"/>
+    <tag k="amenity" v="parking"/>
+    <tag k="name" v="Grid Lot"/>
+  </way>
+  <relation id="400" version="1">
+    <member type="node" ref="205" role="device"/>
+    <member type="node" ref="206" role="to"/>
+    <tag k="type" v="enforcement"/>
+    <tag k="enforcement" v="traffic_signals"/>
+  </relation>
+</osm>

@@ -119,6 +119,10 @@ def caddy(tmp_path):
     (seg / "1639.json").write_text('{"plain": true}')
     import gzip
     (seg / "1639.json.gz").write_bytes(gzip.compress(b'{"gzipped": true}'))
+    places = www / "places/sample-1/12/1087"
+    places.mkdir(parents=True)
+    (places / "1639.json").write_text('{"places": "plain"}')
+    (places / "1639.json.gz").write_bytes(gzip.compress(b'{"places": "gzipped"}'))
     (tmp_path / "secret.txt").write_text("outside the web root")
     port = free_port()
     env = {
@@ -165,6 +169,12 @@ def test_routes(caddy):
     rr = get("/tiles/sample.pmtiles", headers={"Range": "bytes=0-99"})
     assert rr.status == 206 and len(rr.body) == 100
     assert json.loads(get("/tiles/style.json").body) == {"version": 8}
+
+
+def test_places_served_precompressed(caddy):
+    r = caddy.get("/places/sample-1/12/1087/1639.json", headers={"Accept-Encoding": "gzip"})
+    assert r.status == 200 and r.headers.get("Content-Encoding") == "gzip"
+    assert json.loads(caddy.get("/places/sample-1/12/1087/1639.json").body) == {"places": "plain"}
 
 
 def test_segments_precompressed(caddy):

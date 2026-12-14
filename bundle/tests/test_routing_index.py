@@ -115,3 +115,31 @@ def test_cli_routing_stage(tmp_path, sample_pbf):
     assert (data / "segments.csv").read_text().startswith(f"# version={bi['version']}\n")
     assert list((data / "www/segments" / bi["version"] / "12").rglob("*.json.gz"))
     assert (data / "valhalla/traffic.tar").exists()
+
+
+def test_cli_routing_stage_writes_place_tiles(tmp_path):
+    """The routing stage also writes place tiles; cameras stay out unless the config allows them."""
+    import osmium
+    from conftest import FIX
+    from privatenav_setup.__main__ import main
+
+    data = tmp_path / "data"
+    data.mkdir()
+    import xml.etree.ElementTree as ET
+
+    roots = [ET.parse(FIX / f).getroot() for f in ("sample.osm", "places.osm")]
+    order = {"node": 0, "way": 1, "relation": 2}
+    merged = ET.Element("osm", version="0.6")
+    merged.extend(sorted((e for r in roots for e in r), key=lambda e: (order[e.tag], int(e.get("id")))))
+    osm = tmp_path / "merged.osm"
+    ET.ElementTree(merged).write(osm, encoding="utf-8", xml_declaration=True)
+    with osmium.SimpleWriter(str(data / "extract.osm.pbf")) as w:
+        for o in osmium.FileProcessor(str(osm)):
+            w.add(o)
+    assert main(["routing", "--config", str(FIX / "private-nav.toml"), "--data", str(data)]) == 0
+    version = json.loads((data / "build.json").read_text())["version"]
+    files = list((data / "www/places" / version / "12").rglob("*.json"))
+    kinds = {p["k"] for f in files for p in json.loads(f.read_text())["places"]}
+    assert kinds == {"fuel", "charging", "parking"}
+    assert all(f.with_suffix(".json.gz").exists() for f in files)
+    assert json.loads((data / "build.json").read_text())["cameras"] is False

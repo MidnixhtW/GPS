@@ -56,7 +56,7 @@ default `1500m`) and `photon_import_heap` (search index build, default
 |---|---|---|
 | `prepare` | Checks `private-nav.toml`, works out the download URLs | nothing |
 | `download` | Fetches the state extract and its boundary, checks the MD5 | `download.geofabrik.de` (`<state>-latest.osm.pbf`, `.md5`, `.poly`), or your `extract_url` |
-| `routing` | Valhalla routing graph, the live-traffic file, segment index and segment tiles | nothing |
+| `routing` | Valhalla routing graph, the live-traffic file, segment index and segment tiles, place tiles | nothing |
 | `tiles` | Map tiles (`<state>.pmtiles`) with Planetiler and the Protomaps profile | Natural Earth and OSM water/land polygons (Planetiler `--download`); Maven Central and the basemaps source when the image is built |
 | `www` | Map style, fonts and sprites | `github.com/protomaps/basemaps-assets` at a pinned commit, checked against a SHA-256 tree hash |
 | `search` | Starts a temporary Nominatim, imports the extract, builds the Photon search index, then deletes Nominatim and its database | nothing (Docker images only) |
@@ -150,12 +150,13 @@ Only Caddy publishes ports. Router, Photon and the hub are reachable only
 through Caddy, and only these paths: `/.well-known/private-nav`, `/v1/*`,
 `/status`, `/status.json` (hub); `/routing/route` (Valhalla's route action,
 nothing else); `/search/api` and `/search/reverse` (Photon); static
-`/tiles/*` and `/segments/*`. Everything else is a 404.
+`/tiles/*`, `/segments/*` and `/places/*`. Everything else is a 404.
 
 ## Contract for the app (Plan 3)
 
 - Server info: `GET /.well-known/private-nav` gives the service URLs
-  (`routing`, `search`, `tiles`, `segments`) and `map_data.version`.
+  (`routing`, `search`, `tiles`, `segments`, `places`), `map_data.version`
+  and `features.camera_alerts`.
 - Routing: `POST /routing/route` with Valhalla's JSON. Send
   `"date_time": {"type": 0}` so live speeds apply. Send closures as
   `exclude_polygons`.
@@ -165,6 +166,13 @@ nothing else); `/search/api` and `/search/reverse` (Photon); static
   URLs. Each segment is
   `{"w": way_id, "i": index, "c": road_class, "g": polyline6}` in travel
   direction. `(w, i)` is the segment identity for `POST /v1/speeds`.
+- Places: `<services.places>/12/<x>/<y>.json` (gzip available, 404 = none
+  in that tile), versioned like segments. Each place is
+  `{"k": kind, "lat", "lon", "n"?: name, "m"?: camera limit km/h, "s"?: sockets}`
+  with kind `fuel`, `charging`, `parking`, `speed_camera` or
+  `red_light_camera`. Cameras are written only with `camera_alerts = true`.
+  The app fetches these with the same tile plan as reports (route tiles plus
+  decoys), never one tile on its own.
 - Live speeds for display: `GET /v1/speeds?tile=12/x/y`.
 - Map: `tiles` points at `style.json`, whose source is
   `pmtiles://https://<domain>/tiles/<state>.pmtiles`.

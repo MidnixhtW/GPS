@@ -34,8 +34,8 @@
 		reverse_proxy {$PHOTON_UPSTREAM:photon:2322}
 	}
 
-	# Static map tiles, style, fonts, sprites and segment tiles.
-	@static path /tiles/* /segments/*
+	# Static map tiles, style, fonts, sprites, segment tiles and place tiles.
+	@static path /tiles/* /segments/* /places/*
 	handle @static {
 		root * {$WWW_ROOT:/srv/www}
 		file_server {
