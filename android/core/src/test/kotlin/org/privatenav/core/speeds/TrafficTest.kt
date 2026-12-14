@@ -40,8 +40,12 @@ class TrafficTest {
         val lines = trafficLines(segs, listOf(TileSpeed(wayId = 1, index = 0, speedKmh = 5), TileSpeed("dddddddddddddddd", 2, 0, 5)))
         // Way 1 matches by (way, index). Way 2 has a key and so does the speed, and they differ: no match.
         assertEquals(listOf(a), lines.map { it.line })
-        // A keyed segment still matches a v1 hub's (way, index) speed, as the bundle's own segments do.
-        assertEquals(listOf(b), trafficLines(segs, listOf(TileSpeed(wayId = 2, index = 0, speedKmh = 5))).map { it.line })
+    }
+
+    @Test fun keyedSegmentNeverMatchesAKeylessRow() {
+        // A keyed (pack) segment's (way, index) come from another build than a v1 hub's: spec §6.4 option C, unsafe.
+        val segs = listOf(Segment(SegmentId(2, 0), "residential", b, key = "bbbbbbbbbbbbbbbb"))
+        assertEquals(emptyList<TrafficLine>(), trafficLines(segs, listOf(TileSpeed(wayId = 2, index = 0, speedKmh = 5))))
     }
 
     @Test fun segmentTileReadsKey() {
