@@ -112,6 +112,7 @@ fun MapsContent(ui: MapsUi, on: (MapsEvent) -> Unit) {
                             PackInstallException.Reason.NOT_ENOUGH_SPACE -> stringResource(R.string.pack_no_space_import)
                             else -> stringResource(R.string.pack_damaged)
                         }
+                        MapsMessage.DownloadNotStarted -> stringResource(R.string.maps_download_not_started)
                     },
                     style = PnType.body,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

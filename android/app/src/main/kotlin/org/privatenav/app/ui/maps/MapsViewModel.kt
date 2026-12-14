@@ -34,6 +34,8 @@ sealed interface MapsMessage {
     data class Deleted(val name: String) : MapsMessage
     data class Installed(val name: String) : MapsMessage
     data class ImportFailed(val reason: org.privatenav.core.pack.PackInstallException.Reason?) : MapsMessage
+    /** A download couldn't be queued (for instance, settings couldn't be saved). */
+    data object DownloadNotStarted : MapsMessage
 }
 
 data class MapsUi(
@@ -128,9 +130,17 @@ class MapsViewModel(
 
     /** One of the sheet's two download buttons. Mobile data is used only when [overMobileData] (its own button). */
     fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false): Job = viewModelScope.launch {
-        manager.acceptDisclosure(manager.source())
-        local.value = local.value.copy(sheet = null, message = null)
-        manager.download(entry, overMobileData, allowOlder)
+        try {
+            manager.acceptDisclosure(manager.source())
+            local.value = local.value.copy(sheet = null, message = null)
+            manager.download(entry, overMobileData, allowOlder)
+        } catch (_: PackManager.DisclosureNeeded) {
+            // The acceptance wasn't seen in time (or the source changed): the sheet again, nothing queued.
+            choose(entry)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            local.value = local.value.copy(sheet = null, message = MapsMessage.DownloadNotStarted)
+        }
     }
 
     fun pause(id: String) = manager.pause(id)

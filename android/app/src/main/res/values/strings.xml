@@ -333,6 +333,7 @@
     <string name="maps_update_available">Update available: %1$s</string>
     <string name="maps_deleted">%1$s map deleted.</string>
     <string name="maps_installed">%1$s map installed.</string>
+    <string name="maps_download_not_started">Couldn\'t start the download. Try again.</string>
     <string name="maps_wifi_only">Wi-Fi only</string>
     <string name="maps_wifi_only_sub">Downloads wait for Wi-Fi.</string>
     <string name="maps_auto">Check automatically</string>

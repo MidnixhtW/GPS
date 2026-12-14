@@ -229,6 +229,26 @@ class MapsScreenTest {
         awaitTrue { graph.settings.value.trustedKeys.isEmpty() }
     }
 
+    @Test fun downloadThatCannotStartShowsTheSheetAgainInsteadOfCrashing() {
+        useMockSource()
+        // Settings that never show the accepted sheet: acceptDisclosure gives up after its wait, download() refuses.
+        val frozen = kotlinx.coroutines.flow.MutableStateFlow(graph.settings.value)
+        val manager = PackManager(
+            context = ApplicationProvider.getApplicationContext(),
+            store = graph.packStore,
+            settingsStore = graph.settingsStore,
+            settings = frozen,
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default),
+            allowCleartextLocal = true,
+        )
+        val vm = MapsViewModel(graph, manager = manager, fetchCatalog = { emptyList() })
+        val job = vm.download(fx.pack().entry, overMobileData = false)
+        awaitTrue(10_000) { job.isCompleted }
+        assertFalse("not failed with an exception", job.isCancelled)
+        assertEquals("georgia", vm.state.value.sheet?.entry?.id)
+        assertEquals(0, web.requestCount)
+    }
+
     @Test fun whatWeSendHasDownloadRow() {
         val pack = mutableStateOf<String?>(null)
         compose.setContent { Themed { WhatWeSendContent(emptyList(), Units.MILES, true, {}, downloadHost = "GitHub", packName = pack.value) } }
