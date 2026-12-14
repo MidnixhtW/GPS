@@ -3,9 +3,9 @@
 name: packs
 on:
   push:
-    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", ".github/workflows/packs.yml"]
+    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", "tools/make-pnpack.sh", ".github/workflows/packs.yml"]
   pull_request:
-    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", ".github/workflows/packs.yml"]
+    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", "tools/make-pnpack.sh", ".github/workflows/packs.yml"]
   schedule:
     - cron: "23 4 * * 1" # weekly: the fixture with real Planetiler tiles
     - cron: "17 3 2 * *" # monthly: build the Georgia pack into a draft release
@@ -34,6 +34,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # Java for test_pack_kotlin_reads.py, which runs :core's PipelineFixtureTest on the pack built here.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
       - name: Python packages
