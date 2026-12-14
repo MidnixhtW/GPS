@@ -8,10 +8,12 @@ pub struct OfficialIncident {
     pub lon: f64,
 }
 
+pub mod ibi511;
 pub mod wzdx;
 
 use crate::config::FeedConfig;
 use crate::reports::store::ReportStore;
+use anyhow::Context;
 use async_trait::async_trait;
 use serde::Serialize;
 use std::sync::Arc;
@@ -61,6 +63,16 @@ pub fn adapters_from_config(feeds: &[FeedConfig]) -> anyhow::Result<Vec<Box<dyn 
                 f.url.clone(),
                 f.api_key.clone(),
             )?) as Box<dyn FeedAdapter>),
+            "ibi511" => {
+                let key = f
+                    .api_key
+                    .clone()
+                    .with_context(|| format!("feed {} (kind ibi511) needs an api_key", f.name))?;
+                Ok(
+                    Box::new(ibi511::Ibi511Feed::new(f.name.clone(), f.url.clone(), key)?)
+                        as Box<dyn FeedAdapter>,
+                )
+            }
             other => anyhow::bail!("unknown feed kind {other:?} for feed {}", f.name),
         })
         .collect()

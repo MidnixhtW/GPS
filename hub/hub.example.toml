@@ -24,12 +24,20 @@ routing = "https://routing.example.org"
 tiles = "https://tiles.example.org"
 search = "https://search.example.org"
 
-# Official work-zone feeds (WZDx v4). Uncomment to enable.
+# Official feeds. Uncomment to enable. A feed with an api_key must use https://.
+# WZDx v4 work zones:
 # [[feeds]]
 # kind = "wzdx"
 # name = "Example DOT"
 # url = "https://example.org/wzdx/feed.geojson"
 # api_key = "optional-key"
+#
+# 511 Events API (IBI platform), e.g. Georgia's 511GA; needs a free developer key:
+# [[feeds]]
+# kind = "ibi511"
+# name = "511GA"
+# url = "https://511ga.org/api/v2/get/event"
+# api_key = "your 511GA developer key"
 
 # --- Server bundle settings (setup.sh writes these for you) ---
 # Base URL of the segment tiles for the running map build (goes under [services]):

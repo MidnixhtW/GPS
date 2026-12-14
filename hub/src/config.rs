@@ -62,7 +62,7 @@ pub struct Services {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct FeedConfig {
-    /// Feed adapter kind, currently only "wzdx".
+    /// Feed adapter kind: "wzdx" or "ibi511".
     pub kind: String,
     pub name: String,
     pub url: String,

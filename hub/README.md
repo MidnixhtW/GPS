@@ -2,7 +2,8 @@
 
 A small server for community-reported road hazards and anonymous speed
 aggregates. It takes anonymous hazard reports, confirmations and speed reports,
-serves reports by map tile, imports official WZDx work-zone incidents, and
+serves reports by map tile, imports official incidents (WZDx work zones and
+511 Events API feeds such as Georgia's 511GA), and
 describes itself at `/.well-known/private-nav`. License: AGPL-3.0-only.
 
 ## Configure
@@ -39,9 +40,21 @@ Copy `hub.example.toml` and edit it. Fields:
 - `[map]` (optional): `build_info`, the path of the `build.json` the server
   bundle writes. Server info and the status page then show the map data's
   state, OpenStreetMap date, build time and version.
-- `[[feeds]]` (optional, repeatable): official WZDx v4 feeds with `kind =
-  "wzdx"`, `name`, `url` and an optional `api_key`. Feed names must be
-  unique. Feeds are polled every 5 minutes; if a feed fails, its last good
+- `[[feeds]]` (optional, repeatable): official incident feeds, each with
+  `kind`, `name`, `url` and `api_key`. Feed names must be unique, and a feed
+  with an `api_key` must use an `https://` URL (the key travels in the query
+  string). Kinds:
+  - `wzdx`: a WZDx v4 work-zone feed; `api_key` optional.
+  - `ibi511`: a 511 Events API on the IBI platform, such as Georgia's 511GA
+    (`url = "https://511ga.org/api/v2/get/event"`); `api_key` required (a
+    free developer key from the 511 site; the host accepts that site's
+    developer terms). The hub requests `?key=<api_key>&format=json`. Road work
+    becomes construction (closed if a full closure), closures become closed,
+    and accidents and incidents become stalled vehicle, hazard (debris) or
+    crash. The field names (`EventType`, `EventSubType`, `Latitude`,
+    `Longitude`, `IsFullClosure`) follow the 511GA documentation and still
+    have to be checked against a live response on a real host.
+   Feeds are polled every 5 minutes; if a feed fails, its last good
   incidents are kept, but a feed with no successful fetch for 24 hours has its
   incidents dropped. A response that has features but none the hub can use is
   treated as a failure. Incidents of a feed removed from the config are
