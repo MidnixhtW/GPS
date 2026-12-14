@@ -1,0 +1,253 @@
+//! Segment index: maps the `(way_id, index)` segments phones report speeds on
+//! to Valhalla directed edges, their road class and their zoom-12 tile.
+
+pub mod file;
+pub mod writer;
+
+use crate::speeds::SegmentId;
+use anyhow::{bail, Context};
+use std::collections::HashMap;
+use std::path::Path;
+
+/// Valhalla road classes, as the segment index names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadClass {
+    Motorway,
+    Trunk,
+    Primary,
+    Secondary,
+    Tertiary,
+    Unclassified,
+    Residential,
+    ServiceOther,
+}
+
+impl RoadClass {
+    pub fn from_valhalla(s: &str) -> Option<Self> {
+        Some(match s {
+            "motorway" => Self::Motorway,
+            "trunk" => Self::Trunk,
+            "primary" => Self::Primary,
+            "secondary" => Self::Secondary,
+            "tertiary" => Self::Tertiary,
+            "unclassified" => Self::Unclassified,
+            "residential" => Self::Residential,
+            "service_other" => Self::ServiceOther,
+            _ => return None,
+        })
+    }
+
+    /// Highest speed (km/h) a report on this class of road may carry.
+    pub fn max_kmh(self) -> f64 {
+        match self {
+            Self::Motorway => 200.0,
+            Self::Trunk => 180.0,
+            Self::Primary => 160.0,
+            Self::Secondary => 140.0,
+            Self::Tertiary => 120.0,
+            Self::Unclassified => 100.0,
+            Self::Residential => 80.0,
+            Self::ServiceOther => 60.0,
+        }
+    }
+}
+
+/// A directed edge: its tile (base GraphId value, as in `traffic.tar`'s
+/// `index.bin`) and its local id within that tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EdgeRef {
+    pub tile_id: u32,
+    pub local: u32,
+}
+
+/// Split a Valhalla GraphId value (level 3 bits, tile 22 bits, id 21 bits).
+pub fn edge_ref(graph_id: u64) -> EdgeRef {
+    let level = graph_id & 0x7;
+    let tile = (graph_id >> 3) & 0x3F_FFFF;
+    let local = (graph_id >> 25) & 0x1F_FFFF;
+    EdgeRef {
+        tile_id: (tile << 3 | level) as u32,
+        local: local as u32,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SegmentInfo {
+    pub edge: EdgeRef,
+    pub class: RoadClass,
+    pub tile_x: u32,
+    pub tile_y: u32,
+}
+
+/// The setup-built index (`segments.csv`) of every drivable directed edge.
+#[derive(Debug)]
+pub struct SegmentIndex {
+    pub version: String,
+    by_segment: HashMap<SegmentId, SegmentInfo>,
+    by_tile: HashMap<(u32, u32), Vec<SegmentId>>,
+}
+
+const HEADER: &str = "way_id,index,edge_id,road_class,tile_x,tile_y";
+
+impl SegmentIndex {
+    pub fn load(path: &Path) -> anyhow::Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("reading segment index {}", path.display()))?;
+        Self::parse(&text).with_context(|| format!("parsing segment index {}", path.display()))
+    }
+
+    pub fn parse(text: &str) -> anyhow::Result<Self> {
+        let mut lines = text.lines();
+        let version = lines
+            .next()
+            .and_then(|l| l.strip_prefix("# version="))
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .context("first line must be \"# version=<version>\"")?
+            .to_string();
+        if lines.next().map(str::trim) != Some(HEADER) {
+            bail!("second line must be the header {HEADER:?}");
+        }
+        let mut by_segment = HashMap::new();
+        let mut by_tile: HashMap<(u32, u32), Vec<SegmentId>> = HashMap::new();
+        for (n, line) in lines.enumerate() {
+            let line_no = n + 3;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let f: Vec<&str> = line.split(',').map(str::trim).collect();
+            if f.len() != 6 {
+                bail!("line {line_no}: expected 6 fields");
+            }
+            let num = |i: usize, name: &str| -> anyhow::Result<u64> {
+                f[i].parse::<u64>()
+                    .with_context(|| format!("line {line_no}: bad {name} {:?}", f[i]))
+            };
+            let small = |i: usize, name: &str| -> anyhow::Result<u32> {
+                u32::try_from(num(i, name)?)
+                    .with_context(|| format!("line {line_no}: {name} out of range"))
+            };
+            let seg = SegmentId {
+                way_id: num(0, "way_id")?,
+                index: small(1, "index")?,
+            };
+            let edge = edge_ref(num(2, "edge_id")?);
+            let class = RoadClass::from_valhalla(f[3])
+                .with_context(|| format!("line {line_no}: unknown road class {:?}", f[3]))?;
+            let (tile_x, tile_y) = (small(4, "tile_x")?, small(5, "tile_y")?);
+            let info = SegmentInfo {
+                edge,
+                class,
+                tile_x,
+                tile_y,
+            };
+            if by_segment.insert(seg, info).is_some() {
+                bail!(
+                    "line {line_no}: duplicate segment {}/{}",
+                    seg.way_id,
+                    seg.index
+                );
+            }
+            by_tile.entry((tile_x, tile_y)).or_default().push(seg);
+        }
+        Ok(Self {
+            version,
+            by_segment,
+            by_tile,
+        })
+    }
+
+    pub fn get(&self, s: SegmentId) -> Option<&SegmentInfo> {
+        self.by_segment.get(&s)
+    }
+
+    pub fn len(&self) -> usize {
+        self.by_segment.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_segment.is_empty()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&SegmentId, &SegmentInfo)> {
+        self.by_segment.iter()
+    }
+
+    /// Segments whose midpoint lies in zoom-12 tile `x/y`.
+    pub fn in_tile(&self, x: u32, y: u32) -> Vec<SegmentId> {
+        self.by_tile.get(&(x, y)).cloned().unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+pub(crate) const TEST_CSV: &str = "# version=sample-202612140600\nway_id,index,edge_id,road_class,tile_x,tile_y\n100,0,33576216,primary,1087,1639\n100,1,100685080,primary,1087,1639\n102,0,369120536,motorway,1087,1639\n";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const CSV: &str = TEST_CSV;
+
+    #[test]
+    fn splits_graph_ids() {
+        assert_eq!(
+            edge_ref(33576216),
+            EdgeRef {
+                tile_id: 21784,
+                local: 1
+            }
+        );
+        assert_eq!(
+            edge_ref(100685080),
+            EdgeRef {
+                tile_id: 21784,
+                local: 3
+            }
+        );
+        assert_eq!(
+            edge_ref(369120536),
+            EdgeRef {
+                tile_id: 21784,
+                local: 11
+            }
+        );
+    }
+
+    #[test]
+    fn parses_index() {
+        let ix = SegmentIndex::parse(CSV).unwrap();
+        assert_eq!(ix.version, "sample-202612140600");
+        assert_eq!(ix.len(), 3);
+        let s = ix
+            .get(SegmentId {
+                way_id: 102,
+                index: 0,
+            })
+            .unwrap();
+        assert_eq!(s.class, RoadClass::Motorway);
+        assert_eq!(s.edge.local, 11);
+        assert_eq!(ix.in_tile(1087, 1639).len(), 3);
+        assert!(ix.in_tile(0, 0).is_empty());
+    }
+
+    #[test]
+    fn rejects_bad_index() {
+        for bad in [
+            "way_id,index\n1,0\n",
+            "# version=x\nway_id,index,edge_id,road_class,tile_x,tile_y\n1,0,5,spaceship,1,1\n",
+            "# version=x\nway_id,index,edge_id,road_class,tile_x,tile_y\n1,0,notanumber,primary,1,1\n",
+            "# version=x\nway_id,index,edge_id,road_class,tile_x,tile_y\n1,0,5,primary,1,1\n1,0,6,primary,1,1\n",
+        ] {
+            assert!(SegmentIndex::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn class_limits() {
+        assert_eq!(RoadClass::Residential.max_kmh(), 80.0);
+        assert_eq!(RoadClass::Motorway.max_kmh(), 200.0);
+        assert_eq!(
+            RoadClass::from_valhalla("service_other"),
+            Some(RoadClass::ServiceOther)
+        );
+    }
+}

@@ -1,0 +1,8 @@
+[
+  {"ID": "GA-1001", "EventType": "roadwork", "EventSubType": "Bridge maintenance", "Latitude": 33.7490, "Longitude": -84.3880, "IsFullClosure": false, "LanesAffected": "1 Right Lane"},
+  {"ID": "GA-1002", "EventType": "roadwork", "EventSubType": "Paving", "Latitude": 33.7612, "Longitude": -84.3901, "IsFullClosure": true, "LanesAffected": "All Lanes"},
+  {"ID": "GA-1003", "EventType": "closures", "EventSubType": "Road closed", "Latitude": 33.7701, "Longitude": -84.3655, "IsFullClosure": true, "LanesAffected": "All Lanes"},
+  {"ID": "GA-1004", "EventType": "accidentsAndIncidents", "EventSubType": "Disabled Vehicle", "Latitude": 33.8020, "Longitude": -84.4110, "IsFullClosure": false, "LanesAffected": "Left Shoulder"},
+  {"ID": "GA-1005", "EventType": "accidentsAndIncidents", "EventSubType": "Crash", "Latitude": 33.7255, "Longitude": -84.4022, "IsFullClosure": false, "LanesAffected": "2 Left Lanes"},
+  {"ID": "GA-1006", "EventType": "specialEvents", "EventSubType": "Concert", "Latitude": 33.7573, "Longitude": -84.3963, "IsFullClosure": false, "LanesAffected": "No Lanes"}
+]

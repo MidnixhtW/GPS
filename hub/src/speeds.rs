@@ -29,7 +29,18 @@ pub struct SpeedAggregator {
 
 impl SpeedAggregator {
     pub fn add(&self, seg: SegmentId, speed_kmh: f64, now: i64) -> Result<(), SpeedRejected> {
-        if !speed_kmh.is_finite() || !(0.0..=MAX_SPEED_KMH).contains(&speed_kmh) {
+        self.add_capped(seg, speed_kmh, MAX_SPEED_KMH, now)
+    }
+
+    /// Like `add`, with a per-segment cap (the road class limit).
+    pub fn add_capped(
+        &self,
+        seg: SegmentId,
+        speed_kmh: f64,
+        max_kmh: f64,
+        now: i64,
+    ) -> Result<(), SpeedRejected> {
+        if !speed_kmh.is_finite() || !(0.0..=max_kmh.min(MAX_SPEED_KMH)).contains(&speed_kmh) {
             return Err(SpeedRejected);
         }
         let mut map = self.segments.lock().unwrap();
@@ -59,12 +70,17 @@ impl SpeedAggregator {
     pub fn published(&self, now: i64) -> Vec<(SegmentId, f64)> {
         let map = self.segments.lock().unwrap();
         map.iter()
-            .filter_map(|(seg, buckets)| {
-                let (count, sum) = buckets
-                    .iter()
-                    .filter(|b| b.0 >= now - WINDOW_MIN && b.0 <= now)
-                    .fold((0u32, 0.0f64), |(c, s), b| (c + b.1, s + b.2));
-                (count >= MIN_REPORTS).then(|| (*seg, sum / f64::from(count)))
+            .filter_map(|(seg, buckets)| mean_if_published(buckets, now).map(|v| (*seg, v)))
+            .collect()
+    }
+
+    /// `published`, restricted to the given segments.
+    pub fn published_for(&self, segs: &[SegmentId], now: i64) -> Vec<(SegmentId, f64)> {
+        let map = self.segments.lock().unwrap();
+        segs.iter()
+            .filter_map(|seg| {
+                let buckets = map.get(seg)?;
+                mean_if_published(buckets, now).map(|v| (*seg, v))
             })
             .collect()
     }
@@ -84,6 +100,15 @@ impl SpeedAggregator {
     fn segment_count(&self) -> usize {
         self.segments.lock().unwrap().len()
     }
+}
+
+/// Mean speed when at least `MIN_REPORTS` reports fall in the window.
+fn mean_if_published(buckets: &VecDeque<Bucket>, now: i64) -> Option<f64> {
+    let (count, sum) = buckets
+        .iter()
+        .filter(|b| b.0 >= now - WINDOW_MIN && b.0 <= now)
+        .fold((0u32, 0.0f64), |(c, s), b| (c + b.1, s + b.2));
+    (count >= MIN_REPORTS).then(|| sum / f64::from(count))
 }
 
 #[cfg(test)]
@@ -143,5 +168,31 @@ mod tests {
         }
         let m = a.segments.lock().unwrap();
         assert_eq!(m[&S].len(), 1);
+    }
+
+    #[test]
+    fn capped_add_and_published_for() {
+        let a = SpeedAggregator::default();
+        let t = SegmentId {
+            way_id: 2,
+            index: 0,
+        };
+        assert!(a.add_capped(S, 81.0, 80.0, 0).is_err());
+        assert!(a.add_capped(S, 250.0, 300.0, 0).is_err()); // global cap still applies
+        for v in [30.0, 40.0, 50.0] {
+            a.add_capped(S, v, 80.0, 0).unwrap();
+            a.add(t, v, 0).unwrap();
+        }
+        assert_eq!(a.published_for(&[S], 0), vec![(S, 40.0)]);
+        assert!(a
+            .published_for(
+                &[SegmentId {
+                    way_id: 9,
+                    index: 0
+                }],
+                0
+            )
+            .is_empty());
+        assert!(a.published_for(&[S], 16).is_empty());
     }
 }

@@ -1,0 +1,109 @@
+# Private Nav server bundle. Run ./setup.sh once, then: docker compose up -d
+# Only Caddy publishes ports. Router, Photon and Nominatim keep no logs.
+name: private-nav
+
+x-runtime: &runtime
+  restart: unless-stopped
+  networks: [internal]
+
+x-no-logs: &no-logs
+  logging:
+    driver: none
+
+services:
+  caddy:
+    <<: *runtime
+    image: caddy:2.11.9
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?run ./setup.sh first}
+      CADDY_EMAIL_OPTION: ${ACME_EMAIL:+email ${ACME_EMAIL}}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/www:/srv/www:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  hub:
+    <<: *runtime
+    build: ../hub
+    image: private-nav/hub:local
+    volumes:
+      - ./data/hub/hub.toml:/etc/private-nav/hub.toml:ro
+      - ./data:/data
+      - hub_db:/var/lib/private-nav
+
+  router:
+    <<: [*runtime, *no-logs]
+    build: router
+    image: private-nav/router:local
+    volumes:
+      - ./data:/data:ro
+
+  photon:
+    <<: [*runtime, *no-logs]
+    build: photon
+    image: private-nav/photon:local
+    volumes:
+      # Photon (OpenSearch) needs write access to its own data directory.
+      - ./data/photon:/data/photon
+
+  # --- setup only (./setup.sh runs these) ---
+  builder:
+    profiles: [setup]
+    build: builder
+    image: private-nav/builder:local
+    networks: [internal]
+    volumes:
+      - ${SETUP_DATA:-./data}:/data
+      - ${CONFIG_FILE:-./private-nav.toml}:/config.toml:ro
+      - ./www-template:/www-template:ro
+
+  tiles:
+    profiles: [setup]
+    build: tiles
+    image: private-nav/tiles:local
+    networks: [internal]
+    environment:
+      STATE: ${STATE:-}
+    volumes:
+      - ${SETUP_DATA:-./data}:/data
+
+  nominatim:
+    <<: *no-logs
+    profiles: [setup]
+    image: mediagis/nominatim:5.1
+    networks: [internal]
+    shm_size: 1g
+    environment:
+      PBF_PATH: /data/extract.osm.pbf
+      IMPORT_STYLE: address
+      NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-}
+    volumes:
+      - ${SETUP_DATA:-./data}/extract.osm.pbf:/data/extract.osm.pbf:ro
+      - nominatim_db:/var/lib/postgresql/16/main
+
+  photon-import:
+    <<: *no-logs
+    profiles: [setup]
+    build: photon
+    image: private-nav/photon:local
+    networks: [internal]
+    entrypoint: ["/usr/local/bin/photon-import"]
+    user: "0"
+    environment:
+      NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-}
+    volumes:
+      - ${SETUP_DATA:-./data}:/data
+
+networks:
+  internal: {}
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  hub_db: {}
+  nominatim_db: {}

@@ -69,18 +69,42 @@ pub struct WzdxFeed {
     client: reqwest::Client,
 }
 
+/// HTTP client shared by the feed adapters: 20 s timeout, hub user agent.
+pub(super) fn http_client() -> anyhow::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("private-nav-hub/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .context("building HTTP client")
+}
+
+/// Send a feed request and read the body, refusing more than
+/// `MAX_BODY_BYTES`.
+pub(super) async fn read_limited(req: reqwest::RequestBuilder) -> anyhow::Result<Vec<u8>> {
+    let mut resp = req.send().await?.error_for_status()?;
+    if resp
+        .content_length()
+        .is_some_and(|n| n > MAX_BODY_BYTES as u64)
+    {
+        bail!("response too large");
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
+            bail!("response too large");
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 impl WzdxFeed {
     pub fn new(name: String, url: String, api_key: Option<String>) -> anyhow::Result<Self> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .user_agent(concat!("private-nav-hub/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .context("building HTTP client")?;
         Ok(WzdxFeed {
             name,
             url,
             api_key,
-            client,
+            client: http_client()?,
         })
     }
 }
@@ -96,20 +120,7 @@ impl FeedAdapter for WzdxFeed {
         if let Some(key) = &self.api_key {
             req = req.query(&[("api_key", key)]);
         }
-        let mut resp = req.send().await?.error_for_status()?;
-        if resp
-            .content_length()
-            .is_some_and(|n| n > MAX_BODY_BYTES as u64)
-        {
-            bail!("response too large");
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = resp.chunk().await? {
-            if body.len() + chunk.len() > MAX_BODY_BYTES {
-                bail!("response too large");
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = read_limited(req).await?;
         // Parsing a large feed is CPU-bound; keep it off the async workers.
         tokio::task::spawn_blocking(move || parse_wzdx(std::str::from_utf8(&body)?)).await?
     }

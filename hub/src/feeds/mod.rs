@@ -8,12 +8,44 @@ pub struct OfficialIncident {
     pub lon: f64,
 }
 
+pub mod ibi511;
 pub mod wzdx;
 
 use crate::config::FeedConfig;
 use crate::reports::store::ReportStore;
+use anyhow::Context;
 use async_trait::async_trait;
+use serde::Serialize;
 use std::sync::Arc;
+
+/// In-memory health of one feed for the status page; reset on restart.
+#[derive(Clone, Debug, Serialize)]
+pub struct FeedHealth {
+    pub name: String,
+    pub kind: String,
+    pub last_attempt_minute: Option<i64>,
+    pub last_ok: Option<bool>,
+    pub last_success_minute: Option<i64>,
+    /// Incidents currently held from this feed.
+    pub incidents: usize,
+    /// Start of the 24-hour staleness clock: the last success, or startup.
+    #[serde(skip)]
+    pub stale_clock: i64,
+}
+
+impl FeedHealth {
+    pub fn new(name: impl Into<String>, kind: impl Into<String>, started: i64) -> Self {
+        Self {
+            name: name.into(),
+            kind: kind.into(),
+            last_attempt_minute: None,
+            last_ok: None,
+            last_success_minute: None,
+            incidents: 0,
+            stale_clock: started,
+        }
+    }
+}
 
 #[async_trait]
 pub trait FeedAdapter: Send + Sync {
@@ -31,6 +63,16 @@ pub fn adapters_from_config(feeds: &[FeedConfig]) -> anyhow::Result<Vec<Box<dyn 
                 f.url.clone(),
                 f.api_key.clone(),
             )?) as Box<dyn FeedAdapter>),
+            "ibi511" => {
+                let key = f
+                    .api_key
+                    .clone()
+                    .with_context(|| format!("feed {} (kind ibi511) needs an api_key", f.name))?;
+                Ok(
+                    Box::new(ibi511::Ibi511Feed::new(f.name.clone(), f.url.clone(), key)?)
+                        as Box<dyn FeedAdapter>,
+                )
+            }
             other => anyhow::bail!("unknown feed kind {other:?} for feed {}", f.name),
         })
         .collect()
@@ -44,43 +86,55 @@ pub fn feed_is_stale(last_success: i64, now: i64) -> bool {
     now - last_success >= STALE_AFTER_MINUTES
 }
 
-/// Fetch one feed and replace its rows; returns whether both steps succeeded.
-/// On failure the last good rows are kept. Only the feed name is logged: URLs
-/// may contain API keys.
-pub async fn poll_once(adapter: &dyn FeedAdapter, store: Arc<ReportStore>, now: i64) -> bool {
+/// Fetch one feed and replace its rows; returns the number of incidents
+/// fetched when both steps succeeded. On failure the last good rows are kept.
+/// Only the feed name is logged: URLs may contain API keys.
+pub async fn poll_once(
+    adapter: &dyn FeedAdapter,
+    store: Arc<ReportStore>,
+    now: i64,
+) -> Option<usize> {
     let incidents = match adapter.fetch().await {
         Ok(incidents) => incidents,
         Err(_) => {
             eprintln!("feed {} fetch failed", adapter.name());
-            return false;
+            return None;
         }
     };
+    let count = incidents.len();
     let name = adapter.name().to_string();
     match tokio::task::spawn_blocking(move || store.replace_official(&name, &incidents, now)).await
     {
-        Ok(Ok(())) => true,
+        Ok(Ok(())) => Some(count),
         _ => {
             eprintln!("feed {} store failed", adapter.name());
-            false
+            None
         }
     }
 }
 
-/// Poll one feed, tracking its last successful fetch. A feed that has not
-/// succeeded for `STALE_AFTER_MINUTES` has its rows dropped so stale official
-/// incidents do not linger.
+/// Poll one feed and record the outcome in `health`. A feed that has not
+/// succeeded for `STALE_AFTER_MINUTES` (counted from `health.stale_clock`)
+/// has its rows dropped so stale official incidents do not linger.
 pub async fn poll_feed(
     adapter: &dyn FeedAdapter,
     store: Arc<ReportStore>,
     now: i64,
-    last_success: &mut i64,
+    health: &mut FeedHealth,
 ) {
-    if poll_once(adapter, store.clone(), now).await {
-        *last_success = now;
-    } else if feed_is_stale(*last_success, now) {
+    health.last_attempt_minute = Some(now);
+    if let Some(count) = poll_once(adapter, store.clone(), now).await {
+        health.last_ok = Some(true);
+        health.last_success_minute = Some(now);
+        health.incidents = count;
+        health.stale_clock = now;
+        return;
+    }
+    health.last_ok = Some(false);
+    if feed_is_stale(health.stale_clock, now) {
         let name = adapter.name().to_string();
         match tokio::task::spawn_blocking(move || store.clear_official(&name)).await {
-            Ok(Ok(_)) => {}
+            Ok(Ok(_)) => health.incidents = 0,
             _ => eprintln!("feed {} clear failed", adapter.name()),
         }
     }
@@ -125,10 +179,31 @@ mod tests {
         ]);
         let store = Arc::new(ReportStore::open(":memory:").unwrap());
         let tile = tile_for(47.6, -122.33, 12);
-        assert!(poll_once(&feed, store.clone(), 1000).await);
+        assert_eq!(poll_once(&feed, store.clone(), 1000).await, Some(2));
         assert_eq!(store.in_tile(tile, 1000).unwrap().len(), 2);
-        assert!(!poll_once(&feed, store.clone(), 1005).await);
+        assert_eq!(poll_once(&feed, store.clone(), 1005).await, None);
         assert_eq!(store.in_tile(tile, 1005).unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn health_tracks_attempts() {
+        let feed = fake(vec![
+            Ok(vec![inc(-122.33), inc(-122.331)]),
+            Err(anyhow::anyhow!("down")),
+        ]);
+        let store = Arc::new(ReportStore::open(":memory:").unwrap());
+        let mut h = FeedHealth::new("fake", "wzdx", 0);
+        assert_eq!((h.last_attempt_minute, h.last_ok), (None, None));
+        poll_feed(&feed, store.clone(), 10, &mut h).await;
+        assert_eq!(h.last_attempt_minute, Some(10));
+        assert_eq!(h.last_ok, Some(true));
+        assert_eq!(h.incidents, 2);
+        assert_eq!(h.last_success_minute, Some(10));
+        poll_feed(&feed, store.clone(), 15, &mut h).await;
+        assert_eq!(h.last_attempt_minute, Some(15));
+        assert_eq!(h.last_ok, Some(false));
+        assert_eq!(h.incidents, 2);
+        assert_eq!(h.last_success_minute, Some(10));
     }
 
     #[test]
@@ -148,17 +223,18 @@ mod tests {
         ]);
         let store = Arc::new(ReportStore::open(":memory:").unwrap());
         let tile = tile_for(47.6, -122.33, 12);
-        let mut last_success = 0;
-        poll_feed(&feed, store.clone(), 10, &mut last_success).await;
-        assert_eq!(last_success, 10);
-        poll_feed(&feed, store.clone(), 1000, &mut last_success).await;
+        let mut health = FeedHealth::new("fake", "wzdx", 0);
+        poll_feed(&feed, store.clone(), 10, &mut health).await;
+        assert_eq!(health.stale_clock, 10);
+        poll_feed(&feed, store.clone(), 1000, &mut health).await;
         assert_eq!(store.in_tile(tile, 1000).unwrap().len(), 1);
-        poll_feed(&feed, store.clone(), 1450, &mut last_success).await;
+        poll_feed(&feed, store.clone(), 1450, &mut health).await;
         assert!(store.in_tile(tile, 1450).unwrap().is_empty());
-        assert_eq!(last_success, 10);
-        poll_feed(&feed, store.clone(), 1455, &mut last_success).await;
+        assert_eq!(health.stale_clock, 10);
+        assert_eq!(health.incidents, 0);
+        poll_feed(&feed, store.clone(), 1455, &mut health).await;
         assert_eq!(store.in_tile(tile, 1455).unwrap().len(), 1);
-        assert_eq!(last_success, 1455);
+        assert_eq!(health.stale_clock, 1455);
     }
 
     #[test]

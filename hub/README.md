@@ -2,7 +2,8 @@
 
 A small server for community-reported road hazards and anonymous speed
 aggregates. It takes anonymous hazard reports, confirmations and speed reports,
-serves reports by map tile, imports official WZDx work-zone incidents, and
+serves reports by map tile, imports official incidents (WZDx work zones and
+511 Events API feeds such as Georgia's 511GA), and
 describes itself at `/.well-known/private-nav`. License: AGPL-3.0-only.
 
 ## Configure
@@ -24,10 +25,36 @@ Copy `hub.example.toml` and edit it. Fields:
 - `[coverage]`: GeoJSON Polygon or MultiPolygon (`[lon, lat]` order) for the
   area this hub covers.
 - `[services]`: `routing`, `tiles` and `search` URLs that apps should use with
-  this hub.
-- `[[feeds]]` (optional, repeatable): official WZDx v4 feeds with `kind =
-  "wzdx"`, `name`, `url` and an optional `api_key`. Feed names must be
-  unique. Feeds are polled every 5 minutes; if a feed fails, its last good
+  this hub, and optionally `segments`, the base URL of the segment tiles for
+  the running map build (the server bundle sets it).
+- `[traffic]` (optional): live traffic for a Valhalla router. `segments` is the
+  segment index (`segments.csv`) and `file` the router's `traffic.tar`, both
+  written by the server bundle's setup; `interval_secs` (default 120) is how
+  often published speeds are written. A missing or unreadable index stops
+  startup. If the traffic file does not match the index (built separately,
+  wrong Valhalla version), the hub logs one line, `traffic data does not
+  match segment index; traffic writing disabled`, and keeps running: speeds
+  are still accepted and limited by road class, just not written. At startup
+  every speed in the file is reset, so the router never uses speeds left from
+  a previous run. The file is only changed in place, never replaced.
+- `[map]` (optional): `build_info`, the path of the `build.json` the server
+  bundle writes. Server info and the status page then show the map data's
+  state, OpenStreetMap date, build time and version.
+- `[[feeds]]` (optional, repeatable): official incident feeds, each with
+  `kind`, `name`, `url` and `api_key`. Feed names must be unique, and a feed
+  with an `api_key` must use an `https://` URL (the key travels in the query
+  string). Kinds:
+  - `wzdx`: a WZDx v4 work-zone feed; `api_key` optional.
+  - `ibi511`: a 511 Events API on the IBI platform, such as Georgia's 511GA
+    (`url = "https://511ga.org/api/v2/get/event"`); `api_key` required (a
+    free developer key from the 511 site; the host accepts that site's
+    developer terms). The hub requests `?key=<api_key>&format=json`. Road work
+    becomes construction (closed if a full closure), closures become closed,
+    and accidents and incidents become stalled vehicle, hazard (debris) or
+    crash. The field names (`EventType`, `EventSubType`, `Latitude`,
+    `Longitude`, `IsFullClosure`) follow the 511GA documentation and still
+    have to be checked against a live response on a real host.
+   Feeds are polled every 5 minutes; if a feed fails, its last good
   incidents are kept, but a feed with no successful fetch for 24 hours has its
   incidents dropped. A response that has features but none the hub can use is
   treated as a failure. Incidents of a feed removed from the config are
@@ -60,6 +87,16 @@ loopback only, so that only the proxy on the same host can reach it:
 Otherwise clients could connect directly and forge `X-Forwarded-For` to dodge
 rate limits.
 
+## Status page
+
+`GET /status` (plain HTML, no scripts) and `GET /status.json` show the server
+name, hub version, map data, whether live traffic is being written (last write
+time, number of road segments with a live speed), counts of visible user
+reports, official incidents and published speed segments, and for each
+official feed its last attempt, result, last success and incident count. Feed
+health is kept in memory and starts empty after a restart. The page holds
+totals only: nothing about any user, no locations, no IP addresses.
+
 ## API notes
 
 - `POST /v1/reports` returns `201` with `{"id": ...}`. If the report is
@@ -72,12 +109,25 @@ rate limits.
   (2 hours, 4 hours for closures and construction, counted from the last
   confirmation), "gone" votes remove them, and rate limits cap how many
   reports and votes one IP address can send, which limits the damage.
+- `POST /v1/speeds` takes one `{"way_id", "index", "speed_kmh"}` item. When a
+  segment index is configured (`[traffic]`), a segment not in the index is
+  rejected with `400 {"error":"unknown segment"}` and a speed above its road
+  class limit with `400 {"error":"speed rejected"}`. Limits in km/h: motorway
+  200, trunk 180, primary 160, secondary 140, tertiary 120, unclassified 100,
+  residential 80, service/other 60. Without an index, any segment is accepted
+  up to 200 km/h.
+- `GET /v1/speeds?tile=12/x/y` returns `[{"way_id", "index", "speed_kmh"}]`
+  (whole km/h) for published segments (at least 3 reports in the last 15
+  minutes) whose midpoint lies in that zoom-12 tile, for drawing traffic
+  colors. Without a segment index it returns `[]`. Same tile rules as
+  `GET /v1/reports`; not rate limited.
 
 ## What this server can see
 
 Version 1 trusts the operator to run the hub as shipped, with logging off.
 The hub keeps no access log, issues no cookies, tokens or accounts, and its
-own logs contain only startup lines, config errors and feed fetch failures.
+own logs contain only startup lines, config errors, feed fetch failures and
+the one traffic-mismatch line.
 
 Even so, the server necessarily sees:
 
@@ -90,7 +140,11 @@ What the hub stores: reports (type, location rounded to about 10 m, time
 rounded to the minute) in SQLite until they expire (SQLite's `secure_delete`
 is on, so deleted reports are overwritten in the file rather than left
 recoverable), and per-minute speed
-counts per road segment in memory only. Rate-limit counters are keyed by a
+counts per road segment in memory only. With live traffic on, the hub also
+reads the segment index (a list of road segments, nothing about users) and
+writes the current published average speed of each road segment into the
+router's traffic file; when a segment stops being published its speed is
+cleared. Rate-limit counters are keyed by a
 hash of the client IP and an hourly random salt, held in memory only.
 
 An operator who modified the code could log any of the above. Nothing in v1
