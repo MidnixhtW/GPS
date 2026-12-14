@@ -1,0 +1,144 @@
+//! In-memory speed aggregation. Only per-minute (count, sum) buckets are kept,
+//! never individual reports.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+pub const MAX_SPEED_KMH: f64 = 200.0;
+pub const WINDOW_MIN: i64 = 15;
+pub const MIN_REPORTS: u32 = 3;
+
+#[derive(Hash, Eq, PartialEq, Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SegmentId {
+    pub way_id: u64,
+    pub index: u32,
+}
+
+/// The reported speed is NaN, infinite, negative, or above `MAX_SPEED_KMH`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SpeedRejected;
+
+type Bucket = (i64, u32, f64); // (minute, count, sum)
+
+#[derive(Default)]
+pub struct SpeedAggregator {
+    segments: Mutex<HashMap<SegmentId, VecDeque<Bucket>>>,
+}
+
+impl SpeedAggregator {
+    pub fn add(&self, seg: SegmentId, speed_kmh: f64, now: i64) -> Result<(), SpeedRejected> {
+        if !speed_kmh.is_finite() || !(0.0..=MAX_SPEED_KMH).contains(&speed_kmh) {
+            return Err(SpeedRejected);
+        }
+        let mut map = self.segments.lock().unwrap();
+        let buckets = map.entry(seg).or_default();
+        match buckets.back_mut() {
+            Some(b) if b.0 == now => {
+                b.1 += 1;
+                b.2 += speed_kmh;
+            }
+            Some(b) if b.0 > now => {
+                // Out-of-order minute (clock skew): keep the deque sorted.
+                let pos = buckets.partition_point(|b| b.0 < now);
+                if buckets.get(pos).is_some_and(|b| b.0 == now) {
+                    buckets[pos].1 += 1;
+                    buckets[pos].2 += speed_kmh;
+                } else {
+                    buckets.insert(pos, (now, 1, speed_kmh));
+                }
+            }
+            _ => buckets.push_back((now, 1, speed_kmh)),
+        }
+        Ok(())
+    }
+
+    /// Segments with at least `MIN_REPORTS` reports in minutes `now - WINDOW_MIN`
+    /// through `now` inclusive, with their mean speed.
+    pub fn published(&self, now: i64) -> Vec<(SegmentId, f64)> {
+        let map = self.segments.lock().unwrap();
+        map.iter()
+            .filter_map(|(seg, buckets)| {
+                let (count, sum) = buckets
+                    .iter()
+                    .filter(|b| b.0 >= now - WINDOW_MIN && b.0 <= now)
+                    .fold((0u32, 0.0f64), |(c, s), b| (c + b.1, s + b.2));
+                (count >= MIN_REPORTS).then(|| (*seg, sum / f64::from(count)))
+            })
+            .collect()
+    }
+
+    /// Drop buckets older than the window, and segments left empty.
+    pub fn prune(&self, now: i64) {
+        let mut map = self.segments.lock().unwrap();
+        map.retain(|_, buckets| {
+            while buckets.front().is_some_and(|b| b.0 < now - WINDOW_MIN) {
+                buckets.pop_front();
+            }
+            !buckets.is_empty()
+        });
+    }
+
+    #[cfg(test)]
+    fn segment_count(&self) -> usize {
+        self.segments.lock().unwrap().len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S: SegmentId = SegmentId { way_id: 1, index: 0 };
+
+    #[test]
+    fn needs_three_reports() {
+        let a = SpeedAggregator::default();
+        a.add(S, 30.0, 100).unwrap();
+        a.add(S, 40.0, 101).unwrap();
+        assert!(a.published(101).is_empty());
+        a.add(S, 50.0, 102).unwrap();
+        assert_eq!(a.published(102), vec![(S, 40.0)]);
+    }
+
+    #[test]
+    fn old_reports_leave_the_window() {
+        let a = SpeedAggregator::default();
+        for v in [30.0, 40.0, 50.0] {
+            a.add(S, v, 100).unwrap();
+        }
+        assert_eq!(a.published(115), vec![(S, 40.0)]);
+        assert!(a.published(116).is_empty());
+    }
+
+    #[test]
+    fn rejects_impossible_speeds() {
+        let a = SpeedAggregator::default();
+        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0, 200.1] {
+            assert!(a.add(S, v, 0).is_err(), "{v} should be rejected");
+        }
+        assert_eq!(a.segment_count(), 0);
+        a.add(S, 0.0, 0).unwrap();
+        a.add(S, 200.0, 0).unwrap();
+    }
+
+    #[test]
+    fn prune_frees_memory() {
+        let a = SpeedAggregator::default();
+        a.add(S, 30.0, 0).unwrap();
+        assert_eq!(a.segment_count(), 1);
+        a.prune(100);
+        assert_eq!(a.segment_count(), 0);
+    }
+
+    #[test]
+    fn same_minute_reports_share_one_bucket() {
+        let a = SpeedAggregator::default();
+        for _ in 0..3 {
+            a.add(S, 60.0, 5).unwrap();
+        }
+        let m = a.segments.lock().unwrap();
+        assert_eq!(m[&S].len(), 1);
+    }
+}
