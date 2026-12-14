@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.maplibre.android.module.http.HttpRequestUtil
@@ -409,15 +410,28 @@ class AppGraph(
      * Speeds just read from a hub for [tile] (route tiles and decoys alike, spec §8.3 rule 3): written into the
      * traffic copy of the pack covering the tile, and anything stale there is zeroed. Off-pack speeds touch no file.
      */
-    fun onHubSpeeds(tile: Tile12, speeds: List<org.privatenav.core.hub.TileSpeed>) {
+    suspend fun onHubSpeeds(tile: Tile12, speeds: List<org.privatenav.core.hub.TileSpeed>) {
         if (serverRepository.registry.value.servers.isEmpty()) return
         val pack = packFor(tile) ?: return
         // This phone's router never sees the file for this version (spec §7.4 "off"): nothing to write.
         if (trafficMode(pack) == org.privatenav.app.traffic.TrafficMode.OFF) return
-        val live = liveTraffic(pack)
-        live.update(speeds)
-        live.expire()
+        // data.sqlite lookups, file writes and an fsync: never on the caller's (often the main) thread, one at a time.
+        withContext(trafficIo) {
+            onTrafficWork()
+            val live = liveTraffic(pack)
+            live.update(speeds)
+            live.expire()
+        }
     }
+
+    /**
+     * Where every live-traffic write runs: off the main thread, one at a time, so concurrent tile updates, the expiry
+     * timer and the probe never interleave on a traffic file.
+     */
+    private val trafficIo = Dispatchers.IO.limitedParallelism(1)
+
+    /** Test seam: called where live-traffic work runs (on [trafficIo]). */
+    internal var onTrafficWork: () -> Unit = {}
 
     /** The traffic mode found for [p]'s version on this phone (spec §7.4); null until the probe ran. */
     fun trafficMode(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.traffic.TrafficMode? =
@@ -428,8 +442,10 @@ class AppGraph(
             engineCache,
             { p -> synchronized(packTraffic) { packTraffic.getOrPut("${p.id}@${p.version}") { PackTraffic(p) } }.tar() ?: throw java.io.IOException("no traffic file") },
             { p, key -> packData(p)?.segment(key)?.edgeId },
+            { p, edges -> liveTraffic(p).reapply(edges) },
         )
     }
+    private val probeLock = kotlinx.coroutines.sync.Mutex()
     private val lastReopen = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
@@ -440,14 +456,16 @@ class AppGraph(
     private suspend fun trafficStep(p: org.privatenav.core.pack.InstalledPack) {
         if (serverRepository.registry.value.servers.isEmpty()) return
         val key = "${p.id}@${p.version}"
-        var mode = trafficMode(p)
-        if (mode == null) {
-            val off = org.privatenav.app.traffic.TrafficMode.OFF.key
-            settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off)) }
-            val found = trafficProbe.run(p)
-            settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to found.key)) }
-            mode = found
-            lastReopen[key] = nowMs()
+        // One probe at a time (a preview and a reroute can start together); the second sees the first's mode.
+        val mode = trafficMode(p) ?: probeLock.withLock {
+            trafficMode(p) ?: withContext(trafficIo) {
+                val off = org.privatenav.app.traffic.TrafficMode.OFF.key
+                settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to off)) }
+                val found = trafficProbe.run(p)
+                settingsStore.update { it.copy(trafficModes = it.trafficModes + (key to found.key)) }
+                lastReopen[key] = nowMs()
+                found
+            }
         }
         val now = nowMs()
         if (org.privatenav.app.traffic.TrafficReopen.due(mode, liveTraffic(p).changedSinceMs, lastReopen[key] ?: 0L, now)) {
@@ -610,11 +628,13 @@ class AppGraph(
         // No hub configured: every pack's live speeds are zeroed, and none are written until a server is added.
         scope.launch {
             serverRepository.registry.collect { reg ->
-                if (reg.servers.isEmpty()) synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.clear() }
+                if (reg.servers.isEmpty()) {
+                    withContext(trafficIo) { synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.clear() } }
+                }
             }
         }
         // Speeds not read again for 15 minutes are zeroed even while no tile is fetched (spec §8.3 rule 2).
-        scope.launch(Dispatchers.IO) {
+        scope.launch(trafficIo) {
             while (true) {
                 kotlinx.coroutines.delay(60_000)
                 synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.expire() }

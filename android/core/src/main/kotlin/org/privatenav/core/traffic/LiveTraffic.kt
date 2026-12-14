@@ -23,6 +23,9 @@ class LiveTraffic(
     private val lock = Any()
     private val entries = HashMap<String, Entry>()
 
+    /** Valid keys this pack doesn't hold, so data.sqlite isn't asked again on every tile read (bounded). */
+    private val missing = HashSet<String>()
+
     /** When the file's speeds last changed (0: never), for the "reopen" traffic mode (spec §7.4). */
     @Volatile var changedSinceMs: Long = 0L
         private set
@@ -34,7 +37,12 @@ class LiveTraffic(
         var changed = false
         for (s in speeds) {
             val key = s.segment?.takeIf(SegmentKey::isValid) ?: continue
-            val edge = entries[key]?.edge ?: edgeFor(key) ?: continue
+            if (key in missing) continue
+            val edge = entries[key]?.edge ?: edgeFor(key) ?: run {
+                if (missing.size >= MAX_MISSING) missing.clear()
+                missing += key
+                null
+            } ?: continue
             if (!t.hasEdge(edge)) continue
             val old = entries.put(key, Entry(edge, s.speedKmh, now))
             if (old?.kmh != s.speedKmh) {
@@ -44,6 +52,19 @@ class LiveTraffic(
             }
         }
         if (changed) done(t, now)
+    }
+
+    /** Writes the remembered speed back onto [edges] after something else (the traffic probe) changed them. */
+    fun reapply(edges: Set<Long>) = synchronized(lock) {
+        val t = tar() ?: return@synchronized
+        val now = nowMs()
+        val back = entries.values.filter { it.edge in edges }
+        if (back.isEmpty()) return@synchronized
+        for (e in back) {
+            t.write(e.edge, e.kmh)
+            t.touch(e.edge, now / 1000)
+        }
+        done(t, now)
     }
 
     /** Zeroes every speed last seen more than [EXPIRY_MS] ago. */
@@ -66,6 +87,7 @@ class LiveTraffic(
         val now = nowMs()
         t.zeroAll()
         entries.clear()
+        missing.clear()
         done(t, now)
     }
 
@@ -81,5 +103,6 @@ class LiveTraffic(
     companion object {
         /** A speed not seen again in this long is zeroed (spec §7.1, §8.3 rule 2). */
         const val EXPIRY_MS = 900_000L
+        private const val MAX_MISSING = 10_000
     }
 }

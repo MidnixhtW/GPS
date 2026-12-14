@@ -98,6 +98,17 @@ class TrafficProbeTest {
         assertTrue(route, route.contains("\"time\":100.0"))
     }
 
+    @Test fun liveSpeedsAreRestoredAfterTheProbeZeroes() = runBlocking {
+        // A live speed already on a probe edge is written back once the probe has zeroed its own 5 km/h.
+        for (sees in Sees.values()) {
+            val seen = mutableListOf<Pair<Set<Long>, Long>>()
+            TrafficProbe(cache(sees), { tar }, { _, key -> if (key == probeKey) edge else null }) { _, edges ->
+                seen += edges to tar.read(edge)
+            }.run(pack)
+            assertEquals(sees.name, listOf(setOf(edge) to 0L), seen)
+        }
+    }
+
     @Test fun exceptionMeansOffAndRoutingStillWorks() = runBlocking {
         var calls = 0
         val flaky = EngineCache {

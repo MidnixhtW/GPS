@@ -40,7 +40,8 @@ enum class TrafficMode(val key: String) {
  * 2. write 5 km/h on the probe segments into the working traffic file;
  * 3. route again (d1): d1 ≥ 1.5 × d0 is [TrafficMode.LIVE];
  * 4. else reopen the engine and route again (d2): d2 ≥ 1.5 × d0 is [TrafficMode.REOPEN], else [TrafficMode.OFF];
- * 5. zero the probe segments (and reopen once more if the engine read them at open).
+ * 5. zero the probe segments, write back any live speed held for them ([restore]), and reopen once more if the
+ *    engine read the file at open.
  * A pack with no probe (or none of its probe segments in the pack) is [TrafficMode.REOPEN]; any failure is
  * [TrafficMode.OFF], with the probe segments zeroed, so routing goes on as without traffic.
  */
@@ -48,6 +49,8 @@ class TrafficProbe(
     private val engines: EngineCache,
     private val traffic: (InstalledPack) -> TrafficTar,
     private val edgeFor: (InstalledPack, String) -> Long?,
+    /** Called with the probe edges once zeroed, so live speeds already on them are written back. */
+    private val restore: (InstalledPack, Set<Long>) -> Unit = { _, _ -> },
 ) {
     suspend fun run(pack: InstalledPack): TrafficMode {
         val probe = pack.manifest.probe ?: return TrafficMode.REOPEN
@@ -83,6 +86,7 @@ class TrafficProbe(
             try {
                 edges.forEach { tar.write(it, null) }
                 tar.flush()
+                restore(pack, edges.toSet())
                 // An engine that read the file when it opened still holds the 5 km/h: open it again on the zeroed file.
                 if (reopened) engines.reopen(pack)
             } catch (_: Exception) {

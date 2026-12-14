@@ -111,4 +111,26 @@ class LiveTrafficTest {
         assertEquals(0L, l.changedSinceMs)
         assertTrue(file.readBytes().contentEquals(golden("golden-zeroed.tar")))
     }
+
+    @Test fun reapplyRestoresSpeedsSomethingElseZeroed() {
+        // The traffic probe zeroes its edges when done; a live speed already on one must come back.
+        val l = live()
+        l.update(listOf(TileSpeed(segment = speeds[0].first, speedKmh = 20)))
+        tar!!.write(speeds[0].second, null); tar!!.flush()
+        assertEquals(0L, read(speeds[0].second))
+        l.reapply(setOf(speeds[0].second))
+        assertEquals(TrafficTar.encodeSpeed(20), read(speeds[0].second))
+        // An edge it holds no speed for stays as it is.
+        l.reapply(setOf(speeds[1].second))
+        assertEquals(0L, read(speeds[1].second))
+    }
+
+    @Test fun keysThePackLacksAreLookedUpOnce() {
+        file = tmp.newFile().also { it.writeBytes(golden("golden-zeroed.tar")) }
+        tar = TrafficTar(file)
+        val asked = mutableListOf<String>()
+        val l = LiveTraffic({ tar }, { asked += it; edges[it] }, { now })
+        repeat(3) { l.update(listOf(TileSpeed(segment = "0123456789abcdef", speedKmh = 50))) }
+        assertEquals(listOf("0123456789abcdef"), asked)
+    }
 }
