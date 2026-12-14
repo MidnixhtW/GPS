@@ -64,7 +64,23 @@ class AppGraph(
     checker: ServerChecker? = null,
     val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Exceptions that reached [scope] uncaught (a bug in background work); counted and dropped, never crashing. */
+    val backgroundErrors = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * The app's background scope. An exception no launch caught (a bug) is counted in [backgroundErrors] and dropped,
+     * never crashing the app; only its class is logged, since a message can quote places or keys (final review I1).
+     */
+    val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            backgroundErrors.incrementAndGet()
+            try {
+                android.util.Log.w("PrivateNav", "background work failed: ${e.javaClass.simpleName}")
+            } catch (_: RuntimeException) {
+                // android.util.Log isn't there (plain JVM): counting is enough.
+            }
+        },
+    )
 
     /** Hosts of the user's saved servers; nothing else can be contacted. */
     val allowlist = HostAllowlist()
@@ -374,7 +390,8 @@ class AppGraph(
                         .filter { !it.name.endsWith(".tmp") && it.name.removeSuffix(".tar") !in live }.forEach { it.delete() }
                     // A version whose copy was deleted gets a fresh one if it becomes live again (after a rollback).
                     trafficFresh.retainAll(live)
-                    dropLiveTraffic { it !in live }
+                    // Under the live-traffic lock, so a file is never closed under the expiry timer's or a tile's write.
+                    trafficWork { dropLiveTraffic { it !in live } }
                 }
             }
         }
@@ -401,9 +418,11 @@ class AppGraph(
     private inner class PackTraffic(val pack: org.privatenav.core.pack.InstalledPack) {
         private var open: org.privatenav.core.traffic.TrafficTar? = null
         private var failed = false
+        private var closed = false
 
         @Synchronized fun tar(): org.privatenav.core.traffic.TrafficTar? {
-            if (open == null && !failed) {
+            // Once dropped (the version was replaced or deleted), never reopened: that would recreate its working copy.
+            if (open == null && !failed && !closed) {
                 open = try {
                     trafficCopy(pack).takeIf { it.isFile }?.let { org.privatenav.core.traffic.TrafficTar(it) }
                 } catch (_: java.io.IOException) {
@@ -415,7 +434,12 @@ class AppGraph(
         }
 
         @Synchronized fun close() {
-            open?.close()
+            closed = true
+            try {
+                open?.close()
+            } catch (_: java.io.IOException) {
+                // Closing a file only being read back: nothing is lost.
+            }
             open = null
         }
 
@@ -463,6 +487,41 @@ class AppGraph(
             }
         }
     }
+
+    /** The expiry timer's step: speeds not read again for 15 minutes are zeroed (spec §8.3 rule 2). */
+    internal suspend fun expireLiveTraffic() = trafficWork {
+        onTrafficWork()
+        eachLiveTraffic { it.expire() }
+    }
+
+    /** With no hub saved: every pack's live speeds are zeroed. */
+    internal suspend fun clearLiveTraffic() = trafficWork {
+        onTrafficWork()
+        eachLiveTraffic { it.clear() }
+    }
+
+    /**
+     * Runs [op] on every pack version's live traffic. Like a tile's write, a failure (a bug, or a file error) is counted
+     * and never logged, and the other versions and the timer go on (spec §8.3 rule 2 still holds after one failure).
+     */
+    private fun eachLiveTraffic(op: (org.privatenav.core.traffic.LiveTraffic) -> Unit) {
+        for (t in synchronized(packTraffic) { packTraffic.values.toList() }) {
+            try {
+                op(t.live)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                liveTrafficErrors.incrementAndGet()
+            }
+        }
+    }
+
+    /** Test seam: closes [p]'s open traffic file under its writer, as a pack update or delete racing a write would. */
+    internal fun closeTrafficUnderWriter(p: org.privatenav.core.pack.InstalledPack) {
+        synchronized(packTraffic) { packTraffic["${p.id}@${p.version}"] }?.tar()?.close()
+    }
+
+    /** Test seam: the pack versions ("id@version") whose live traffic is held open. */
+    internal fun liveTrafficVersions(): Set<String> = synchronized(packTraffic) { packTraffic.keys.toSet() }
 
     /** Where every live-traffic write runs: off the main thread, one at a time. */
     private val trafficIo = Dispatchers.IO.limitedParallelism(1)
@@ -725,16 +784,14 @@ class AppGraph(
         // No hub configured: every pack's live speeds are zeroed, and none are written until a server is added.
         scope.launch {
             serverRepository.registry.collect { reg ->
-                if (reg.servers.isEmpty()) {
-                    trafficWork { synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.clear() } }
-                }
+                if (reg.servers.isEmpty()) clearLiveTraffic()
             }
         }
         // Speeds not read again for 15 minutes are zeroed even while no tile is fetched (spec §8.3 rule 2).
         scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(60_000)
-                trafficWork { synchronized(packTraffic) { packTraffic.values.toList() }.forEach { it.live.expire() } }
+                expireLiveTraffic()
             }
         }
     }
