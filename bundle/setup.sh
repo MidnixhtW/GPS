@@ -136,10 +136,31 @@ swap_in_next() {
     rmdir data/next
 }
 
+# A config edited since the last run is checked again, and the stages that
+# depend on it (style, server config) are rebuilt. A new state needs a full
+# rebuild, which only --refresh does.
+config_sum=$(sha256sum "$CONFIG_FILE" | cut -d ' ' -f 1)
+sum_file="$SETUP_DATA/.config-sha256"
+if [ -f "$sum_file" ] && [ "$(cat "$sum_file")" != "$config_sum" ]; then
+    echo "$config changed since the last run: checking it and rebuilding the map style and server config."
+    rm -f "$SETUP_DATA/.done-prepare" "$SETUP_DATA/.done-www" "$SETUP_DATA/.done-finalize"
+fi
+
 total=$SECONDS
 for stage in prepare download routing tiles www search finalize; do
     run_stage "$stage"
+    if [ "$stage" = prepare ]; then
+        built_state=$(cat "$SETUP_DATA/.done-download" 2>/dev/null || true)
+        state=$(bundle_value STATE)
+        if [ -n "$built_state" ] && [ "$built_state" != "$state" ]; then
+            rm -f "$SETUP_DATA/.done-prepare"
+            die "the state changed from $built_state to $state. Build the new state with: ./setup.sh --refresh"
+        fi
+    elif [ "$stage" = download ] && [ ! -s "$SETUP_DATA/.done-download" ]; then
+        bundle_value STATE >"$SETUP_DATA/.done-download"
+    fi
 done
+echo "$config_sum" >"$sum_file"
 
 if [ "$refresh" = 1 ]; then
     swap_in_next

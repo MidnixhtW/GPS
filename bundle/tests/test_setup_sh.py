@@ -32,7 +32,8 @@ if "builder" in args:
             print("private-nav.toml: state: 'gorgia' is not a US state", file=sys.stderr)
             sys.exit(2)
         touch("urls.json", "{}")
-        touch("bundle.env", "SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE=georgia\n")
+        state = os.environ.get("FAKE_STATE", "georgia")
+        touch("bundle.env", f"SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE={state}\n")
     elif stage == "download":
         touch("extract.osm.pbf"); touch("extract.poly")
     elif stage == "routing":
@@ -153,6 +154,34 @@ def test_refresh_swaps_atomically(tmp_bundle):
     clear_log(tmp_bundle)
     run_setup(tmp_bundle, "--refresh")
     assert not (tmp_bundle / "data/previous/previous").exists()
+
+
+def test_config_change_rebuilds_style_and_server_config(tmp_bundle):
+    run_setup(tmp_bundle)
+    cfg = tmp_bundle / "private-nav.toml"
+    cfg.write_text(cfg.read_text().replace("nav.example.org", "maps.example.org"))
+    clear_log(tmp_bundle)
+    r = run_setup(tmp_bundle)
+    assert stages_run(tmp_bundle) == ["prepare", "www", "finalize"]
+    assert "changed" in r.stdout
+    clear_log(tmp_bundle)
+    run_setup(tmp_bundle)
+    assert stages_run(tmp_bundle) == []
+
+
+def test_state_change_needs_refresh(tmp_bundle):
+    run_setup(tmp_bundle)
+    cfg = tmp_bundle / "private-nav.toml"
+    cfg.write_text(cfg.read_text().replace('"georgia"', '"alabama"'))
+    clear_log(tmp_bundle)
+    r = run_setup(tmp_bundle, check=False, extra_env={"FAKE_STATE": "alabama"})
+    assert r.returncode != 0 and "--refresh" in r.stderr
+    assert stages_run(tmp_bundle) == ["prepare"]
+    r = run_setup(tmp_bundle, check=False, extra_env={"FAKE_STATE": "alabama"})
+    assert r.returncode != 0 and "--refresh" in r.stderr
+    clear_log(tmp_bundle)
+    run_setup(tmp_bundle, "--refresh", extra_env={"FAKE_STATE": "alabama"})
+    assert stages_run(tmp_bundle) == ["prepare", "download", "routing", "tiles", "www", "search", "finalize"]
 
 
 def test_shellcheck_clean():

@@ -59,9 +59,11 @@ keeps the old build in `data/previous/` until the next refresh. Load the new
 build with `docker compose up -d --force-recreate`. An interrupted refresh
 resumes when you run `./setup.sh --refresh` again.
 
-Config edits (name, feeds, domain) only need the last stage again:
-`rm data/.done-finalize && ./setup.sh && docker compose up -d --force-recreate`.
-A new state needs `--refresh`.
+After editing `private-nav.toml` (name, domain, feeds), run `./setup.sh`
+again: it notices the change, checks the file, rebuilds the map style and the
+server config, and skips the rest. Then `docker compose up -d --force-recreate`.
+A different `state` needs `./setup.sh --refresh`; plain `./setup.sh` stops and
+says so.
 
 After a map rebuild the segment index changes; for a few minutes, speed
 reports sent by apps that still hold the old segment tiles may be rejected.
@@ -116,8 +118,10 @@ nothing else); `/search/api` and `/search/reverse` (Photon); static
 - Routing: `POST /routing/route` with Valhalla's JSON. Send
   `"date_time": {"type": 0}` so live speeds apply. Send closures as
   `exclude_polygons`.
-- Segments: `/segments/<version>/12/<x>/<y>.json` (gzip available), where
-  `<version>` is `map_data.version`. Each segment is
+- Segments: `<services.segments>/12/<x>/<y>.json` (gzip available). The
+  `segments` URL already ends in the build version
+  (`https://<domain>/segments/<map_data.version>`), so a new build gives new
+  URLs. Each segment is
   `{"w": way_id, "i": index, "c": road_class, "g": polyline6}` in travel
   direction. `(w, i)` is the segment identity for `POST /v1/speeds`.
 - Live speeds for display: `GET /v1/speeds?tile=12/x/y`.
