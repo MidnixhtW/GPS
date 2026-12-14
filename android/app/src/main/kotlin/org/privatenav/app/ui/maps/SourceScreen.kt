@@ -36,7 +36,8 @@ import org.privatenav.app.ui.theme.PnType
 @Composable
 fun SourceScreen(vm: MapsViewModel, onBack: () -> Unit) {
     val ui by vm.state.collectAsState()
-    SourceContent(ui.sourceUrl, onBack, onSave = { url -> vm.setSource(url).also { if (it) onBack() } })
+    // The page closes once the new source is saved, so nothing reads the old one after it closes (final review, P1 M4).
+    SourceContent(ui.sourceUrl, onBack, onSave = { url -> vm.setSource(url, onSaved = onBack) })
 }
 
 @Composable

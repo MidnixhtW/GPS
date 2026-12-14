@@ -138,6 +138,31 @@ class MapsScreenTest {
         assertEquals(0, web.requestCount)
     }
 
+    /** Final review, P1 M4: saving the source already set changes nothing (a queued download goes on). */
+    @Test fun savingTheSameSourceKeepsAQueuedDownload() {
+        useMockSource()
+        val vm = vm()
+        vm.download(fx.pack().entry, overMobileData = false).let { j -> awaitTrue { j.isCompleted } }
+        val wm = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
+        var done = false
+        assertTrue(vm.setSource(" ${server.catalogUrl} ") { done = true })
+        awaitTrue { done }
+        pass(200)
+        assertTrue("still queued", wm.getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().any { !it.state.isFinished })
+        vm.cancel("georgia")
+    }
+
+    /** Final review, P1 M4: the dialog closes only once the new source is saved (and old downloads cancelled). */
+    @Test fun aNewSourceIsSavedBeforeTheDialogCloses() {
+        useMockSource()
+        val vm = vm()
+        val other = server.catalogUrl.replace("/packs/", "/mirror/")
+        var sourceWhenDone: String? = null
+        assertTrue(vm.setSource(other) { sourceWhenDone = graph.settings.value.packSourceUrl })
+        awaitTrue { sourceWhenDone != null }
+        assertEquals(other, sourceWhenDone)
+    }
+
     @Test fun freeSpaceTextFromManifest() {
         compose.setContent { Themed { MapsContent(MapsUi(sheet = DisclosureUi("GitHub", true, big))) {} } }
         compose.onNodeWithText("Download the Georgia map").assertExists()

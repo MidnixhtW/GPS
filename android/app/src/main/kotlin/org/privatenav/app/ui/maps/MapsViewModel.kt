@@ -222,12 +222,18 @@ class MapsViewModel(
 
     /**
      * Saves a custom source; false (and nothing saved) when the address isn't acceptable. Null means GitHub. Queued
-     * downloads are cancelled: they were for the old source.
+     * downloads are cancelled: they were for the old source. The source already set changes nothing (a download
+     * queued from it goes on). [onSaved] runs once the setting holds the new source, so the dialog closes only then
+     * (final review, P1 M4).
      */
-    fun setSource(url: String?): Boolean {
+    fun setSource(url: String?, onSaved: () -> Unit = {}): Boolean {
         if (url != null && PackSource.custom(url, org.privatenav.app.BuildConfig.DEBUG) == null) return false
-        viewModelScope.launch { manager.changeSource(url?.trim()) }
+        val next = url?.trim()
         local.value = local.value.copy(listFailed = false)
+        viewModelScope.launch {
+            if (next != graph.settings.value.packSourceUrl) manager.changeSource(next)
+            onSaved()
+        }
         return true
     }
 
