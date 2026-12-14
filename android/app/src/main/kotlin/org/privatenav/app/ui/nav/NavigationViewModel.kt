@@ -44,6 +44,12 @@ import org.privatenav.core.voice.PhraseAssembler
 import org.privatenav.core.voice.VoiceMode
 import kotlin.random.Random
 
+/** The "Along the route" sheet: the four tiles, or one kind's list (empty when nothing was found). */
+sealed interface FindUi {
+    data object Menu : FindUi
+    data class Results(val kind: org.privatenav.core.poi.PoiKind, val items: List<org.privatenav.core.poi.Found>, val outside: Boolean = false) : FindUi
+}
+
 enum class Pill { OUTSIDE_AREA, BACK_IN_AREA, UNREACHABLE, OFF_ROUTE_OUTSIDE, REROUTING }
 
 data class NavUi(
@@ -61,6 +67,8 @@ data class NavUi(
     val destinationName: String? = null,
     /** The nearest speed or red-light camera ahead, when camera alerts are on and the server offers them. */
     val camera: org.privatenav.core.nav.CameraAlert? = null,
+    /** The Find sheet while it is open. */
+    val find: FindUi? = null,
 )
 
 /**
@@ -99,6 +107,7 @@ class NavigationViewModel(
     private var toastJob: Job? = null
     private var backInAreaUntil = 0L
     private val cameras = org.privatenav.core.nav.CameraAlerts()
+    private var findShownAt = 0L
 
     val queue = SpeedUploadQueue(
         scope = this.scope,
@@ -280,6 +289,7 @@ class NavigationViewModel(
     // --- prompts ----------------------------------------------------------------------------------
 
     fun tick() {
+        if (_state.value.find != null && nowMs() - findShownAt >= PROMPT_MS) closeFind()
         val d = drive.drive.value
         arbiter.tick(d.distanceToManeuverM, d.alongM)
         val shownAt = arbiter.shownAtMs
@@ -342,6 +352,73 @@ class NavigationViewModel(
         if (arbiter.current.value !is Prompt.LeftArea) return
         arbiter.answer()
         tick()
+    }
+
+    // --- find along the route -------------------------------------------------------------------
+
+    /** Opens "Along the route"; it closes by itself after 10 s without a choice. */
+    fun openFind() = showFind(FindUi.Menu)
+
+    fun closeFind() {
+        _state.value = _state.value.copy(find = null)
+    }
+
+    /** Fuel or charging ahead on the route, or parking near the end; from the trip's place tiles, on the phone. */
+    fun findList(kind: org.privatenav.core.poi.PoiKind) {
+        val places = graph.reportRepository.places.value
+        val items = when (kind) {
+            org.privatenav.core.poi.PoiKind.PARKING ->
+                drive.remainingStops().lastOrNull()?.let { org.privatenav.core.poi.AlongRoute.parkingNear(it, places) } ?: emptyList()
+            else -> {
+                val line = drive.routeLine.value
+                val along = drive.drive.value.alongM ?: 0.0
+                if (line == null) emptyList() else org.privatenav.core.poi.AlongRoute.ahead(line, along, places, kind)
+            }
+        }
+        showFind(FindUi.Results(kind, items, outside = !tracker.inside))
+    }
+
+    private fun showFind(f: FindUi) {
+        findShownAt = nowMs()
+        _state.value = _state.value.copy(find = f)
+    }
+
+    /**
+     * Fuel or charging becomes the next stop; parking becomes the last stop. This is an ordinary route request with
+     * the stops listed (What We Send); the route only changes once the new one is in hand.
+     */
+    fun chooseStop(found: org.privatenav.core.poi.Found) {
+        closeFind()
+        val from = position ?: drive.drive.value.position ?: return
+        val stops = drive.remainingStops()
+        val parking = found.poi.kind == org.privatenav.core.poi.PoiKind.PARKING
+        val newStops = if (parking) stops.dropLast(1) + found.poi.at else listOf(found.poi.at) + stops
+        val name = found.poi.name ?: graph.app.getString(defaultPlaceName(found.poi.kind))
+        scope.launch {
+            val best = try {
+                routes.routes(from, newStops).minByOrNull { it.durationS }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (best == null || ended) {
+                if (!ended) toast(graph.app.getString(R.string.find_failed))
+                return@launch
+            }
+            drive.replace(best)
+            val place = org.privatenav.core.places.Place("find-${nowMs()}", name, null, found.poi.at, org.privatenav.core.places.PlaceKind.RECENT)
+            val trip = graph.tripStops.value
+            graph.tripStops.value = if (parking) {
+                trip.dropLast(1) + place
+            } else {
+                // The stops still ahead are the last ones of the trip; the new stop goes before them.
+                val at = (trip.size - stops.size).coerceIn(0, trip.size)
+                trip.take(at) + place + trip.drop(at)
+            }
+            if (parking) _state.value = _state.value.copy(destinationName = name)
+            toast(graph.app.getString(if (parking) R.string.find_parking_set else R.string.find_stop_added, name))
+        }
     }
 
     // --- reports and rechecks ---------------------------------------------------------------------
@@ -458,6 +535,12 @@ class NavigationViewModel(
     }
 
     companion object {
+        fun defaultPlaceName(kind: org.privatenav.core.poi.PoiKind): Int = when (kind) {
+            org.privatenav.core.poi.PoiKind.FUEL -> R.string.find_fuel_station
+            org.privatenav.core.poi.PoiKind.CHARGING -> R.string.find_charging_station
+            else -> R.string.find_parking_place
+        }
+
         const val PROMPT_MS = 10_000L
         const val BACK_IN_AREA_MS = 4_000L
         const val TOAST_MS = 3_000L

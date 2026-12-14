@@ -48,6 +48,7 @@ fun NavigationScreen(
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
     onScrim: (() -> Unit)? = null,
+    onHud: () -> Unit = {},
 ) {
     val s by vm.state.collectAsState()
     KeepScreenOnDisposableEffect()
@@ -76,6 +77,12 @@ fun NavigationScreen(
             }
         },
         onDone = vm::done,
+        onFind = vm::openFind,
+        onFindKind = vm::findList,
+        onFindChoose = vm::chooseStop,
+        onFindBack = vm::openFind,
+        onFindClose = vm::closeFind,
+        onHud = onHud,
         reportOverlay = reportOverlay,
         reportHidden = reportHidden,
         onScrim = onScrim,
@@ -103,6 +110,12 @@ fun NavContent(
     onPromptLeft: () -> Unit = {},
     onPromptRight: () -> Unit = {},
     onDone: () -> Unit = {},
+    onFind: () -> Unit = {},
+    onFindKind: (org.privatenav.core.poi.PoiKind) -> Unit = {},
+    onFindChoose: (org.privatenav.core.poi.Found) -> Unit = {},
+    onFindBack: () -> Unit = {},
+    onFindClose: () -> Unit = {},
+    onHud: () -> Unit = {},
     reducedMotion: Boolean = false,
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
@@ -131,16 +144,30 @@ fun NavContent(
             return@Box
         }
         onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }
+        val find = s.find
+        if (find != null) {
+            // "Along the route" takes the bottom like the report sheet; tapping the map behind it closes it.
+            org.privatenav.app.ui.report.ReportScrim(onFindClose, Modifier.fillMaxSize())
+            FindSheet(
+                find, s.units, name, onFindKind, onFindChoose, onHud, onFindBack, onFindClose,
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            )
+        }
         // Bottom: speed, Report, then the one prompt spot: a driving prompt (Still there?, Faster route, Left
         // area) takes the trip bar's place, near the hand (design §4, §9 fix 4). Drawn before the top so the
         // turn sign stays above any sheet. TalkBack order: turn sign, prompt, trip bar, Report, speed.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+        if (find == null) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             reportOverlay()
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.semantics { traversalIndex = 4f }) {
                     org.privatenav.app.ui.nav.SpeedCluster(s.drive.speedKmh, s.drive.limitKmh, s.units, s.overspeed)
                 }
                 Spacer(Modifier.weight(1f))
+                if (!reportHidden) {
+                    Box(Modifier.padding(end = 12.dp).semantics { traversalIndex = 3f }) {
+                        org.privatenav.app.ui.components.FindButton(onFind)
+                    }
+                }
                 if (s.reportVisible && !reportHidden) {
                     Box(Modifier.semantics { traversalIndex = 3f }) { ReportButton(onReport, driving = true) }
                 }
