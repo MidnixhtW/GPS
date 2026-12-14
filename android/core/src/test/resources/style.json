@@ -1,0 +1,19 @@
+{
+  "version": 8,
+  "name": "light",
+  "glyphs": "https://tiles.example/fonts/{fontstack}/{range}.pbf",
+  "sources": {"protomaps": {"type": "vector", "url": "pmtiles://https://tiles.example/map.pmtiles"}},
+  "layers": [
+    {"id": "background", "type": "background", "paint": {"background-color": "#E7ECE5"}},
+    {"id": "earth", "type": "fill", "source": "protomaps", "source-layer": "earth", "paint": {"fill-color": "#E7ECE5"}},
+    {"id": "landuse_park", "type": "fill", "source": "protomaps", "source-layer": "landuse", "paint": {"fill-color": "#CBE2C3"}},
+    {"id": "landuse_hospital", "type": "fill", "source": "protomaps", "source-layer": "landuse", "paint": {"fill-color": "#F2E3E3"}},
+    {"id": "water", "type": "fill", "source": "protomaps", "source-layer": "water", "paint": {"fill-color": "#AFD0E6"}},
+    {"id": "roads_minor", "type": "line", "source": "protomaps", "source-layer": "roads", "paint": {"line-color": "#F6F7F3", "line-width": 1}},
+    {"id": "roads_primary", "type": "line", "source": "protomaps", "source-layer": "roads", "paint": {"line-color": "#FFFFFF", "line-width": 3}},
+    {"id": "roads_highway_casing", "type": "line", "source": "protomaps", "source-layer": "roads", "paint": {"line-color": "#E0C060", "line-width": 6}},
+    {"id": "roads_highway", "type": "line", "source": "protomaps", "source-layer": "roads", "paint": {"line-color": "#FBE29A", "line-width": 5}},
+    {"id": "custom", "type": "circle", "source": "protomaps", "source-layer": "pois", "paint": {"circle-color": "#FF0000"}},
+    {"id": "places", "type": "symbol", "source": "protomaps", "source-layer": "places", "layout": {"text-field": "{name}"}, "paint": {"text-color": "#16201C", "text-halo-color": "#FFFFFF"}}
+  ]
+}
