@@ -1,12 +1,18 @@
 # Private Nav server bundle: the only public service.
 # No `log` directive anywhere: Caddy then writes no access log. Runtime and
-# certificate messages are kept; per-request error logs are excluded below,
-# because they would contain the request path and the client address.
+# certificate messages are kept. Excluded below, because their entries carry
+# the client address and the full request URI (route coordinates, search
+# text, tile ids):
+#   http.log.error  per-request error log
+#   http.handlers   handler logs, e.g. reverse_proxy's "aborting with
+#                   incomplete response" whenever a phone hangs up mid-body
+#   http.stdlib     Go's HTTP server log (TLS handshake errors name the
+#                   client address)
 {
 	admin off
 	{$CADDY_EMAIL_OPTION}
 	log default {
-		exclude http.log.error
+		exclude http.log.error http.handlers http.stdlib
 	}
 }
 

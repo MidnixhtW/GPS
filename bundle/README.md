@@ -93,9 +93,11 @@ lifetimes set in the hub (see `hub/README.md`). No IP addresses, no routes,
 no searches, no tile requests.
 
 Logs:
-- **Caddy** has no access log. Per-request error logs are excluded, because
-  they would contain the request path and client address. Certificate and
-  start-up messages are kept.
+- **Caddy** has no access log. Per-request error logs, handler logs (the
+  reverse proxy logs every request a phone abandons mid-response) and Go's
+  HTTP server log are excluded, because their entries contain the client
+  address and the full request URI. Certificate and start-up messages are
+  kept.
 - **router** (Valhalla) and **photon** discard all output and run with Docker
   logging off (`logging: driver: none`): their logs would contain
   coordinates and search text. Health is checked over HTTP instead.
