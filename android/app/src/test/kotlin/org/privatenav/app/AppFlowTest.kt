@@ -187,6 +187,51 @@ class AppFlowTest {
         assertTrue(graph.tripStops.value.isEmpty())
     }
 
+    /** Owner audit R1: a new trip started inside the 8 s window must not bring back the old "Trip ended". */
+    @Test fun newTripWithin8SecondsOfEndShowsNoStaleTripEnded() {
+        graph.tripStops.value = listOf(a, b)
+        router.go(Screen.Navigating)
+        nav().end()
+        assertEquals(Screen.Map, router.current)
+        assertTrue(map().state.value.tripEnded)
+
+        // Within 8 s: a new destination, Go, drive, arrive.
+        val c = Place("c", "Cafe", null, LatLng(33.77, -84.39), PlaceKind.RECENT)
+        router.go(Screen.Preview(c))
+        val p = preview()
+        p.start()
+        awaitTrue { p.state.value.cards.isNotEmpty() }
+        assertEquals("trip 1's stops are not carried into trip 2", listOf(c), p.state.value.stops)
+        drive = FakeDriveSource(Polyline(listOf(start, c.at)))
+        p.go()
+        assertNull("Go drops the ended trip", graph.endedTrip.value)
+        val second = nav()
+        drive.drive.value = drive.drive.value.copy(arrived = true)
+        idle()
+        assertTrue(second.state.value.arrived)
+        second.done()
+
+        assertEquals(Screen.Map, router.current)
+        idle()
+        assertFalse("no stale Trip ended after trip 2", map().state.value.tripEnded)
+        assertNull(graph.endedTrip.value)
+        assertTrue(graph.tripStops.value.isEmpty())
+        assertNull(map().resume())
+    }
+
+    /** Owner audit R1: arriving drops any ended trip still in memory, however the trip was started. */
+    @Test fun arrivingClearsAnEndedTrip() {
+        router.go(Screen.Navigating)
+        val n = nav()
+        graph.endedTrip.value = listOf(a, b)
+        graph.tripStops.value = listOf(a, b)
+        drive.drive.value = drive.drive.value.copy(arrived = true)
+        idle()
+        assertTrue(n.state.value.arrived)
+        assertNull(graph.endedTrip.value)
+        assertTrue(graph.tripStops.value.isEmpty())
+    }
+
     @Test fun externalStopLeavesTheDrivingScreen() {
         router.go(Screen.Navigating)
         nav()

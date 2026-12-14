@@ -401,6 +401,7 @@ class NavigationViewModel(
         arbiter.clear()
         graph.closures.value = emptyList()
         graph.tripStops.value = emptyList()
+        graph.endedTrip.value = null
         graph.reportRepository.beginTrip()
         _state.value = _state.value.copy(arrived = true, prompt = null, pill = null)
     }

@@ -218,6 +218,8 @@ class RoutePreviewViewModel(
     fun go() {
         val s = _state.value
         val card = s.cards.getOrNull(s.selected) ?: return
+        // A new trip replaces any ended one: its "Trip ended [Resume]" must not come back later (audit R1).
+        graph.endedTrip.value = null
         graph.tripStops.value = s.stops
         onGo(card.summary, s.stops)
     }
