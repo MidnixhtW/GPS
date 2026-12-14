@@ -43,7 +43,8 @@ services:
     build: ../../hub
     image: private-nav/hub:local
     user: "10001:10001"
-    # Target: a 256 MB, 1 vCPU server (spec §7.1).
+    # Target: a 256 MB, 1 vCPU server (spec §7.1). A Georgia-size refresh peaks near 105 MB of heap
+    # (hub/tests/index_memory.rs; README "Memory"): about 2x headroom.
     mem_limit: 256m
     volumes:
       - ./data/hub/hub.toml:/etc/private-nav/hub.toml:ro

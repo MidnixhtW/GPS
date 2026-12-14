@@ -22,6 +22,12 @@ const MAX_SIG_BYTES: u64 = 4 << 10;
 /// Biggest segment list accepted, packed or not (Georgia's is about 60 MB unpacked).
 const MAX_LIST_BYTES: u64 = 1 << 30;
 const SEEN_FILE: &str = "catalog-seen.txt";
+/// Connecting may take this long; each read of a response may then stall this long (no bound on the whole download,
+/// so a ~15 MB list on a slow uplink still arrives).
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+const LIST_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// While a hub has no list at all, a failed refresh is retried after 15 min, doubling up to `refresh_hours`.
+const RETRY_FIRST: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// Base64 of a 32-byte Ed25519 public key, or None.
 pub fn decode_public_key(b64: &str) -> Option<VerifyingKey> {
@@ -105,6 +111,7 @@ fn is_version(s: &str) -> bool {
     date_ok && (rest.is_empty() || (rest.len() <= 4 && rest.starts_with('-') && rest[1..].bytes().all(|c| c.is_ascii_digit()) && rest.len() > 1))
 }
 
+#[cfg(test)]
 fn sha_hex(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -173,11 +180,13 @@ impl Refresher {
         Ok(Self { cfg, keys, client, dir, own })
     }
 
-    /// The client the hub uses: 60 s per request, its own user agent, no cookies, https unless the catalog is local.
+    /// The client the hub uses: 30 s to connect, 60 s per read, its own user agent, no cookies, https unless the
+    /// catalog is local.
     pub fn http_client(cfg: &PacksConfig) -> anyhow::Result<reqwest::Client> {
         Ok(reqwest::Client::builder()
             .https_only(cfg.catalog.starts_with("https://"))
-            .timeout(std::time::Duration::from_secs(60))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(LIST_READ_TIMEOUT)
             .user_agent(concat!("private-nav-hub/", env!("CARGO_PKG_VERSION")))
             .build()?)
     }
@@ -204,6 +213,13 @@ impl Refresher {
     /// One refresh: download what's new and verified, prune to `keep` versions, and build the union index. The
     /// caller swaps it in; on any error nothing is swapped.
     pub async fn refresh(&self) -> Result<(SegmentIndex, Lists), RefreshError> {
+        self.update().await?;
+        self.load()
+    }
+
+    /// The download half of [`Self::refresh`]: fetches and verifies what's new, prunes, and returns the lists now on
+    /// disk. `run` builds a new index only when they differ from the serving one's.
+    pub async fn update(&self) -> Result<Lists, RefreshError> {
         let catalog_url = reqwest::Url::parse(&self.cfg.catalog).map_err(|_| RefreshError::CatalogInvalid)?;
         let sig_url = reqwest::Url::parse(&format!("{}.sig", self.cfg.catalog)).map_err(|_| RefreshError::CatalogInvalid)?;
         let bytes = self.get(&catalog_url, MAX_JSON_BYTES).await.ok_or(RefreshError::CatalogUnreachable)?;
@@ -231,7 +247,7 @@ impl Refresher {
         std::fs::create_dir_all(&self.dir).map_err(|_| RefreshError::Disk)?;
         write_atomic(&self.dir.join(SEEN_FILE), catalog.updated.as_bytes()).map_err(|_| RefreshError::Disk)?;
         self.prune().map_err(|_| RefreshError::Disk)?;
-        self.load()
+        Ok(self.kept().1)
     }
 
     async fn fetch_version(&self, catalog_url: &reqwest::Url, entry: &CatalogEntry) -> Result<(), RefreshError> {
@@ -259,32 +275,62 @@ impl Refresher {
             return Err(invalid());
         }
         let url = manifest_url.join(&f.url).map_err(|_| invalid())?;
-        let raw = self.get(&url, f.bytes).await.ok_or_else(|| RefreshError::ListUnreachable(id.clone()))?;
-        if raw.len() as u64 != f.bytes || sha_hex(&raw) != f.sha256 {
-            return Err(RefreshError::ListHash(id));
-        }
-        let csv = if gzip {
-            let want = f.unpacked_bytes.unwrap_or(0);
-            let mut out = Vec::new();
-            flate2::read::GzDecoder::new(raw.as_slice())
-                .take(want + 1)
-                .read_to_end(&mut out)
-                .map_err(|_| RefreshError::ListHash(id.clone()))?;
-            if out.len() as u64 != want || Some(sha_hex(&out)) != f.unpacked_sha256 {
-                return Err(RefreshError::ListHash(id));
-            }
-            out
-        } else {
-            raw
-        };
-        // A list that doesn't parse is refused before it is kept.
-        let text = std::str::from_utf8(&csv).map_err(|_| RefreshError::Index)?;
-        SegmentIndex::parse_many(None, &[text]).map_err(|_| RefreshError::Index)?;
         let dir = self.version_dir(&entry.id, &entry.version);
         std::fs::create_dir_all(&dir).map_err(|_| RefreshError::Disk)?;
-        write_atomic(&dir.join("built_at"), m.built_at.as_bytes()).map_err(|_| RefreshError::Disk)?;
-        write_atomic(&dir.join("segments.csv"), &csv).map_err(|_| RefreshError::Disk)?;
-        Ok(())
+        // Download and unpack through files, hashing as the bytes pass: neither the packed nor the unpacked list is
+        // ever held whole in memory (review I4).
+        let packed = dir.join("segments.download");
+        let unpacked = dir.join("segments.csv.tmp");
+        let result = async {
+            let (n, sha) = self.get_to_file(&url, f.bytes, &packed).await.ok_or_else(|| RefreshError::ListUnreachable(id.clone()))?;
+            if n != f.bytes || sha != f.sha256 {
+                return Err(RefreshError::ListHash(id.clone()));
+            }
+            let csv_path = if gzip {
+                let want = f.unpacked_bytes.unwrap_or(0);
+                let src = std::fs::File::open(&packed).map_err(|_| RefreshError::Disk)?;
+                let dst = std::fs::File::create(&unpacked).map_err(|_| RefreshError::Disk)?;
+                let mut w = HashingWriter::new(std::io::BufWriter::new(dst));
+                std::io::copy(&mut flate2::read::GzDecoder::new(std::io::BufReader::new(src)).take(want + 1), &mut w)
+                    .map_err(|_| RefreshError::ListHash(id.clone()))?;
+                let (n, sha) = w.finish().map_err(|_| RefreshError::Disk)?;
+                if n != want || Some(sha) != f.unpacked_sha256 {
+                    return Err(RefreshError::ListHash(id.clone()));
+                }
+                &unpacked
+            } else {
+                &packed
+            };
+            // A list that doesn't parse is refused before it is kept.
+            let file = std::fs::File::open(csv_path).map_err(|_| RefreshError::Disk)?;
+            SegmentIndex::validate_list(file).map_err(|_| RefreshError::Index)?;
+            write_atomic(&dir.join("built_at"), m.built_at.as_bytes()).map_err(|_| RefreshError::Disk)?;
+            std::fs::rename(csv_path, dir.join("segments.csv")).map_err(|_| RefreshError::Disk)
+        }
+        .await;
+        let _ = std::fs::remove_file(&packed);
+        let _ = std::fs::remove_file(&unpacked);
+        if result.is_err() {
+            // Nothing half-kept: a version folder without segments.csv is never loaded, and is removed here.
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        result
+    }
+
+    /// Streams a response body into [path], at most [max] bytes; returns its length and SHA-256.
+    async fn get_to_file(&self, url: &reqwest::Url, max: u64, path: &Path) -> Option<(u64, String)> {
+        let mut resp = self.client.get(url.clone()).send().await.ok()?;
+        if !resp.status().is_success() || resp.content_length().is_some_and(|n| n > max) {
+            return None;
+        }
+        let mut w = HashingWriter::new(std::io::BufWriter::new(std::fs::File::create(path).ok()?));
+        while let Some(chunk) = resp.chunk().await.ok()? {
+            std::io::Write::write_all(&mut w, &chunk).ok()?;
+            if w.len > max {
+                return None;
+            }
+        }
+        w.finish().ok()
     }
 
     /// Per configured pack, its kept versions on disk, newest (`built_at`) first.
@@ -320,8 +366,8 @@ impl Refresher {
         Ok(())
     }
 
-    /// The union index from what is on disk (used at startup, before any network, and after each refresh).
-    pub fn load(&self) -> Result<(SegmentIndex, Lists), RefreshError> {
+    /// The kept segment list files, and the same as status lists.
+    fn kept(&self) -> (Vec<PathBuf>, Lists) {
         let mut files = Vec::new();
         let mut lists = Vec::new();
         for (id, versions) in self.on_disk() {
@@ -331,12 +377,62 @@ impl Refresher {
                 lists.push((id, kept));
             }
         }
+        (files, lists)
+    }
+
+    /// The union index from what is on disk (used at startup, before any network, and after each refresh).
+    pub fn load(&self) -> Result<(SegmentIndex, Lists), RefreshError> {
+        let (files, lists) = self.kept();
         if files.is_empty() && self.own.is_none() {
             return Err(RefreshError::Index);
         }
         let index = SegmentIndex::load_many(self.own.as_deref(), &files).map_err(|_| RefreshError::Index)?;
         Ok((index, lists))
     }
+}
+
+/// Writes through, counting and hashing what passes.
+struct HashingWriter<W: std::io::Write> {
+    inner: W,
+    sha: Sha256,
+    len: u64,
+}
+
+impl<W: std::io::Write> HashingWriter<W> {
+    fn new(inner: W) -> Self {
+        Self { inner, sha: Sha256::new(), len: 0 }
+    }
+
+    fn finish(mut self) -> std::io::Result<(u64, String)> {
+        self.inner.flush()?;
+        Ok((self.len, self.sha.finalize().iter().map(|x| format!("{x:02x}")).collect()))
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for HashingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.sha.update(&buf[..n]);
+        self.len += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// How long `run` waits before the next refresh. A hub with lists loaded waits `full` (`refresh_hours`) either way;
+/// one with none yet (a new hub-only server whose first fetch failed) retries after [RETRY_FIRST], doubling up to
+/// `full`, so it doesn't refuse every speed item for a day.
+fn next_wait(ok: bool, have_lists: bool, retry: &mut std::time::Duration, full: std::time::Duration) -> std::time::Duration {
+    if ok || have_lists {
+        *retry = RETRY_FIRST;
+        return full;
+    }
+    let wait = (*retry).min(full);
+    *retry = (*retry * 2).min(full);
+    wait
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -353,29 +449,49 @@ pub struct ListsStatus {
 }
 
 /// Loads what's on disk, then refreshes every `refresh_hours` (the first at once); a failed refresh logs one line
-/// and is tried again at the next interval. Each good index replaces the shared one whole.
+/// and is tried again at the next interval, or sooner while no list is loaded ([next_wait]). A new index is built
+/// only when the kept lists changed, and replaces the shared one whole.
 pub async fn run(
     refresher: Refresher,
     shared: Arc<SharedIndex>,
     status: Arc<crate::status::StatusState>,
     clock: Arc<dyn crate::clock::Clock>,
 ) {
+    let mut serving: Option<Lists> = None;
     if let Ok((index, lists)) = refresher.load() {
         shared.set(Some(Arc::new(index)));
-        status.segment_lists.lock().unwrap_or_else(|e| e.into_inner()).lists = lists;
+        status.segment_lists.lock().unwrap_or_else(|e| e.into_inner()).lists = lists.clone();
+        serving = Some(lists);
     }
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(refresher.cfg.refresh_hours * 3600));
+    let full = std::time::Duration::from_secs(refresher.cfg.refresh_hours * 3600);
+    let mut retry = RETRY_FIRST;
     loop {
-        tick.tick().await;
-        match refresher.refresh().await {
-            Ok((index, lists)) => {
-                shared.set(Some(Arc::new(index)));
-                let mut s = status.segment_lists.lock().unwrap_or_else(|e| e.into_inner());
-                s.lists = lists;
-                s.refreshed_minute = Some(clock.now_minute());
+        let ok = match refresher.update().await {
+            Ok(lists) if serving.as_ref() == Some(&lists) => {
+                status.segment_lists.lock().unwrap_or_else(|e| e.into_inner()).refreshed_minute = Some(clock.now_minute());
+                true
             }
-            Err(e) => eprintln!("{}", e.log_line()),
-        }
+            Ok(_) => match refresher.load() {
+                Ok((index, lists)) => {
+                    shared.set(Some(Arc::new(index)));
+                    let mut s = status.segment_lists.lock().unwrap_or_else(|e| e.into_inner());
+                    s.lists = lists.clone();
+                    s.refreshed_minute = Some(clock.now_minute());
+                    serving = Some(lists);
+                    true
+                }
+                Err(e) => {
+                    eprintln!("{}", e.log_line());
+                    false
+                }
+            },
+            Err(e) => {
+                eprintln!("{}", e.log_line());
+                false
+            }
+        };
+        let have_lists = serving.as_ref().is_some_and(|l| !l.is_empty());
+        tokio::time::sleep(next_wait(ok, have_lists, &mut retry, full)).await;
     }
 }
 
@@ -537,6 +653,54 @@ mod tests {
         // After a restart the lists load from disk, before any network.
         let (ix, _) = h.refresher(dir.path(), 2).load().unwrap();
         assert_eq!(ix.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn update_reports_unchanged_lists_so_no_index_is_rebuilt() {
+        // The daily refresh usually finds nothing new: `run` then keeps the serving index and builds none.
+        let h = host().await;
+        let dir = tempfile::tempdir().unwrap();
+        let r = h.refresher(dir.path(), 2);
+        h.version("georgia", "2026-12-02", "2026-12-02T04:00:00Z", &[K1]);
+        h.catalog("2026-12-02T05:00:00Z", &[("georgia", "2026-12-02")]);
+        let first = r.update().await.unwrap();
+        assert_eq!(first, vec![("georgia".to_string(), vec!["2026-12-02".to_string()])]);
+        h.catalog("2026-12-03T05:00:00Z", &[("georgia", "2026-12-02")]);
+        assert_eq!(r.update().await.unwrap(), first);
+    }
+
+    #[test]
+    fn a_hub_with_no_lists_retries_soon() {
+        let full = std::time::Duration::from_secs(24 * 3600);
+        let min = |m: u64| std::time::Duration::from_secs(m * 60);
+        let mut retry = RETRY_FIRST;
+        // No list loaded yet: 15 min, then doubling, never past the refresh interval.
+        assert_eq!(next_wait(false, false, &mut retry, full), min(15));
+        assert_eq!(next_wait(false, false, &mut retry, full), min(30));
+        assert_eq!(next_wait(false, false, &mut retry, full), min(60));
+        for _ in 0..10 {
+            next_wait(false, false, &mut retry, full);
+        }
+        assert_eq!(next_wait(false, false, &mut retry, full), full);
+        // With lists loaded, a failure waits the normal interval; a success resets the backoff.
+        assert_eq!(next_wait(false, true, &mut retry, full), full);
+        assert_eq!(next_wait(true, true, &mut retry, full), full);
+        assert_eq!(next_wait(false, false, &mut retry, full), min(15));
+    }
+
+    #[test]
+    fn http_client_bounds_each_read_not_the_whole_download() {
+        // A ~15 MB list on a slow uplink must not hit a whole-request timeout (review minor 5): built without one.
+        assert_eq!(LIST_READ_TIMEOUT, std::time::Duration::from_secs(60));
+        assert!(Refresher::http_client(&PacksConfig {
+            catalog: "https://example.org/packs/catalog.json".into(),
+            public_keys: vec![],
+            ids: vec![],
+            refresh_hours: 24,
+            keep: 2,
+            dir: "/tmp/x".into(),
+        })
+        .is_ok());
     }
 
     async fn good(h: &Host, dir: &Path) -> Refresher {

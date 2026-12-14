@@ -8,6 +8,19 @@ Caddy and the hub: no Valhalla, Photon, Nominatim or map build.
 Target: 256 MB RAM, 1 vCPU, 2 GB disk (the hub is held to 256 MB). With
 `mirror = true` it also needs room for every pack in the catalog.
 
+### Memory
+
+The hub's biggest use is the segment index. Measured with a synthetic
+Georgia-size list (1,000,000 rows, 61 MB of text; `cargo test --release
+--test index_memory -- --nocapture` in `hub/`): the index takes 33 MB; a
+refresh that finds a new pack version streams it to disk, checks it (27 MB
+at most, no index built) and builds the new two-version index (34 MB, 71 MB
+at its peak) while the current one still serves, so about 105 MB of heap at
+the worst moment, and 133 MB peak resident for the whole test process. A
+refresh that finds nothing new builds nothing. `mem_limit: 256m` leaves
+about twice that as headroom for the runtime, reports and live speeds; the
+test fails if the refresh peak passes 130 MB.
+
 ## Setup
 
 Needs Docker with the compose plugin, `curl`, `python3` (3.11 or newer) and
