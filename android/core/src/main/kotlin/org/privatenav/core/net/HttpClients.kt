@@ -19,7 +19,8 @@ const val USER_AGENT = "PrivateNav"
  * - the DNS resolver refuses unlisted hosts, so no lookup or connection is ever made to them (redirects too);
  * - an application interceptor rejects unlisted hosts before anything else happens;
  * - a network interceptor checks every hop again.
- * No cookies, no cache, a fixed User-Agent, no other identifying header.
+ * No cookies, no cache, a fixed User-Agent, no other identifying header. Conditional headers (If-None-Match,
+ * If-Modified-Since) are stripped too, so a server can't use ETags as a per-install cookie.
  */
 fun privateNavHttpClient(allowlist: HostAllowlist, base: OkHttpClient? = null): OkHttpClient {
     val guard = Interceptor { chain ->
@@ -32,6 +33,8 @@ fun privateNavHttpClient(allowlist: HostAllowlist, base: OkHttpClient? = null): 
             chain.request().newBuilder()
                 .header("User-Agent", USER_AGENT)
                 .removeHeader("Cookie")
+                .removeHeader("If-None-Match")
+                .removeHeader("If-Modified-Since")
                 .build(),
         )
     }

@@ -70,6 +70,12 @@ class NavigationScreenTest {
         compose.onNodeWithContentDescription("Your speed 34 miles per hour. Speed limit 35.").assertIsDisplayed()
     }
 
+    // Audit minor 5: overspeed isn't told by color alone.
+    @Test fun overspeedSaidInLabel() {
+        show(base.copy(overspeed = true))
+        compose.onNodeWithContentDescription("Your speed 34 miles per hour. Speed limit 35. Over the speed limit.").assertIsDisplayed()
+    }
+
     @Test fun laneRowShowsActive() {
         val lanes = listOf(
             Lane(listOf("left"), false, null),

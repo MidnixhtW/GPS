@@ -48,6 +48,19 @@ class HttpClientsTest {
         assertNull(second.headers["Cookie"])
     }
 
+    // Privacy M3: a server could hand out per-install ETags as a cookie substitute; revalidation headers never go out.
+    @Test fun stripsConditionalHeaders() {
+        allow.set(setOf(server.hostName))
+        server.enqueue(ok(""))
+        client.newCall(
+            Request.Builder().url(server.url("/t")).header("If-None-Match", "\"install-42\"")
+                .header("If-Modified-Since", "Mon, 01 Jan 2024 00:00:00 GMT").build(),
+        ).execute().close()
+        val r = server.takeRequest()
+        assertNull(r.headers["If-None-Match"])
+        assertNull(r.headers["If-Modified-Since"])
+    }
+
     @Test fun allowlistUpdatesTakeEffect() {
         allow.set(emptySet())
         assertThrows(BlockedHostException::class.java) { call("/") }

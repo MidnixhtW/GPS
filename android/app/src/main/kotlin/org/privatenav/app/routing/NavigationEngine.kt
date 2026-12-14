@@ -54,7 +54,8 @@ class NavigationEngine(
             DefaultForegroundNotificationBuilder(context.applicationContext),
         ),
     ).also { core ->
-        core.minimumTimeBeforeRecalculation = 5.seconds
+        // Privacy M4: an off-route driver sends a position to the router at most every 15 s.
+        core.minimumTimeBeforeRecalculation = 15.seconds
         core.deviationHandler = RouteDeviationHandler { _, _, remaining ->
             if (insideCoverage()) CorrectiveAction.GetNewRoutes(remaining) else CorrectiveAction.DoNothing
         }

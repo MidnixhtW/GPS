@@ -58,10 +58,10 @@ fun WhatWeSendContent(servers: List<WwsServer>, units: Units, shareSpeeds: Boole
         )
         Item(
             stringResource(R.string.wws_drive_t),
-            stringResource(R.string.wws_drive, stringResource(if (metric) R.string.wws_edge_metric else R.string.wws_edge_imperial)),
+            stringResource(R.string.wws_drive, stringResource(if (metric) R.string.wws_edge_metric else R.string.wws_edge_imperial)) +
+                (if (shareSpeeds) " " + stringResource(R.string.wws_segments) else ""),
             stringResource(if (shareSpeeds) R.string.wws_drive_on else R.string.wws_drive_off),
         )
-        if (shareSpeeds) Item(stringResource(R.string.wws_segments_t), stringResource(R.string.wws_segments))
         Item(stringResource(R.string.wws_vote_t), stringResource(R.string.wws_vote))
         Column(
             Modifier.fillMaxWidth().padding(top = 8.dp).background(p.surface2, RoundedCornerShape(12.dp)).padding(12.dp),

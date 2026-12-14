@@ -215,7 +215,7 @@
     <string name="wws_intro_many">Everything goes to the servers you chose, and each one only while you\'re inside its area: %1$s. Nothing goes to anyone else.</string>
     <string name="wws_intro_none">No server is chosen yet, so nothing is sent.</string>
     <string name="wws_search_t">When you search</string>
-    <string name="wws_search">The words you type.</string>
+    <string name="wws_search">The words you type, as you type them.</string>
     <string name="wws_route_t">When you plan a route</string>
     <string name="wws_route">Your start point, any stops, and where you\'re going. The server needs them to find the way. While you drive, it gets your spot again if you leave the route or when the app checks for a faster way.</string>
     <string name="wws_map_t">To draw the map</string>
@@ -230,7 +230,6 @@
     <string name="wws_drive">A piece of road and your speed on it. Each one is sent alone, 30 seconds to 15 minutes later. Never %1$s of a trip. You can turn this off.</string>
     <string name="wws_edge_imperial">the first or last third of a mile</string>
     <string name="wws_edge_metric">the first or last 500 meters</string>
-    <string name="wws_segments_t">To match your speed to a road</string>
     <string name="wws_segments">To match your speed to a road, which map squares you drive through.</string>
     <string name="wws_drive_on">Sharing road speeds is on.</string>
     <string name="wws_drive_off">Sharing road speeds is off.</string>

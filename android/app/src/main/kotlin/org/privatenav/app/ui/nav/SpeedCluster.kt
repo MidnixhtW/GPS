@@ -23,16 +23,17 @@ import org.privatenav.app.ui.theme.PnType
 import org.privatenav.core.nav.displaySpeed
 import org.privatenav.core.settings.Units
 
-fun speedLabel(speedKmh: Double?, limitKmh: Double?, units: Units): String {
+fun speedLabel(speedKmh: Double?, limitKmh: Double?, units: Units, over: Boolean = false): String {
     val unitLong = if (units == Units.MILES) "miles per hour" else "kilometers per hour"
     val speed = "Your speed ${displaySpeed(speedKmh ?: 0.0, units)} $unitLong."
-    return if (limitKmh == null) speed else "$speed Speed limit ${displaySpeed(limitKmh, units)}."
+    val withLimit = if (limitKmh == null) speed else "$speed Speed limit ${displaySpeed(limitKmh, units)}."
+    return if (over) "$withLimit Over the speed limit." else withLimit
 }
 
 @Composable
 fun SpeedCluster(speedKmh: Double?, limitKmh: Double?, units: Units, over: Boolean, modifier: Modifier = Modifier) {
     val p = LocalPnPalette.current
-    val label = speedLabel(speedKmh, limitKmh, units)
+    val label = speedLabel(speedKmh, limitKmh, units, over)
     Row(
         modifier.clearAndSetSemantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
@@ -43,6 +44,7 @@ fun SpeedCluster(speedKmh: Double?, limitKmh: Double?, units: Units, over: Boole
             color = if (over) p.danger else p.surface,
             contentColor = if (over) p.surface else p.onSurface,
             shadowElevation = 4.dp,
+            border = if (over) androidx.compose.foundation.BorderStroke(4.dp, p.surface) else null,
             modifier = Modifier.size(80.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
