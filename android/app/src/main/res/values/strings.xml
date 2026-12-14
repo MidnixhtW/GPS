@@ -1,4 +1,241 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- All copy follows docs/design/2026-12-14-app-ux-design.md section 7. %1$s is a server name unless noted. -->
 <resources>
     <string name="app_name">Private Nav</string>
+
+    <!-- Welcome -->
+    <string name="welcome_title">Private Nav</string>
+    <string name="welcome_tagline">Directions that don\'t track you</string>
+    <string name="welcome_body">Turn-by-turn directions, live traffic and hazard reports from other drivers.</string>
+    <string name="welcome_no_account">No account, no phone number, no email.</string>
+    <string name="welcome_no_ads">No ads, no tracking, no trip history.</string>
+    <string name="welcome_start">Get started</string>
+    <string name="welcome_foss">Free and open source</string>
+
+    <!-- Choose a server -->
+    <string name="choose_title">Choose a server</string>
+    <string name="choose_body">Your server gives you maps, search, routes and reports. Pick one that covers where you drive. You can change it later.</string>
+    <string name="choose_other">Use another server</string>
+    <string name="choose_other_hint">Type its address</string>
+    <string name="choose_footer">This list comes with the app. Choosing a server contacts only that server.</string>
+    <string name="choose_disabled">Choose a server</string>
+    <string name="choose_use">Use %1$s</string>
+    <string name="check">Check</string>
+    <string name="checking">Checking…</string>
+    <string name="check_unreachable">Couldn\'t reach that address. Check the spelling and try again.</string>
+    <string name="check_not_private_nav">That address isn\'t a Private Nav server.</string>
+    <string name="check_logs_on">This server doesn\'t say its logs are off. You can still add it.</string>
+    <string name="check_logs_off">Logs off.</string>
+
+    <!-- Location -->
+    <string name="location_title">Allow location</string>
+    <string name="location_body">Private Nav uses your location on this phone to show where you are and to guide you.</string>
+    <string name="location_where">It goes to %1$s only when you plan a route or send a report. It never goes anywhere else.</string>
+    <string name="share_speeds">Share road speeds</string>
+    <string name="share_speeds_onboarding">Helps everyone see traffic. Each speed is sent on its own, never tied to you or your trip.</string>
+    <string name="see_what_we_send">See exactly what we send</string>
+    <string name="location_allow">Allow location</string>
+    <string name="not_now">Not now</string>
+    <string name="location_off">Location is off. Turn it on to see where you are and get directions.</string>
+    <string name="open_settings">Open settings</string>
+
+    <!-- Map -->
+    <string name="where_to">Where to?</string>
+    <string name="report">Report</string>
+    <string name="osm_credit">© OpenStreetMap contributors</string>
+    <string name="settings_button">Settings</string>
+    <string name="locate_button">Show my location</string>
+    <string name="report_button_label">Report something on the road</string>
+    <string name="server_chip_label">Connected to %1$s. See what we send.</string>
+    <string name="unreachable_title">Can\'t reach %1$s</string>
+    <string name="unreachable_body">Map areas you\'ve already seen still show. Reports and traffic will come back when it does.</string>
+    <string name="try_again">Try again</string>
+    <string name="trip_ended">Trip ended</string>
+    <string name="resume">Resume</string>
+
+    <!-- Report details -->
+    <string name="from_drivers">From drivers.</string>
+    <string name="from_official">From official sources.</string>
+    <string name="still_there">Still there?</string>
+    <string name="gone">Gone</string>
+    <string name="yes">Yes</string>
+    <string name="thanks_gone">Thanks. Marked gone.</string>
+    <string name="thanks_still_there">Thanks. Marked still there.</string>
+    <string name="report_badge_label">%1$s report. Open details.</string>
+
+    <!-- Report types -->
+    <string name="type_crash">Crash</string>
+    <string name="type_police">Police</string>
+    <string name="type_hazard">Hazard</string>
+    <string name="type_closed">Road closed</string>
+    <string name="type_construction">Construction</string>
+    <string name="type_stalled">Stalled car</string>
+
+    <!-- Report sheet -->
+    <string name="report_sheet_title">Report</string>
+    <string name="report_sheet_subtitle">At the spot where you opened this</string>
+    <string name="report_tile_label">Report %1$s</string>
+    <string name="cancel">Cancel</string>
+    <string name="report_sent">%1$s reported</string>
+    <string name="undo">Undo</string>
+    <string name="report_canceled">Report canceled</string>
+    <string name="report_failed">Couldn\'t send report. Check your connection.</string>
+
+    <!-- Search -->
+    <string name="search_hint">Search for an address or place</string>
+    <string name="search_empty">Search for an address or place. Nothing you search is saved.</string>
+    <string name="search_no_results">No places match \"%1$s\". Check the spelling, or try a nearby street or town.</string>
+    <string name="search_note">Searches go to %1$s and nowhere else. Nothing you search is saved.</string>
+    <string name="search_offline">Couldn\'t search. %1$s didn\'t answer.</string>
+    <string name="outside_area">Outside %1$s\'s area</string>
+    <string name="home">Home</string>
+    <string name="work">Work</string>
+    <string name="recent">Recent</string>
+    <string name="favorites">Favorites</string>
+    <string name="save_home">Save as Home</string>
+    <string name="save_work">Save as Work</string>
+    <string name="save_favorite">Save to favorites</string>
+    <string name="more_options">More options for %1$s</string>
+    <string name="back">Back</string>
+    <string name="clear_search">Clear search</string>
+
+    <!-- Route preview -->
+    <string name="route_fastest">Fastest</string>
+    <string name="route_slower">+%1$d min</string>
+    <string name="route_minutes">%1$d min</string>
+    <string name="route_via">%1$s via %2$s</string>
+    <string name="route_no_reports">No reports.</string>
+    <string name="go">Go</string>
+    <string name="route_outside_title">Part of this trip is outside %1$s\'s area</string>
+    <string name="route_outside_body">Directions keep working there. Reports, traffic and rerouting stop at the edge.</string>
+    <string name="add_another_server">Add another server</string>
+    <string name="route_error_server">Couldn\'t find a route. %1$s didn\'t answer.</string>
+    <string name="route_error_none">No route found to this place by car.</string>
+    <string name="route_error_location">Location is off. Turn it on to get directions.</string>
+    <string name="route_options">Route options</string>
+    <string name="avoid_tolls">Avoid tolls</string>
+    <string name="avoid_highways">Avoid highways</string>
+    <string name="avoid_ferries">Avoid ferries</string>
+    <string name="add_stop">Add stop</string>
+    <string name="remove_stop">Remove %1$s</string>
+    <string name="move_up">Move %1$s up</string>
+    <string name="move_down">Move %1$s down</string>
+    <string name="finding_route">Finding a route…</string>
+    <string name="done">Done</string>
+
+    <!-- Navigation -->
+    <string name="end">End</string>
+    <string name="end_trip">End trip</string>
+    <string name="show_whole_route">Show whole route</string>
+    <string name="voice_on">Voice guidance on. Tap to mute.</string>
+    <string name="voice_off">Voice guidance off. Tap to unmute.</string>
+    <string name="trip_details">%1$s, arrive %2$s</string>
+    <string name="faster_route">Faster route</string>
+    <string name="saves_min">Saves %1$d min. %2$s</string>
+    <string name="reason_closure">Road closed on your route.</string>
+    <string name="reason_crash">Crash on your route.</string>
+    <string name="reason_traffic">Traffic on your route.</string>
+    <string name="keep">Keep</string>
+    <string name="switch_route">Switch</string>
+    <string name="switched">Switched to faster route</string>
+    <string name="reported_ahead">%1$s reported ahead</string>
+    <string name="rerouting">Rerouting…</string>
+    <string name="off_route_outside">You\'re off route. Rerouting isn\'t available here. Head back to the blue line.</string>
+    <string name="left_area_title">You\'ve left %1$s\'s area</string>
+    <string name="left_area_body">Directions continue. Reports, traffic and rerouting are paused until you\'re back.</string>
+    <string name="ok">OK</string>
+    <string name="pill_outside">Outside your server\'s area</string>
+    <string name="back_in_area">You\'re back in %1$s\'s area.</string>
+    <string name="arrived">Arrived</string>
+    <string name="you_arrived">You\'ve arrived</string>
+    <string name="no_record">Private Nav keeps no record of this trip.</string>
+    <string name="next_turn_label">Next turn: in %1$s, %2$s</string>
+    <string name="speed_label">Your speed %1$d %2$s.</string>
+    <string name="speed_limit_label"> Speed limit %1$d.</string>
+    <string name="mph_long">miles per hour</string>
+    <string name="kmh_long">kilometers per hour</string>
+    <string name="mph">mph</string>
+    <string name="kmh">km/h</string>
+    <string name="use_lane">Use this lane</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="section_server">Server</string>
+    <string name="what_we_send">What we send</string>
+    <string name="what_we_send_sub">Exactly what leaves this phone, and where it goes</string>
+    <string name="section_driving">Driving</string>
+    <string name="voice_guidance">Voice guidance</string>
+    <string name="voice_all">All</string>
+    <string name="voice_alerts">Alerts only</string>
+    <string name="voice_off_option">Off</string>
+    <string name="voice">Voice</string>
+    <string name="voice_placeholder">Placeholder tones</string>
+    <string name="speed_alert">Speed alert</string>
+    <string name="speed_alert_off">Off</string>
+    <string name="speed_alert_visual">On screen</string>
+    <string name="speed_alert_tone">On screen and sound</string>
+    <string name="units">Units</string>
+    <string name="units_miles">Miles</string>
+    <string name="units_km">Kilometers</string>
+    <string name="map_colors">Map colors</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_day">Day</string>
+    <string name="theme_night">Night</string>
+    <string name="section_privacy">Privacy</string>
+    <string name="share_speeds_settings">Helps everyone see traffic. Never tied to you or your trip.</string>
+    <string name="remember_recents">Remember recent places</string>
+    <string name="remember_recents_sub">Kept on this phone only. Off by default.</string>
+    <string name="section_about">About</string>
+    <string name="map_data">Map data: © OpenStreetMap contributors</string>
+    <string name="source_code">Source code: GPL-3.0</string>
+    <string name="font_license">Font: Atkinson Hyperlegible Next, SIL Open Font License 1.1</string>
+    <string name="copied">Copied</string>
+
+    <!-- Servers -->
+    <string name="servers_title">Your servers</string>
+    <string name="servers_body">The app talks to a server only while you\'re inside its area. It never picks a server for you.</string>
+    <string name="add_by_address">Add by address</string>
+    <string name="server_address">Server address</string>
+    <string name="covers">Covers %1$s.</string>
+    <string name="covers_map">Covers the area shown on the map.</string>
+    <string name="add_this_server">Add this server</string>
+    <string name="community_list">Community list</string>
+    <string name="add">Add</string>
+    <string name="added">Added</string>
+    <string name="servers_footer">This list comes with the app. Adding a server contacts only that server.</string>
+    <string name="primary">Primary</string>
+    <string name="make_primary">Make %1$s primary</string>
+    <string name="remove_server">Remove %1$s</string>
+
+    <!-- What we send -->
+    <string name="wws_title">What We Send</string>
+    <string name="wws_intro">Everything goes to one place: %1$s (%2$s). Nothing goes to anyone else.</string>
+    <string name="wws_intro_none">No server is chosen yet, so nothing is sent.</string>
+    <string name="wws_search_t">When you search</string>
+    <string name="wws_search">The words you type.</string>
+    <string name="wws_route_t">When you plan a route</string>
+    <string name="wws_route">Your start and end points. The server needs them to find the way.</string>
+    <string name="wws_map_t">To draw the map</string>
+    <string name="wws_map">Which map squares you\'re looking at.</string>
+    <string name="wws_reports_t">To show reports</string>
+    <string name="wws_reports">Map squares along your route plus a few random ones nearby, so the list doesn\'t trace where you\'re going.</string>
+    <string name="wws_report_t">When you report</string>
+    <string name="wws_report">What it is, where (rounded to %1$s), and when (rounded to the minute).</string>
+    <string name="wws_round_imperial">about 30 feet</string>
+    <string name="wws_round_metric">about 10 meters</string>
+    <string name="wws_drive_t">While you drive</string>
+    <string name="wws_drive">A piece of road and your speed on it. Each one is sent alone, 30 seconds to 5 minutes later. Never %1$s of a trip. You can turn this off.</string>
+    <string name="wws_edge_imperial">the first or last third of a mile</string>
+    <string name="wws_edge_metric">the first or last 500 meters</string>
+    <string name="wws_drive_on">Sharing road speeds is on.</string>
+    <string name="wws_drive_off">Sharing road speeds is off.</string>
+    <string name="wws_vote_t">When you answer \"Still there?\"</string>
+    <string name="wws_vote">Which report, and your answer.</string>
+    <string name="wws_never_t">Never sent</string>
+    <string name="wws_never_1">Your name, phone number or email. There is no account.</string>
+    <string name="wws_never_2">Any ID for you or this phone.</string>
+    <string name="wws_never_3">Your trip history. The app doesn\'t keep one.</string>
+    <string name="wws_never_4">Anything to advertisers, analytics or Google.</string>
+    <string name="wws_see_t">What the server could see</string>
+    <string name="wws_see">The server sees your searches and route requests when you make them. It\'s set to keep no logs, but whoever runs it could change that. Choose a server run by people you trust.</string>
 </resources>

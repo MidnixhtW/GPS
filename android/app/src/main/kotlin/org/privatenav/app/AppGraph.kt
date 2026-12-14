@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.maplibre.android.module.http.HttpRequestUtil
+import org.privatenav.app.data.ServerChecker
 import org.privatenav.app.data.ServerRepository
 import org.privatenav.app.data.SettingsStore
 import org.privatenav.app.data.asChecker
@@ -24,7 +25,9 @@ import org.privatenav.core.net.privateNavHttpClient
 import org.privatenav.core.places.PlacesStore
 import org.privatenav.core.reports.ReportRepository
 import org.privatenav.core.routing.ValhallaOptions
+import org.privatenav.core.server.CommunityEntry
 import org.privatenav.core.server.Discovery
+import org.privatenav.core.server.parseCommunityList
 import org.privatenav.core.server.ServerHealth
 import org.privatenav.core.settings.Settings
 import org.privatenav.core.speeds.SegmentTileCache
@@ -33,7 +36,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /** The single owner of the app's long-lived objects. Everything that touches the network uses [http]. */
-class AppGraph(app: Application) {
+class AppGraph(
+    val app: Application,
+    settingsName: String = "settings",
+    checker: ServerChecker? = null,
+    val nowMs: () -> Long = System::currentTimeMillis,
+) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Hosts of the user's saved servers; nothing else can be contacted. */
@@ -49,18 +57,30 @@ class AppGraph(app: Application) {
 
     val discovery = Discovery(base, allowCleartextLocal = BuildConfig.DEBUG)
 
-    val settingsStore = SettingsStore(app)
+    /** Checks one server address, contacting only that address. */
+    val checker: ServerChecker = checker ?: discovery.asChecker()
+
+    val settingsStore = SettingsStore(app, settingsName)
     val settings: StateFlow<Settings> =
         settingsStore.settings.stateIn(scope, SharingStarted.Eagerly, settingsStore.defaultSettings)
 
-    val placesStore = PlacesStore(File(app.filesDir, "places.json"))
-    val serverRepository = ServerRepository(settingsStore, discovery.asChecker(), allowlist)
+    val placesStore = PlacesStore(File(app.filesDir, if (settingsName == "settings") "places.json" else "$settingsName-places.json"))
+
+    /** The community server list bundled with the app. Reading it contacts no one. */
+    val community: List<CommunityEntry> by lazy {
+        try {
+            parseCommunityList(app.assets.open("community.json").bufferedReader().use { it.readText() })
+        } catch (_: java.io.IOException) {
+            emptyList()
+        }
+    }
+    val serverRepository = ServerRepository(settingsStore, this.checker, allowlist)
     val serverHealth = ServerHealth()
 
     val reportRepository = ReportRepository(
         hub = { serverRepository.registry.value.primary?.let { HubClient(http, it.address) } },
         health = serverHealth,
-        nowMs = System::currentTimeMillis,
+        nowMs = nowMs,
         random = Random.Default,
     )
 
@@ -86,11 +106,23 @@ class AppGraph(app: Application) {
     val clipPlayer = AssetClipPlayer(app)
     val segmentTiles = SegmentTileCache(http)
 
-    init {
-        // MapLibre fetches tiles, styles and glyphs through the same guarded client, with its logging off.
+    private var mapHttpInstalled = false
+
+    /**
+     * Must run before the first map is shown: MapLibre then fetches tiles, styles and glyphs through the
+     * same guarded client, with its request logging off. (Separate from init because MapLibre's classes
+     * load native code, which unit tests cannot.)
+     */
+    @Synchronized
+    fun installMapHttp() {
+        if (mapHttpInstalled) return
         HttpRequestUtil.setOkHttpClient(http)
         HttpRequestUtil.setLogEnabled(false)
         HttpRequestUtil.setPrintRequestUrlOnFailure(false)
+        mapHttpInstalled = true
+    }
+
+    init {
         scope.launch { serverRepository.load() }
     }
 }

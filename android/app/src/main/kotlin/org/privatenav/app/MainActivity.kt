@@ -2,12 +2,80 @@ package org.privatenav.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import org.privatenav.app.ui.theme.LocalPnPalette
+import org.privatenav.app.ui.theme.PrivateNavTheme
+import org.privatenav.core.settings.Settings
+import org.privatenav.core.theme.resolveDark
+import java.time.ZonedDateTime
+
+/** Holds the router across configuration changes; the start screen depends on whether first run is done. */
+class ShellViewModel(val graph: AppGraph) : ViewModel() {
+    private val _router = MutableStateFlow<AppRouter?>(null)
+    val router: StateFlow<AppRouter?> = _router
+
+    init {
+        viewModelScope.launch {
+            val s = graph.settingsStore.current()
+            _router.value = AppRouter(if (s.onboarded) Screen.Map else Screen.Welcome)
+        }
+    }
+}
+
+inline fun <reified T : ViewModel> factory(crossinline create: () -> T) = object : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <V : ViewModel> create(modelClass: Class<V>): V = create() as V
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Text("Private Nav") }
+        val graph = (application as PrivateNavApp).graph
+        setContent {
+            val shell: ShellViewModel = viewModel(factory = factory { ShellViewModel(graph) })
+            val router by shell.router.collectAsState()
+            val settings by graph.settings.collectAsState()
+            val dark = rememberDark(graph, settings)
+            PrivateNavTheme(dark) {
+                Surface(color = LocalPnPalette.current.surface, modifier = Modifier.fillMaxSize()) {
+                    router?.let { r ->
+                        val stack by r.stack.collectAsState()
+                        BackHandler(enabled = true) { if (!r.back()) finish() }
+                        AppContent(graph, r, stack.last())
+                    } ?: Box(Modifier.fillMaxSize())
+                }
+            }
+        }
     }
+}
+
+/** Day or night, re-evaluated every minute from the phone's clock and last GPS fix (never the network). */
+@Composable
+fun rememberDark(graph: AppGraph, settings: Settings): Boolean {
+    val dark by produceState(resolveDark(settings.theme, ZonedDateTime.now(), graph.gps.lastFix), settings.theme) {
+        while (true) {
+            value = resolveDark(settings.theme, ZonedDateTime.now(), graph.gps.lastFix)
+            delay(60_000)
+        }
+    }
+    return dark
 }

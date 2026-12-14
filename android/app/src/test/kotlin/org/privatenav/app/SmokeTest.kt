@@ -1,8 +1,7 @@
 package org.privatenav.app
 
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,7 +11,7 @@ import org.robolectric.RobolectricTestRunner
 class SmokeTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun launches() {
-        compose.onNodeWithText("Private Nav").assertIsDisplayed()
+    @Test fun launchesToWelcome() {
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Directions that don't track you")).fetchSemanticsNodes().isNotEmpty() }
     }
 }
