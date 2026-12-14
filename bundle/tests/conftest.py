@@ -1,6 +1,8 @@
 """Shared fixtures for the server bundle tests."""
 
 import os
+import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,3 +31,17 @@ def sample_pbf(tmp_path_factory) -> Path:
         for obj in osmium.FileProcessor(str(FIX / "sample.osm")):
             w.add(obj)
     return pbf
+
+
+@pytest.fixture(scope="session")
+def hub_binary() -> Path:
+    """The hub, built in release mode."""
+    subprocess.run(["cargo", "build", "--release", "-q", "--manifest-path", str(HUB / "Cargo.toml")], check=True)
+    return HUB / "target" / "release" / "hub"
+
+
+@pytest.fixture
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
