@@ -34,9 +34,23 @@ Copy `hub.example.toml` and edit it. Fields:
   startup. If the traffic file does not match the index (built separately,
   wrong Valhalla version), the hub logs one line, `traffic data does not
   match segment index; traffic writing disabled`, and keeps running: speeds
-  are still accepted and limited by road class, just not written. At startup
-  every speed in the file is reset, so the router never uses speeds left from
-  a previous run. The file is only changed in place, never replaced.
+  are still accepted and limited by road class, just not written, and the
+  file is left untouched. A traffic file that is missing or that the hub may
+  not read and write gives `cannot open traffic file (missing, or not
+  readable and writable by the hub); traffic writing disabled` instead.
+  At startup every speed in the file is reset, so the router never uses
+  speeds left from a previous run; a graceful stop (`SIGTERM`, `docker
+  compose stop`) resets them all again before the hub exits, and so does a
+  crash of the writer itself. The file is only changed in place, never
+  replaced.
+- **When the hub is down, the router keeps the last speeds it was given.**
+  This only happens when the hub dies without a graceful stop (killed, out
+  of memory, host crash) or cannot start at all, for example a broken
+  `hub.toml` with `restart: unless-stopped` crash-looping it before it reads
+  the traffic file. Those speeds stay until the hub starts again. If the hub
+  will be down for a while, clear them without starting it:
+  `hub --clear-traffic <path to traffic.tar>` (in the server bundle:
+  `docker compose run --rm --no-deps hub --clear-traffic /data/valhalla/traffic.tar`).
 - `[map]` (optional): `build_info`, the path of the `build.json` the server
   bundle writes. Server info and the status page then show the map data's
   state, OpenStreetMap date, build time and version.
@@ -126,8 +140,11 @@ totals only: nothing about any user, no locations, no IP addresses.
 
 Version 1 trusts the operator to run the hub as shipped, with logging off.
 The hub keeps no access log, issues no cookies, tokens or accounts, and its
-own logs contain only startup lines, config errors, feed fetch failures and
-the one traffic-mismatch line.
+own logs contain only startup lines, config errors (line number and reason,
+never the line itself, which may hold an `api_key`), feed names with
+"fetch failed", "store failed" or "clear failed", the traffic-writer lines
+(one of the two "traffic writing disabled" lines, "traffic file flush
+failed", "traffic writer stopped") and "purge of expired reports failed".
 
 Even so, the server necessarily sees:
 

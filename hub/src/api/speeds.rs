@@ -78,10 +78,15 @@ pub async fn list(
         return Ok(Json(Vec::new()));
     };
     let segs = index.in_tile(tile.x, tile.y);
+    let in_tile = |s: &SegmentId| {
+        index
+            .get(*s)
+            .is_some_and(|i| (i.tile_x, i.tile_y) == (tile.x, tile.y))
+    };
     let now = state.clock.now_minute();
     let mut out: Vec<TileSpeed> = state
         .speeds
-        .published_for(&segs, now)
+        .published_among(segs, in_tile, now)
         .into_iter()
         .map(|(s, v)| TileSpeed {
             way_id: s.way_id,

@@ -70,8 +70,11 @@ pub struct WzdxFeed {
 }
 
 /// HTTP client shared by the feed adapters: 20 s timeout, hub user agent.
-pub(super) fn http_client() -> anyhow::Result<reqwest::Client> {
+/// A feed with an API key gets an https-only client, so the key (in the query
+/// string) is never sent in clear text, not even after a redirect to http://.
+pub(super) fn http_client(https_only: bool) -> anyhow::Result<reqwest::Client> {
     reqwest::Client::builder()
+        .https_only(https_only)
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("private-nav-hub/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -101,10 +104,10 @@ pub(super) async fn read_limited(req: reqwest::RequestBuilder) -> anyhow::Result
 impl WzdxFeed {
     pub fn new(name: String, url: String, api_key: Option<String>) -> anyhow::Result<Self> {
         Ok(WzdxFeed {
+            client: http_client(api_key.is_some())?,
             name,
             url,
             api_key,
-            client: http_client()?,
         })
     }
 }

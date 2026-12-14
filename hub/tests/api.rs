@@ -5,11 +5,12 @@ use axum::response::Response;
 use axum::Router;
 use hub::api::AppState;
 use hub::clock::FixedClock;
-use hub::config::{self, Config, Services};
+use hub::config::{self, Config, Services, TrafficConfig};
 use hub::ratelimit::RateLimiter;
 use hub::reports::store::ReportStore;
 use hub::speeds::SpeedAggregator;
 use hub::status::{BuildInfo, StatusState};
+use hub::traffic::file::testing::synthetic_tar_bytes;
 use hub::traffic::SegmentIndex;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -602,6 +603,81 @@ async fn traffic_by_tile() {
     );
     assert_eq!(get(&app, "/v1/speeds?tile=13/1/1").await.status(), 400);
     assert_eq!(get(&app, "/v1/speeds").await.status(), 400);
+}
+
+/// Review Focus 1: a traffic file that does not match the index turns off
+/// only the writer. The index stays, so speeds are still accepted (204) and
+/// the road-class cap still applies.
+#[tokio::test]
+async fn mismatched_traffic_file_keeps_speeds_and_class_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let segments = dir.path().join("segments.csv");
+    let file = dir.path().join("traffic.tar");
+    std::fs::write(
+        &segments,
+        "# version=x\nway_id,index,edge_id,road_class,tile_x,tile_y\n7,0,369120536,residential,1,1\n",
+    )
+    .unwrap();
+    // Tile 21784 with 4 edges: the segment's edge (local 11) is not in it.
+    std::fs::write(&file, synthetic_tar_bytes(&[(21784, 4)])).unwrap();
+    let loaded = hub::traffic::load(&TrafficConfig {
+        segments: segments.to_string_lossy().into_owned(),
+        file: file.to_string_lossy().into_owned(),
+        interval_secs: 120,
+    })
+    .unwrap();
+    assert!(loaded.writer.is_none());
+    assert_eq!(loaded.off, Some(hub::traffic::WriterOff::Mismatch));
+    let (app, _) = test_app_full(sample_config(), Some(loaded.index), None);
+    assert_eq!(
+        send(&app, "POST", "/v1/speeds", &speed(7, 0, 79.0))
+            .await
+            .status(),
+        204
+    );
+    assert_eq!(
+        send(&app, "POST", "/v1/speeds", &speed(7, 0, 85.0))
+            .await
+            .status(),
+        400
+    );
+    let res = send(&app, "POST", "/v1/speeds", &speed(8, 0, 30.0)).await;
+    assert_eq!(body_json(res).await["error"], "unknown segment");
+}
+
+#[tokio::test]
+async fn traffic_by_tile_lists_every_published_segment_sorted() {
+    let (app, _) = test_app_with_index(CSV);
+    // Published in reverse order of the expected output.
+    for (way, idx, v) in [(102, 0, 100.0), (100, 1, 60.0), (100, 0, 30.0)] {
+        for _ in 0..3 {
+            assert_eq!(
+                send(&app, "POST", "/v1/speeds", &speed(way, idx, v))
+                    .await
+                    .status(),
+                204
+            );
+        }
+    }
+    assert_eq!(
+        body_json(get(&app, "/v1/speeds?tile=12/1087/1639").await).await,
+        serde_json::json!([
+            {"way_id": 100, "index": 0, "speed_kmh": 30},
+            {"way_id": 100, "index": 1, "speed_kmh": 60},
+            {"way_id": 102, "index": 0, "speed_kmh": 100}
+        ])
+    );
+    // A segment published in another tile is not listed here.
+    let (app, _) = test_app_with_index(
+        "# version=x\nway_id,index,edge_id,road_class,tile_x,tile_y\n1,0,1,primary,5,5\n2,0,2,primary,6,6\n",
+    );
+    for _ in 0..3 {
+        send(&app, "POST", "/v1/speeds", &speed(2, 0, 50.0)).await;
+    }
+    assert_eq!(
+        body_json(get(&app, "/v1/speeds?tile=12/5/5").await).await,
+        serde_json::json!([])
+    );
 }
 
 #[tokio::test]

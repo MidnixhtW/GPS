@@ -70,7 +70,7 @@ impl Ibi511Feed {
             name,
             url,
             api_key,
-            client: http_client()?,
+            client: http_client(true)?,
         })
     }
 
@@ -100,6 +100,21 @@ mod tests {
     use crate::config::FeedConfig;
     use crate::feeds::adapters_from_config;
     use crate::reports::model::ReportType;
+
+    /// A keyed feed never sends its key over plain HTTP, not even when the
+    /// configured URL (or a redirect) points at http://.
+    #[tokio::test]
+    async fn keyed_feed_refuses_plain_http() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        let feed = Ibi511Feed::new("t".into(), url, "SECRETKEY".into()).unwrap();
+        assert!(feed.fetch().await.is_err());
+        assert!(
+            listener.accept().is_err(),
+            "the key must not reach a plain-HTTP server"
+        );
+    }
 
     #[test]
     fn parses_sample() {

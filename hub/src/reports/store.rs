@@ -281,7 +281,7 @@ impl ReportStore {
         feed: &str,
         incidents: &[OfficialIncident],
         now: i64,
-    ) -> rusqlite::Result<()> {
+    ) -> rusqlite::Result<usize> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let source = source_to_db(&Source::Official(feed.to_string()));
@@ -317,7 +317,8 @@ impl ReportStore {
                 },
             )?;
         }
-        tx.commit()
+        tx.commit()?;
+        Ok(seen.len())
     }
 
     /// Delete all rows of one official feed; returns how many were removed.
@@ -641,7 +642,7 @@ mod tests {
         let t = tile_for(40.7128, -74.006, 12);
         let inc = official(ReportType::Construction, 40.71281, -74.006);
         let dup = official(ReportType::Construction, 40.7128, -74.006);
-        s.replace_official("wzdx", &[inc, dup], 1).unwrap();
+        assert_eq!(s.replace_official("wzdx", &[inc, dup], 1).unwrap(), 1);
         assert_eq!(s.in_tile(t, 1).unwrap().len(), 1);
     }
 

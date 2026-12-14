@@ -69,10 +69,37 @@ pub struct FeedConfig {
     pub api_key: Option<String>,
 }
 
+/// A TOML error as "line N: message", without the source snippet `toml`
+/// prints (the line may hold an api_key) and without quoted values.
+fn describe(text: &str, e: &toml::de::Error) -> String {
+    let line = e
+        .span()
+        .map(|s| text[..s.start.min(text.len())].matches('\n').count() + 1);
+    let mut message = String::new();
+    let mut quoted = None;
+    for c in e.message().chars() {
+        match (quoted, c) {
+            (None, '"' | '\'') => {
+                quoted = Some(c);
+                message.push_str("\"…\"");
+            }
+            (Some(q), c) if c == q => quoted = None,
+            (Some(_), _) => {}
+            (None, c) => message.push(c),
+        }
+    }
+    let message = message.lines().next().unwrap_or("").trim();
+    match line {
+        Some(n) => format!("line {n}: {message}"),
+        None => format!("line unknown: {message}"),
+    }
+}
+
 pub fn load(path: &Path) -> anyhow::Result<Config> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading config {}", path.display()))?;
-    let config: Config = toml::from_str(&text).context("parsing config")?;
+    let config: Config = toml::from_str(&text)
+        .map_err(|e| anyhow::anyhow!("parsing config: {}", describe(&text, &e)))?;
     match config.coverage.get("type").and_then(|t| t.as_str()) {
         Some("Polygon") | Some("MultiPolygon") => {}
         _ => bail!("coverage must be a GeoJSON Polygon or MultiPolygon"),
@@ -138,6 +165,23 @@ search = "https://s"
         let err = load_str(&feed("http://x.test/f")).unwrap_err().to_string();
         assert!(err.contains("https") && err.contains("DOT"), "{err}");
         load_str(&feed("https://x.test/f")).unwrap();
+    }
+
+    /// A TOML error is printed at startup; it must never echo the line it
+    /// points at, which may hold a feed's api_key.
+    #[test]
+    fn parse_errors_never_show_the_api_key() {
+        for bad in [
+            "[[feeds]]\nkind = \"ibi511\"\nname = \"GA\"\nurl = \"https://x\"\napi_key = \"SUPERSECRETKEY\" junk\n",
+            "[[feeds]]\nkind = \"ibi511\"\nname = \"GA\"\nurl = \"https://x\"\napi_key = \"SUPERSECRETKEY\n",
+            "[[feeds]]\nkind = 5\nname = \"GA\"\nurl = \"https://x\"\napi_key = \"SUPERSECRETKEY\"\n",
+            "[[feeds]]\nkind = \"ibi511\"\nname = \"GA\"\nurl = \"https://x\"\napi_key = \"SUPERSECRETKEY\"\napi_key = \"SUPERSECRETKEY\"\n",
+            "[[feeds]]\nkind = \"ibi511\"\nname = \"GA\"\nurl = \"https://x\"\napi_key = 'SUPERSECRETKEY' junk\n",
+        ] {
+            let err = format!("{:#}", load_str(bad).unwrap_err());
+            assert!(!err.contains("SUPERSECRET"), "{err}");
+            assert!(err.contains("line "), "{err}");
+        }
     }
 
     #[test]
