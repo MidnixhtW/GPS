@@ -87,6 +87,8 @@ class FixturePacks(val keyId: String = "fixture") {
         routingBbox: List<Double> = bbox,
         style: ByteArray = styleTar(),
         size: Int = 4_000,
+        /** Exact contents for some roles, replacing the seeded bytes. */
+        raw: Map<String, ByteArray> = emptyMap(),
     ): Built {
         fun poly(b: List<Double>): String {
             val (w, s, e, n) = b
@@ -100,7 +102,7 @@ class FixturePacks(val keyId: String = "fixture") {
         )
         val assets = LinkedHashMap<String, ByteArray>()
         val files = roles.joinToString(",") { (role, file, gz) ->
-            val raw = when (role) {
+            val raw = raw[role] ?: when (role) {
                 "style" -> style
                 "license" -> "© OpenStreetMap contributors (ODbL)\n".encodeToByteArray()
                 // The databases start with SQLite's header, as the app's pre-install check looks for it.

@@ -159,6 +159,23 @@ class PackInstallerTest {
         assertEquals("2027-01-02", store.previous("georgia")!!.version)
     }
 
+    @Test fun twoNewFilesWithTheSameContentAreBothReused() = runBlocking {
+        val v1 = fx.pack(version = "2027-01-02")
+        server.publish(fx, listOf(v1))
+        val inst = installer()
+        inst.install(source, inst.catalog(source).packs.single())
+        store.confirm("georgia")
+        val searchBytes = store.current("georgia")!!.file("search").readBytes()
+        // In the new version the data file has exactly the bytes of the old search file (and search is unchanged).
+        val v2 = fx.pack(version = "2027-02-02", raw = mapOf("data" to searchBytes))
+        server.publish(fx, listOf(v2), updated = "2027-02-02T05:00:00Z")
+        server.requests.clear()
+        val p = inst.install(source, inst.catalog(source).packs.single())
+        assertTrue("nothing downloaded for search or data: ${server.fileRequests()}", server.fileRequests().none { it.first.contains("sqlite") })
+        assertArrayEquals(searchBytes, p.file("search").readBytes())
+        assertArrayEquals(searchBytes, p.file("data").readBytes())
+    }
+
     @Test fun manifestIdMustMatchEntry() {
         val v1 = fx.pack()
         val other = fx.pack(id = "florida", name = "Florida")

@@ -112,7 +112,8 @@ class PackInstaller(
 
     /** What staging still needs: files to download, and unchanged files to take from the current version. */
     internal class StagePlan(val todo: List<PackFile>, private val reuse: Map<File, File>, val copies: Set<String>) {
-        fun link(store: PackStore) = reuse.forEach { (from, to) -> store.linkOrCopy(from, to) }
+        /** [reuse] is keyed by the staged file (dest → source), so two new files with the same content both get one. */
+        fun link(store: PackStore) = reuse.forEach { (to, from) -> store.linkOrCopy(from, to) }
     }
 
     /**
@@ -129,7 +130,7 @@ class PackInstaller(
             if (dest.isFile && dest.length() == file.installedBytes && sha256(dest) == file.installedSha256) return@filter false
             dest.delete()
             val same = store.reusable(m.id, file) ?: return@filter true
-            reuse[same] = dest
+            reuse[dest] = same
             if (!store.canLink(same, staging)) copies += file.name
             false
         }
