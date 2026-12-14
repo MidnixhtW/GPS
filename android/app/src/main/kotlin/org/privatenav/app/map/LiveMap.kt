@@ -30,7 +30,7 @@ fun LiveMap(
     onReportTap: (Report) -> Unit = {},
     onViewport: (BBox) -> Unit = {},
 ) {
-    remember { graph.installMapHttp() }
+    graph.installMapHttp() // idempotent; must run before the first MapLibre request
     val registry by graph.serverRepository.registry.collectAsState()
     val dark = LocalPnPalette.current.dark
     val styleUrl = registry.primary?.info?.services?.tiles

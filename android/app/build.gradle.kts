@@ -1,8 +1,39 @@
+import com.android.build.api.variant.FilterConfiguration
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+// One version for the app and core, read from core's CoreVersion so they can't drift.
+val coreVersionName: String = Regex("""NAME = "(\d+\.\d+\.\d+)"""")
+    .find(rootProject.file("core/src/main/kotlin/org/privatenav/core/Version.kt").readText())!!.groupValues[1]
+val coreVersionCode: Int = coreVersionName.split('.').map(String::toInt).let { (a, b, c) -> a * 10_000 + b * 100 + c }
+
+// Release signing: android/keystore.properties (gitignored) or PN_* environment variables. With neither,
+// release APKs are built unsigned (the CI case). The key itself never lives in the repository.
+data class ReleaseKey(val storeFile: File, val storePassword: String, val alias: String, val keyPassword: String)
+
+val releaseKey: ReleaseKey? = run {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.isFile) {
+        val p = Properties().apply { propsFile.inputStream().use { load(it) } }
+        val store = p.getProperty("storeFile")?.let { f -> File(f).let { if (it.isAbsolute) it else rootProject.file(f) } }
+        if (store != null) {
+            return@run ReleaseKey(store, p.getProperty("storePassword", ""), p.getProperty("keyAlias", ""), p.getProperty("keyPassword", ""))
+        }
+    }
+    val env = System.getenv()
+    val store = env["PN_KEYSTORE"]
+    if (store != null) {
+        ReleaseKey(File(store), env["PN_KEYSTORE_PASSWORD"].orEmpty(), env["PN_KEY_ALIAS"].orEmpty(), env["PN_KEY_PASSWORD"].orEmpty())
+    } else {
+        null
+    }
+}
+if (releaseKey == null) logger.warn("Private Nav: no release key (keystore.properties or PN_KEYSTORE); release APKs will be unsigned.")
 
 android {
     namespace = "org.privatenav.app"
@@ -12,9 +43,38 @@ android {
         applicationId = "org.privatenav.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 100
-        versionName = "0.1.0"
+        versionCode = coreVersionCode * 10
+        versionName = coreVersionName
         buildConfigField("String", "SOURCE_URL", "\"https://github.com/MidnixhtW/GPS\"")
+    }
+
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = releaseKey.storeFile
+                storePassword = releaseKey.storePassword
+                keyAlias = releaseKey.alias
+                keyPassword = releaseKey.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = if (releaseKey != null) signingConfigs.getByName("release") else null
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
     }
 
     compileOptions {
@@ -56,9 +116,16 @@ val copyCommunityList by tasks.registering(CopyCommunityList::class) {
     source.set(rootProject.layout.projectDirectory.file("../servers/community.json"))
 }
 
+// Per-ABI version codes: base * 10 + ABI digit (universal 0, armeabi-v7a 1, arm64-v8a 2, x86_64 3).
+val abiDigit = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2, "x86_64" to 3)
+
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(copyCommunityList, CopyCommunityList::outputDir)
+        variant.outputs.forEach { output ->
+            val abi = output.filters.find { it.filterType == FilterConfiguration.FilterType.ABI }?.identifier
+            output.versionCode.set(coreVersionCode * 10 + (abiDigit[abi] ?: 0))
+        }
     }
 }
 
