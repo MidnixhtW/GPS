@@ -2,6 +2,7 @@ package org.privatenav.app.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.privatenav.app.AppGraph
 import org.privatenav.app.AppRouter
 import org.privatenav.app.Screen
@@ -20,6 +22,8 @@ import org.privatenav.core.places.Place
 import org.privatenav.core.places.PlaceKind
 import org.privatenav.core.search.PhotonClient
 import org.privatenav.core.search.SearchResult
+import org.privatenav.core.server.Server
+import org.privatenav.core.server.ServerRegistry
 import java.io.IOException
 import java.util.Locale
 
@@ -28,12 +32,27 @@ sealed interface SearchUi {
     data object Loading : SearchUi
     data class Results(val items: List<ResultRow>) : SearchUi
     data class NoResults(val query: String) : SearchUi
+    /** Nothing in the phone's maps. [server] is a full server the user may tap to search instead (never automatic). */
+    data class NoLocalResults(val query: String, val server: String?) : SearchUi
     data object Offline : SearchUi
+    /** No pack and no full server: nothing can be searched, and nothing is sent. */
+    data object Unavailable : SearchUi
+}
+
+/** Where searches go, for the line under the search field. */
+sealed interface SearchNote {
+    data object OnPhone : SearchNote
+    data class ToServer(val name: String) : SearchNote
 }
 
 data class ResultRow(val result: SearchResult, val distanceText: String?, val outside: Boolean)
 
-/** Search goes to the geocoder of the server you're inside (else the primary) only; nothing typed is stored. */
+/**
+ * With a map pack installed, search runs on the phone (spec §7.3, §7.6) and the phone's position is used only to rank
+ * results here. A full server is asked only when the user taps "Search {server} instead", and then gets only what was
+ * typed. With no pack, search goes to the geocoder of the full server you're inside (else the primary), as in v1.
+ * Hub-only servers are never searched. Nothing typed is stored.
+ */
 class SearchViewModel(
     private val graph: AppGraph,
     private val router: AppRouter,
@@ -53,28 +72,79 @@ class SearchViewModel(
         places.filter { it.kind != PlaceKind.RECENT || s.rememberRecents }.sortedBy { order.indexOf(it.kind) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    private fun target() = graph.serverRepository.registry.value.servingAt(graph.gps.lastFix)
+    /** The full server you're inside, else the first full one; hub-only servers have no search. */
+    private fun target() =
+        ServerRegistry(graph.serverRepository.registry.value.servers.filter { it.isFull }).servingAt(graph.gps.lastFix)
+
+    private fun hasPacks() = graph.packManager.registry.value.packs.isNotEmpty()
 
     val serverName: String? get() = target()?.info?.name
+
+    private val _note = MutableStateFlow(noteFor(serverSearch = false))
+    val note: StateFlow<SearchNote> = _note.asStateFlow()
+
+    private fun noteFor(serverSearch: Boolean): SearchNote {
+        val name = target()?.info?.name
+        return if ((serverSearch || !hasPacks()) && name != null) SearchNote.ToServer(name) else SearchNote.OnPhone
+    }
 
     private var job: Job? = null
 
     fun setQuery(q: String) {
         _query.value = q
         job?.cancel()
+        _note.value = noteFor(serverSearch = false)
         if (q.isBlank()) {
             _results.value = SearchUi.Empty
             return
         }
+        val local = hasPacks()
         job = viewModelScope.launch {
-            delay(debounceMs)
-            _results.value = SearchUi.Loading
-            _results.value = run(q)
+            if (local) {
+                delay(minOf(debounceMs, LOCAL_DEBOUNCE_MS))
+                _results.value = runLocal(q)
+            } else {
+                delay(debounceMs)
+                val server = target()
+                if (server == null) {
+                    _results.value = SearchUi.Unavailable
+                } else {
+                    _results.value = SearchUi.Loading
+                    _results.value = runServer(q, server)
+                }
+            }
         }
     }
 
-    private suspend fun run(q: String): SearchUi {
-        val server = target() ?: return SearchUi.Offline
+    /** "Search {server} instead": one request with only what was typed, then back to the phone on the next keystroke. */
+    fun searchServerInstead() {
+        val q = _query.value
+        val server = target() ?: return
+        if (q.isBlank()) return
+        job?.cancel()
+        _note.value = SearchNote.ToServer(server.info.name)
+        job = viewModelScope.launch {
+            _results.value = SearchUi.Loading
+            _results.value = runServer(q, server)
+        }
+    }
+
+    private suspend fun runLocal(q: String): SearchUi {
+        val here = graph.gps.lastFix
+        val found = withContext(Dispatchers.IO) { graph.localSearch.search(q, here) }
+        if (found.isEmpty()) return SearchUi.NoLocalResults(q.trim(), target()?.info?.name)
+        return SearchUi.Results(
+            found.map { r ->
+                ResultRow(
+                    result = r,
+                    distanceText = here?.let { Distances.short(Geo.distanceM(it, r.at), graph.settings.value.units) },
+                    outside = false,
+                )
+            },
+        )
+    }
+
+    private suspend fun runServer(q: String, server: Server): SearchUi {
         return try {
             val found = PhotonClient(graph.http, server.info.services.search).search(q)
             if (found.isEmpty()) {
@@ -126,6 +196,11 @@ class SearchViewModel(
         } else {
             router.go(Screen.Preview(place))
         }
+    }
+
+    companion object {
+        /** Local search is fast, so it waits less for typing to pause (spec §7.6 speed target 150 ms). */
+        const val LOCAL_DEBOUNCE_MS = 150L
     }
 
     override fun onCleared() {

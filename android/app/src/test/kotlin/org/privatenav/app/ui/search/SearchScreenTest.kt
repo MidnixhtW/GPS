@@ -22,6 +22,8 @@ import org.privatenav.app.AppRouter
 import org.privatenav.app.Screen
 import org.privatenav.app.testing.FakeHub
 import org.privatenav.app.testing.awaitTrue
+import org.privatenav.app.testing.pass
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.privatenav.app.testing.reply
 import org.privatenav.app.testing.testGraph
 import org.privatenav.app.testing.testServer
@@ -44,15 +46,29 @@ class SearchScreenTest {
     private val router = AppRouter(Screen.Search())
     private lateinit var vm: SearchViewModel
 
-    private fun show() {
-        runBlocking { graph.serverRepository.add(testServer(base = hub.base), makePrimary = true) }
+    private fun show(server: org.privatenav.core.server.Server? = testServer(base = hub.base)) {
+        if (server != null) runBlocking { graph.serverRepository.add(server, makePrimary = true) }
         vm = SearchViewModel(graph, router, debounceMs = 10)
         compose.setContent { PrivateNavTheme(false) { SearchScreen(vm) {} } }
     }
 
+    /** An installed pack whose search.sqlite holds the hand-written Georgia rows. */
+    private fun installPack() {
+        val fx = org.privatenav.core.testing.FixturePacks()
+        val pack = org.privatenav.app.testing.installFixturePack(graph.packStore, fx, fx.pack())
+        org.privatenav.core.testing.SearchFixtures.write(pack.file("search").apply { delete() }, org.privatenav.core.testing.SearchFixtures.GEORGIA)
+    }
+
+    private fun hubOnly(): org.privatenav.core.server.Server {
+        val info = org.privatenav.app.testing.serverInfo("Georgia Hub", hub.base)
+        return org.privatenav.core.server.Server.from(hub.base, info.copy(services = info.services.copy(routing = null)))!!
+    }
+
     private fun type(q: String) {
+        compose.runOnIdle { vm.setQuery("") }
+        compose.waitForIdle()
         compose.onNode(hasSetTextAction()).performTextInput(q)
-        awaitTrue { vm.results.value is SearchUi.Results || vm.results.value is SearchUi.NoResults || vm.results.value is SearchUi.Offline }
+        awaitTrue { vm.results.value.let { it is SearchUi.Results || it is SearchUi.NoResults || it is SearchUi.NoLocalResults || it is SearchUi.Offline } }
         compose.waitForIdle()
     }
 
@@ -73,6 +89,94 @@ class SearchScreenTest {
         awaitTrue { vm.results.value is SearchUi.Results }
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodes(hasText("Searching…")).fetchSemanticsNodes().size)
+    }
+
+    // Spec §7.3, §7.6: with a pack, search runs on the phone; the server is asked only when the user taps for it.
+    @Test fun withPackSearchIsLocal() {
+        installPack()
+        show()
+        type("piedmont hosp")
+        compose.onNodeWithText("Piedmont Hospital").assertIsDisplayed()
+        compose.onNodeWithText("Hospital, Atlanta").assertIsDisplayed()
+        type("peachtree")
+        pass(300)
+        assertEquals(emptyList<String>(), hub.paths)
+    }
+
+    @Test fun noteSaysStaysOnPhone() {
+        installPack()
+        show()
+        compose.onNodeWithText("Searches stay on this phone.").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodes(hasText("Searches go to Georgia Community and nowhere else. Nothing you search is saved.")).fetchSemanticsNodes().size)
+    }
+
+    @Test fun noLocalResultOffersServer() {
+        installPack()
+        show()
+        type("zzzz")
+        compose.onNodeWithText("No places match \"zzzz\" in your maps. Check the spelling, or try a nearby street or town.").assertIsDisplayed()
+        compose.onNodeWithText("Sends what you typed to Georgia Community").assertIsDisplayed()
+        pass(300)
+        assertEquals("never automatic", emptyList<String>(), hub.paths)
+        compose.onNodeWithText("Search Georgia Community instead").performClick()
+        awaitTrue { vm.results.value is SearchUi.Results || vm.results.value is SearchUi.NoResults }
+        compose.waitForIdle()
+        assertEquals(1, hub.paths.size)
+        val url = "http://x${hub.paths.single()}".toHttpUrl()
+        assertEquals(setOf("q", "limit", "lang"), url.queryParameterNames)
+        assertEquals("zzzz", url.queryParameter("q"))
+        // The answer is the server's, and the note says where this search went.
+        compose.onNodeWithText("Searches go to Georgia Community and nowhere else. Nothing you search is saved.").assertIsDisplayed()
+        // Typing again searches the phone again.
+        type("piedmont park")
+        compose.onNodeWithText("Searches stay on this phone.").assertIsDisplayed()
+        pass(300)
+        assertEquals(1, hub.paths.size)
+    }
+
+    @Test fun localResultsOfferNoServerRow() {
+        installPack()
+        show()
+        type("piedmont")
+        assertEquals(0, compose.onAllNodes(hasText("Search Georgia Community instead")).fetchSemanticsNodes().size)
+    }
+
+    @Test fun noPackUsesServerAsV1() {
+        show()
+        type("piedmont")
+        compose.onNodeWithText("Piedmont Park").assertIsDisplayed()
+        compose.onNodeWithText("Searches go to Georgia Community and nowhere else. Nothing you search is saved.").assertIsDisplayed()
+        assertEquals(listOf("/search/api?q=piedmont&limit=10&lang=en"), hub.paths)
+    }
+
+    @Test fun hubOnlyNeverSearched() {
+        installPack()
+        show(hubOnly())
+        type("zzzz")
+        assertEquals(0, compose.onAllNodes(hasText("Search Georgia Hub instead")).fetchSemanticsNodes().size)
+        compose.onNodeWithText("No places match \"zzzz\" in your maps. Check the spelling, or try a nearby street or town.").assertIsDisplayed()
+        pass(300)
+        assertEquals(emptyList<String>(), hub.paths)
+    }
+
+    @Test fun hubOnlyWithoutPackNeverSearched() {
+        show(hubOnly())
+        compose.onNode(hasSetTextAction()).performTextInput("piedmont")
+        awaitTrue { vm.results.value is SearchUi.Unavailable }
+        compose.waitForIdle()
+        compose.onNodeWithText("Download a map to search on this phone.").assertIsDisplayed()
+        pass(300)
+        assertEquals(emptyList<String>(), hub.paths)
+    }
+
+    // Review Focus 5: what's typed never reaches SQLite as syntax.
+    @Test fun operatorsTypedLocallyNeverCrash() {
+        installPack()
+        show()
+        for (q in listOf("\"", "*", "-", "NEAR", "AND", "(", "a:b")) {
+            vm.setQuery(q)
+            awaitTrue { vm.results.value is SearchUi.Results || vm.results.value is SearchUi.NoLocalResults }
+        }
     }
 
     @Test fun noteNamesServer() {

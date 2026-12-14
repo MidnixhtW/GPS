@@ -91,6 +91,12 @@
     <string name="search_no_results">No places match \"%1$s\". Check the spelling, or try a nearby street or town.</string>
     <string name="search_note">Searches go to %1$s and nowhere else. Nothing you search is saved.</string>
     <string name="search_offline">Couldn\'t search. %1$s didn\'t answer.</string>
+    <!-- v2 on-device search (spec §7.3, §7.6; v2 mockup "Search"). %1$s is a full server's name. -->
+    <string name="search_note_local">Searches stay on this phone.</string>
+    <string name="search_no_results_local">No places match \"%1$s\" in your maps. Check the spelling, or try a nearby street or town.</string>
+    <string name="search_server_instead">Search %1$s instead</string>
+    <string name="search_server_instead_sub">Sends what you typed to %1$s</string>
+    <string name="search_unavailable">Download a map to search on this phone.</string>
     <string name="outside_area">Outside %1$s\'s area</string>
     <string name="home">Home</string>
     <string name="work">Work</string>

@@ -54,6 +54,7 @@ fun SearchScreen(vm: SearchViewModel, onBack: () -> Unit) {
     val query by vm.query.collectAsState()
     val ui by vm.results.collectAsState()
     val saved by vm.saved.collectAsState()
+    val note by vm.note.collectAsState()
     val name = vm.serverName ?: ""
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -81,12 +82,21 @@ fun SearchScreen(vm: SearchViewModel, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f).focusRequester(focus),
                 )
             }
-            Text(
-                stringResource(R.string.search_note, name),
-                style = PnType.label,
-                color = p.onSurface2,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+            when (val n = note) {
+                SearchNote.OnPhone -> Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painterResource(R.drawable.ic_phone), contentDescription = null, tint = p.onSurface2, modifier = Modifier.size(16.dp))
+                    Text(stringResource(R.string.search_note_local), style = PnType.label, color = p.onSurface2, modifier = Modifier.padding(start = 8.dp))
+                }
+                is SearchNote.ToServer -> Text(
+                    stringResource(R.string.search_note, n.name),
+                    style = PnType.label,
+                    color = p.onSurface2,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             when (val u = ui) {
                 SearchUi.Empty -> {
                     LazyColumn {
@@ -100,7 +110,13 @@ fun SearchScreen(vm: SearchViewModel, onBack: () -> Unit) {
                     Message(stringResource(R.string.searching))
                 }
                 is SearchUi.NoResults -> Message(stringResource(R.string.search_no_results, u.query))
+                is SearchUi.NoLocalResults -> Column {
+                    Message(stringResource(R.string.search_no_results_local, u.query))
+                    // Never automatic (spec §7.3): only this tap sends what was typed, and only to that server.
+                    u.server?.let { server -> ServerInsteadRow(server, onClick = vm::searchServerInstead) }
+                }
                 SearchUi.Offline -> Message(stringResource(R.string.search_offline, name))
+                SearchUi.Unavailable -> Message(stringResource(R.string.search_unavailable))
                 is SearchUi.Results -> LazyColumn {
                     items(u.items) { row ->
                         ResultRowView(row, name, onPick = { vm.pick(row) }, onSave = { kind -> vm.save(row, kind) })
@@ -120,6 +136,21 @@ private fun Message(text: String) {
         color = LocalPnPalette.current.onSurface2,
         modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
     )
+}
+
+@Composable
+private fun ServerInsteadRow(server: String, onClick: () -> Unit) {
+    val p = LocalPnPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = p.onSurface2)
+        Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.search_server_instead, server), style = PnType.body.copy(fontWeight = PnType.label.fontWeight))
+            Text(stringResource(R.string.search_server_instead_sub, server), style = PnType.label, color = p.onSurface2)
+        }
+    }
 }
 
 @DrawableRes

@@ -1,6 +1,5 @@
 package org.privatenav.core.pack
 
-import androidx.sqlite.SQLiteException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -40,7 +39,7 @@ class PackDbTest {
             try {
                 db.query("INSERT INTO meta(k, v) VALUES ('format', '1')") { }
                 fail("a pack database is opened read-only")
-            } catch (_: SQLiteException) {
+            } catch (_: PackDbException) {
             }
         }
     }
@@ -57,7 +56,7 @@ class PackDbTest {
         try {
             PackDb.open(java.io.File(tmp.root, "missing.sqlite")).close()
             fail("a missing pack database never gets created")
-        } catch (_: SQLiteException) {
+        } catch (_: PackDbException) {
         }
         assertTrue(!java.io.File(tmp.root, "missing.sqlite").exists())
     }

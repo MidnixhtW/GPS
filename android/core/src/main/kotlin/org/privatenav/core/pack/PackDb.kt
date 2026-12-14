@@ -10,6 +10,12 @@ import java.io.Closeable
 import java.io.File
 
 /**
+ * An SQLite error from a pack database: bad SQL, a write to a read-only database, a missing or damaged file. (The
+ * driver's own exception type differs between the JVM and Android, so it is wrapped in this one.)
+ */
+class PackDbException(message: String?, cause: Throwable?) : RuntimeException(message, cause)
+
+/**
  * One pack database (search.sqlite, data.sqlite), through the SQLite bundled with androidx.sqlite: Android's own
  * build may lack FTS5 (spec §7.6). Pack files are opened read-only, so nothing on the phone can change a verified
  * pack. One connection, used by one caller at a time.
@@ -19,16 +25,19 @@ class PackDb private constructor(private val conn: SQLiteConnection) : Closeable
 
     /**
      * Runs [sql] with [args] bound in order (null, Long/Int, Double/Float, String, ByteArray; Boolean as 0/1) and maps
-     * every row with [row]. Throws [androidx.sqlite.SQLiteException] on an SQL error, as SQLite reports it.
+     * every row with [row]. Throws [PackDbException] on an SQL error, as SQLite reports it, and
+     * [IllegalStateException] once closed.
      */
     @Synchronized
     fun <T> query(sql: String, args: List<Any?> = emptyList(), row: (SQLiteStatement) -> T): List<T> {
         check(!closed) { "PackDb is closed" }
-        return conn.prepare(sql).use { st ->
-            args.forEachIndexed { i, a -> bind(st, i + 1, a) }
-            val out = ArrayList<T>()
-            while (st.step()) out += row(st)
-            out
+        return wrap {
+            conn.prepare(sql).use { st ->
+                args.forEachIndexed { i, a -> bind(st, i + 1, a) }
+                val out = ArrayList<T>()
+                while (st.step()) out += row(st)
+                out
+            }
         }
     }
 
@@ -47,15 +56,25 @@ class PackDb private constructor(private val conn: SQLiteConnection) : Closeable
     companion object {
         private val driver by lazy { BundledSQLiteDriver() }
 
-        /** Opens a pack database read-only. A missing file throws and is never created. */
-        fun open(file: File): PackDb = PackDb(driver.open(file.path, SQLITE_OPEN_READONLY))
+        /** Opens a pack database read-only. A missing file throws [PackDbException] and is never created. */
+        fun open(file: File): PackDb = PackDb(wrap { driver.open(file.path, SQLITE_OPEN_READONLY) })
+
+        private inline fun <T> wrap(block: () -> T): T = try {
+            block()
+        } catch (e: PackDbException) {
+            throw e
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (e: RuntimeException) {
+            throw PackDbException(e.message, e)
+        }
 
         /**
          * Test helper: creates (or opens) [file] read-write and runs [schemaSql], several statements separated by `;`.
          * `--` comments are dropped first, so a schema's comments must not hold string literals with `--` in them.
          */
         fun createForTest(file: File, schemaSql: String): PackDb {
-            val db = PackDb(driver.open(file.path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE))
+            val db = PackDb(wrap { driver.open(file.path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE) })
             try {
                 statements(schemaSql).forEach { db.exec(it) }
             } catch (e: Exception) {

@@ -1,9 +1,9 @@
 package org.privatenav.core.search
 
-import androidx.sqlite.SQLiteException
 import org.privatenav.core.geo.Geo
 import org.privatenav.core.geo.LatLng
 import org.privatenav.core.pack.PackDb
+import org.privatenav.core.pack.PackDbException
 import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
@@ -72,7 +72,10 @@ class LocalSearch(private val dbs: () -> List<PackDb>) {
                 Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight)
             }
         }.filterNotNull()
-    } catch (_: SQLiteException) {
+    } catch (_: PackDbException) {
+        emptyList()
+    } catch (_: IllegalStateException) {
+        // Closed under us: the pack was replaced or deleted while this search ran.
         emptyList()
     }
 
