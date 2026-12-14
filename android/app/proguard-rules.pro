@@ -35,3 +35,7 @@
 -keep class org.bouncycastle.math.ec.rfc8032.** { *; }
 -keep class org.bouncycastle.crypto.signers.Ed25519Signer { *; }
 -keep class org.bouncycastle.crypto.params.Ed25519PublicKeyParameters { *; }
+
+# valhalla-mobile calls its HTTP client's get/head from C++ (the AAR keeps the base class's). Our offline client's
+# overrides must survive with the same names, or a call would reach the base class, which opens a connection.
+-keep class org.privatenav.app.routing.OfflineValhalla$Offline { *; }
