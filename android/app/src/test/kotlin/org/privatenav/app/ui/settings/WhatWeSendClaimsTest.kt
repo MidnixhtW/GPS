@@ -111,4 +111,40 @@ class WhatWeSendClaimsTest {
         assertFalse(text.contains("To show reports"))
         assertEquals(emptyList<String>(), browseAndSearch())
     }
+
+    /**
+     * Map + full server (re-review Minor 4): browsing and typing stay local; only the tap sends the search, and only a
+     * trip outside the maps is routed by the server, as the rows say. (A server route can't run on the JVM, Ferrostar's
+     * adapter is native, so the trip is checked against the same chooser the route provider uses.)
+     */
+    @Test fun packAndFullServer() {
+        installPack()
+        // A full server whose area is past the map's northern edge (Chattanooga), so a trip there leaves the map.
+        val north = """{"type":"Polygon","coordinates":[[[-85.6,35.3],[-85.0,35.3],[-85.0,35.8],[-85.6,35.8],[-85.6,35.3]]]}"""
+        val full = Server.from(hub.base, serverInfo("Georgia Community", hub.base, coverage = north))!!
+        runBlocking { graph.serverRepository.add(full, makePrimary = true) }
+        val text = screenTexts()
+        val paths = browseAndSearch()
+        assertDisclosed(paths, text)
+        assertFalse("typing searches the map on the phone", paths.any { it.startsWith("/search") })
+
+        // The tap: one search request, disclosed by the search row.
+        val search = SearchViewModel(graph, AppRouter(Screen.Search()), debounceMs = 10)
+        search.setQuery("chattanooga")
+        pass(100)
+        search.searchServerInstead()
+        awaitTrue { hub.paths.any { it.startsWith("/search") } }
+        assertTrue(text, text.contains("Only a tap on \"Search Georgia Community instead\" sends what you typed to Georgia Community."))
+
+        // Trips: inside the map, the phone; outside it, the full server, with reroutes, as the route row says.
+        val inside = listOf(org.privatenav.core.geo.LatLng(33.75, -84.39), org.privatenav.core.geo.LatLng(33.80, -84.35))
+        val outside = listOf(org.privatenav.core.geo.LatLng(35.5, -85.3), org.privatenav.core.geo.LatLng(35.6, -85.2))
+        fun choose(points: List<org.privatenav.core.geo.LatLng>) =
+            org.privatenav.core.services.chooseRoute(graph.packManager.registry.value, graph.serverRepository.registry.value, points)
+        assertTrue(choose(inside) is org.privatenav.core.services.RouteChoice.Local)
+        assertEquals(full.address, (choose(outside) as org.privatenav.core.services.RouteChoice.Server).server.address)
+        assertTrue(text, text.contains("Nothing leaves this phone when the trip is inside your maps."))
+        assertTrue(text, text.contains("Outside them, Georgia Community gets your start, stops and destination."))
+        assertTrue(text, text.contains("While you drive outside them, it gets your spot again if you leave the route or when the app checks for a faster way."))
+    }
 }
