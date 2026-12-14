@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stadiamaps.ferrostar.core.NavigationUiState
 import com.stadiamaps.ferrostar.maplibreui.NavigationMapView
 import com.stadiamaps.ferrostar.maplibreui.routeline.RouteOverlayBuilder
@@ -64,6 +65,8 @@ fun PrivateNavMap(
     modifier: Modifier = Modifier,
     parking: org.privatenav.core.geo.LatLng? = null,
     onParkingTap: () -> Unit = {},
+    /** Text along the coverage edge ("Outside your Georgia map"); none when null. */
+    outsideLabel: String? = null,
 ) {
     val p = LocalPnPalette.current
     if (style == null) {
@@ -107,6 +110,20 @@ fun PrivateNavMap(
                     width = const(1.5.dp),
                     dasharray = const(listOf(3, 3)),
                 )
+                if (outsideLabel != null) {
+                    SymbolLayer(
+                        id = "pn-outside-label",
+                        source = src,
+                        filter = feature["kind"].asString() eq const("edge"),
+                        placement = const(org.maplibre.compose.expressions.value.SymbolPlacement.Line),
+                        textField = org.maplibre.compose.expressions.dsl.format(org.maplibre.compose.expressions.dsl.span(const(outsideLabel))),
+                        textFont = const(listOf("Noto Sans Regular")),
+                        textSize = const(12.sp),
+                        textColor = const(p.onSurface2),
+                        textHaloColor = const(p.surface),
+                        textHaloWidth = const(1.dp),
+                    )
+                }
             }
             if (!navigating) {
                 if (alternatives.isNotEmpty()) {

@@ -303,4 +303,6 @@
     <!-- %1$s is a pack name, e.g. Georgia -->
     <string name="pack_notification_title">Downloading the %1$s map</string>
     <string name="pack_pause">Pause</string>
+    <!-- %1$s is a pack name, e.g. Georgia: the label on the shaded area outside a local map -->
+    <string name="outside_pack">Outside your %1$s map</string>
 </resources>
