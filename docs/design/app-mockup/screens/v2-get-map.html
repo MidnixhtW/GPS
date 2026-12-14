@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Get your map</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Get your map</h1><p>First run, step 2. The list is the bundled catalog snapshot (spec §15.1), so showing it contacts no one. The primary button names the choice; nothing is downloaded until the disclosure sheet.</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>None chosen<span>The button is disabled and says what to do.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="section" style="padding-top:16px"><h1 class="t-head">Get your map</h1>
+<p class="t-body muted" style="margin-top:8px">Your map lives on this phone, so search and directions work without a server. Pick the state you drive in.</p></div>
+<div role="radiogroup" aria-label="Maps" style="margin-top:8px"><button class="item" role="radio" aria-checked="false" aria-label="Georgia, About 900 MB"><span class="radio "></span><span class="txt"><b>Georgia</b><span>About 900 MB</span></span></button><button class="item" role="radio" aria-checked="false" aria-label="Florida, About 1.6 GB"><span class="radio "></span><span class="txt"><b>Florida</b><span>About 1.6 GB</span></span></button><button class="item" role="radio" aria-checked="false" aria-label="North Carolina, About 1.1 GB"><span class="radio "></span><span class="txt"><b>North Carolina</b><span>About 1.1 GB</span></span></button></div>
+<button class="item list-btn"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span class="txt"><b>Import a map file</b><span>A .pnpack file you got some other way</span></span></button>
+<button class="item list-btn"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg><span class="txt"><b>I use my own server</b><span>Set up the app with a full Private Nav server</span></span></button>
+<p class="t-label muted" style="margin:8px 16px">This list comes with the app. Reading it contacts no one.</p>
+<div class="bottomactions"><button class="btn btn-primary btn-block btn-xl" disabled>Choose a map</button></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>Georgia chosen<span>Tapping the button opens the download disclosure sheet.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="section" style="padding-top:16px"><h1 class="t-head">Get your map</h1>
+<p class="t-body muted" style="margin-top:8px">Your map lives on this phone, so search and directions work without a server. Pick the state you drive in.</p></div>
+<div role="radiogroup" aria-label="Maps" style="margin-top:8px"><button class="item" role="radio" aria-checked="true" aria-label="Georgia, About 900 MB"><span class="radio on"></span><span class="txt"><b>Georgia</b><span>About 900 MB</span></span></button><button class="item" role="radio" aria-checked="false" aria-label="Florida, About 1.6 GB"><span class="radio "></span><span class="txt"><b>Florida</b><span>About 1.6 GB</span></span></button><button class="item" role="radio" aria-checked="false" aria-label="North Carolina, About 1.1 GB"><span class="radio "></span><span class="txt"><b>North Carolina</b><span>About 1.1 GB</span></span></button></div>
+<button class="item list-btn"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg><span class="txt"><b>Import a map file</b><span>A .pnpack file you got some other way</span></span></button>
+<button class="item list-btn"><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg><span class="txt"><b>I use my own server</b><span>Set up the app with a full Private Nav server</span></span></button>
+<p class="t-label muted" style="margin:8px 16px">This list comes with the app. Reading it contacts no one.</p>
+<div class="bottomactions"><button class="btn btn-primary btn-block btn-xl">Get the Georgia map</button></div><div class="gesture" aria-hidden="true"></div></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

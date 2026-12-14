@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Install failed or rolled back</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Install failed or rolled back</h1><p>The previous map is kept until the new one has opened every database, loaded its style and routed its test trip. If any check fails, the app goes back to the old map (spec §7.2). Errors say what happened and what to do; none of them blames the user.</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>Rolled back<span>Copy verbatim from §7.2. The old map keeps working.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Maps</h1></div>
+<div class="banner" role="alert" style="margin:8px 16px"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><div><b>Update not installed</b>The new Georgia map didn't pass its checks. Still using the map from December 1, 2026.</div></div>
+<div class="pack"><div class="top"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><div class="txt"><b>Georgia</b><span>December 1, 2026. 1.3 GB</span></div></div>
+<div class="acts"><button class="btn btn-tonal">Check for updates</button></div></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>Download stopped<span>The part already downloaded is kept, so Try again resumes.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Maps</h1></div>
+<div class="banner" role="alert" style="margin:8px 16px"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><div><b>Download stopped</b>The connection dropped. Try again to pick up where it stopped.</div></div>
+<div class="pack"><div class="top"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><div class="txt"><b>Georgia</b><span>Not installed</span></div></div>
+<div class="acts"><button class="btn btn-primary">Try again</button></div></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>Not enough space<span>Checked before anything downloads.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Maps</h1></div>
+<div class="banner" role="alert" style="margin:8px 16px"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><div><b>Not enough space</b>The Georgia map needs about 1.4 GB free while it installs. Free up space and try again.</div></div>
+<div class="pack"><div class="top"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><div class="txt"><b>Georgia</b><span>Not installed</span></div></div>
+<div class="acts"><button class="btn btn-primary">Try again</button></div></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>Signature check failed<span>A map that doesn't verify against a trusted key is never installed.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Maps</h1></div>
+<div class="banner" role="alert" style="margin:8px 16px"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><div><b>Map not installed</b>This map isn't signed by a key the app trusts, so it wasn't installed. Your current map is unchanged.</div></div>
+<div class="pack"><div class="top"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><div class="txt"><b>Georgia</b><span>Not installed</span></div></div>
+<div class="acts"><button class="btn btn-tonal">Download source</button></div></div><div class="gesture" aria-hidden="true"></div></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

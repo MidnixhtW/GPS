@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Downloading</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Downloading</h1><p>Progress shows on the Maps screen and in a notification ("Downloading the Georgia map", with a progress bar, Pause and Cancel). A download resumes after a pause, a dropped connection or a restart (HTTP Range). Nothing is installed until every file's hash checks.</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>Downloading<span>Status text is a polite live region; the bar is a progressbar with its value.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Maps</h1></div>
+<div class="pack"><div class="top"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><div class="txt"><b>Georgia</b><span>January 2, 2027</span></div></div>
+<div class="progress" role="progressbar" aria-label="Georgia map download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38"><i style="width:38%"></i></div>
+<div class="state" role="status">Downloading. 340 MB of 905 MB.</div>
+<div class="acts"><button class="btn btn-tonal">Pause</button><button class="btn btn-outline">Cancel</button></div></div>
+<div class="note-row"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>You can leave this screen. The download keeps going, and the notification shows its progress.</span></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>Paused<span>Paused keeps the part already downloaded. Cancel deletes it.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Maps</h1></div>
+<div class="pack"><div class="top"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><div class="txt"><b>Georgia</b><span>January 2, 2027</span></div></div>
+<div class="progress paused" role="progressbar" aria-label="Georgia map download" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38"><i style="width:38%"></i></div>
+<div class="state" role="status">Paused. It will pick up where it stopped.</div>
+<div class="acts"><button class="btn btn-primary">Resume</button><button class="btn btn-outline">Cancel</button></div></div>
+<div class="note-row"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>You can leave this screen. The download keeps going, and the notification shows its progress.</span></div><div class="gesture" aria-hidden="true"></div></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

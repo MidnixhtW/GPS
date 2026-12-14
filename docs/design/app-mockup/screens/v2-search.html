@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Search</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Search</h1><p>Local search over every installed map, ranked by distance from the phone (spec §7.6). The note changes to "Searches stay on this phone." With a full server saved and no local result, one row offers "Search {server} instead"; it is never automatic (§7.3).</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>Results<span></span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="searchfield"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><label for="q-0" class="t-label" style="position:absolute;left:-9999px">Search</label><input id="q-0" value="piedmont"></div>
+<button class="result"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="txt"><b>Piedmont Park</b><span>Park, Atlanta</span></span><span class="dist">0.8 mi</span></button><button class="result"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="txt"><b>Piedmont Atlanta Hospital</b><span>Hospital, Atlanta</span></span><span class="dist">2.9 mi</span></button><button class="result"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span class="txt"><b>Piedmont Ave NE</b><span>Street, Atlanta</span></span><span class="dist">0.3 mi</span></button>
+<div class="note-row"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>Searches stay on this phone.</span></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>No local result, full server saved<span>The row names the server and says what it would send.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="searchfield"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><label for="q-1" class="t-label" style="position:absolute;left:-9999px">Search</label><input id="q-1" value="zzq cafe"></div>
+<p class="t-body muted" style="margin:16px">No places match "zzq cafe" in your maps. Check the spelling, or try a nearby street or town.</p><button class="result"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span class="txt"><b>Search Georgia Community instead</b><span>Sends what you typed to Georgia Community</span></span></button>
+<div class="note-row"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg><span>Searches stay on this phone.</span></div><div class="gesture" aria-hidden="true"></div></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

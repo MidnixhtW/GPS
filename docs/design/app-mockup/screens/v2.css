@@ -1,0 +1,88 @@
+/* v2 screens: page chrome plus the v2 components. Tokens and v1 components come from v2-base.css. */
+@import url("v2-base.css");
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", Inter, Roboto, system-ui, sans-serif;
+  background: #DCE1DE; color: #16201C; --hatch: rgba(22, 32, 28, .10);
+}
+.night { --hatch: rgba(230, 236, 232, .08); }
+.doc { max-width: 1240px; margin: 0 auto; padding: 24px 24px 48px; }
+.doc > header { max-width: 720px; }
+.doc > header h1 { font-size: 26px; margin: 0 0 8px; }
+.doc > header p { font-size: 16px; line-height: 1.5; margin: 0 0 8px; }
+.doc > header a { color: #0A6B45; font-weight: 700; display: inline-flex; min-height: 48px; align-items: center; }
+figure.variant { margin: 32px 0 0; }
+figure.variant > figcaption { font-size: 17px; font-weight: 700; margin-bottom: 12px; }
+figure.variant > figcaption span { display: block; font-weight: 400; font-size: 15px; opacity: .8; max-width: 720px; }
+figure.variant { display: flex; flex-wrap: wrap; gap: 0 40px; }
+figure.variant > figcaption { flex-basis: 100%; }
+.theme { padding: 18px 18px 24px; border-radius: 24px; }
+.theme::before { content: attr(data-theme); display: block; font-size: 14px; font-weight: 700; margin: 0 0 14px 4px; }
+.theme.day { background: #DCE1DE; color: #16201C; }
+.theme.night { background: #0E1412; color: #DCE4E0; }
+.phone .page { padding-top: 32px; }
+
+/* v2 components */
+.mapchip { position: absolute; top: 108px; left: 12px; z-index: 10; display: inline-flex; align-items: center; gap: 8px;
+  min-height: 48px; padding: 0 16px 0 12px; background: var(--surface); color: var(--on-surface); border-radius: 24px; border: 0;
+  box-shadow: var(--shadow); font-size: 14px; font-weight: 600; cursor: pointer; text-align: left; }
+.mapchip .icon { width: 20px; height: 20px; color: var(--guide); }
+.night .mapchip .icon { color: #6FD3A4; }
+.mapchip .sep { width: 1px; align-self: stretch; margin: 12px 2px; background: var(--outline); }
+
+.progress { height: 8px; border-radius: 4px; background: var(--surface-3); overflow: hidden; margin: 10px 0 6px; }
+.progress > i { display: block; height: 100%; background: var(--guide); border-radius: 4px; }
+.night .progress > i { background: #6FD3A4; }
+.progress.paused > i { background: var(--on-surface-2); }
+
+.pack { margin: 8px 16px; padding: 16px; border-radius: var(--r-lg); background: var(--surface-2); }
+.pack .top { display: flex; gap: 12px; align-items: flex-start; }
+.pack .top .icon { color: var(--guide); margin-top: 2px; }
+.night .pack .top .icon { color: #6FD3A4; }
+.pack .top .txt { flex: 1; }
+.pack .top b { display: block; font-size: 18px; }
+.pack .top span { display: block; font-size: 15px; color: var(--on-surface-2); }
+.pack .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.pack .acts .btn { min-height: 48px; font-size: 16px; padding: 0 20px; }
+.pack .state { font-size: 15px; font-weight: 600; margin-top: 10px; }
+.tag-update { display: inline-block; margin-top: 8px; font-size: 14px; font-weight: 700; padding: 4px 10px; border-radius: 12px;
+  background: var(--guide); color: var(--on-guide); }
+
+.notice { position: absolute; left: 12px; right: 12px; bottom: 128px; z-index: 12; background: var(--surface); color: var(--on-surface);
+  border-radius: var(--r-lg); box-shadow: var(--shadow); padding: 16px; }
+.notice p { margin: 0 0 12px; font-size: 16px; line-height: 1.45; }
+.notice .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.notice .acts .btn { min-height: 48px; font-size: 16px; padding: 0 18px; }
+
+.sheet .t-title { margin: 4px 0 6px; }
+.sheet p { margin: 0 0 10px; font-size: 15px; line-height: 1.45; }
+.sheet .stack { display: grid; gap: 8px; margin-top: 12px; }
+.sheet .stack .btn { min-height: 52px; font-size: 17px; }
+.sheet .stack .btn-text { justify-content: center; }
+
+.warnbox { margin: 8px 16px; padding: 14px 16px; border-radius: var(--r-md); background: var(--surface-2); display: flex; gap: 12px;
+  box-shadow: inset 4px 0 0 var(--danger); font-size: 15px; line-height: 1.45; }
+.warnbox .icon { color: var(--danger); }
+.mono { font-family: ui-monospace, "Roboto Mono", monospace; font-size: 14px; word-break: break-all; }
+.note-row { margin: 8px 16px 0; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); font-size: 15px;
+  display: flex; gap: 10px; align-items: flex-start; }
+.note-row .icon { color: var(--guide); width: 20px; height: 20px; margin-top: 1px; }
+.night .note-row .icon { color: #6FD3A4; }
+.result { display: flex; gap: 14px; align-items: center; min-height: 64px; padding: 10px 16px; width: 100%; border: 0; background: transparent;
+  text-align: left; color: var(--on-surface); cursor: pointer; }
+.result .txt { flex: 1; }
+.result .txt b { display: block; font-size: 17px; font-weight: 600; }
+.result .txt span { display: block; font-size: 14px; color: var(--on-surface-2); }
+.result .dist { font-size: 14px; color: var(--on-surface-2); font-weight: 600; }
+.searchfield { display: flex; align-items: center; gap: 4px; margin: 8px 12px; padding: 0 8px; min-height: 56px; border-radius: 28px; background: var(--surface-2); }
+.searchfield input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 18px; color: var(--on-surface); min-height: 48px; }
+.list-btn { min-height: 64px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/* Critique fixes (UX doc §13): a tonal button on the surface-2 card needs the plain surface to read as a button;
+   the mobile-data choice must stay on one line at 360 dp. */
+.pack .btn-tonal { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--outline); }
+.sheet .stack .btn { font-size: 16px; padding: 0 16px; }
+.findbtn { flex-direction: column; gap: 0; font-size: 12px; font-weight: 800; }
+.findbtn .icon { width: 22px; height: 22px; }

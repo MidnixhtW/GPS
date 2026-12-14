@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Map notices</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Map notices</h1><p>Two quiet cards in the spot above the bottom controls, each shown once. Neither contacts anyone by itself.</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>Migration card (v1.1 users)<span>Copy from spec §10. Until a map is installed everything works as v1.1 did.</span></figcaption><div class="phone"><div class="map" data-map="plain" data-label="Map of Midtown Atlanta"></div><div data-status></div><div class="searchbar"><button class="q" aria-label="Where to? Search">Where to?</button><button class="iconbtn" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div><button class="serverchip" aria-label="Connected to Georgia Community. See what we send."><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>Georgia Community</button><div class="notice" role="region" aria-label="Maps can now run on this phone"><p>Maps can now run on this phone. Download the Georgia map so your searches and routes stay here.</p><div class="acts"><button class="btn btn-text">Not now</button><button class="btn btn-primary">Get the map</button></div></div><button class="report-btn rb-map" aria-label="Report something on the road"><svg class="icon" aria-hidden="true"><use href="#g-report"/></svg>Report</button><div class="attribution">© OpenStreetMap contributors</div><div class="gesture" aria-hidden="true"></div></div></figure><figure class="variant"><figcaption>60-day notice<span>Shown once when the map is more than 60 days old, computed on the phone (§6.6, §7.8).</span></figcaption><div class="phone"><div class="map" data-map="plain" data-label="Map of Midtown Atlanta"></div><div data-status></div><div class="searchbar"><button class="q" aria-label="Where to? Search">Where to?</button><button class="iconbtn" aria-label="Settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button></div><button class="mapchip" aria-label="Georgia map, on this phone. See what we send."><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Georgia map, on this phone</button><div class="notice" role="region" aria-label="Map age"><p>Your Georgia map is from January.</p><div class="acts"><button class="btn btn-text" aria-label="Dismiss">Not now</button><button class="btn btn-tonal">Check for updates</button></div></div><button class="fab" style="right:16px;bottom:40px" aria-label="Show my location"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button><div class="attribution">© OpenStreetMap contributors</div><div class="gesture" aria-hidden="true"></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

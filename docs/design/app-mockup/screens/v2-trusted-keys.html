@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Trusted map keys</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Trusted map keys</h1><p>Settings › Maps › Advanced › Trusted map keys. For people who build and sign their own maps. The app's own key is always trusted and can't be removed.</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>List<span></span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Trusted map keys</h1></div>
+<div class="item"><span class="txt"><b>Private Nav</b><span>Built into the app</span></span></div>
+<div class="item"><span class="txt"><b>My own maps</b><span class="mono">key id: pn-home-1</span></span><button class="btn-text" aria-label="Remove key My own maps">Remove</button></div>
+<div style="margin:8px 16px"><button class="btn btn-tonal btn-block">Add a key</button></div><div class="gesture" aria-hidden="true"></div></div></div></figure><figure class="variant"><figcaption>Add a key (warning)<span>The warning is shown above the fields before anything can be added.</span></figcaption><div class="phone"><div class="page"><div data-status></div><div class="appbar"><button class="iconbtn" aria-label="Back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg></button><h1>Add a key</h1></div>
+<div class="warnbox" role="note"><svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg><span><b>Only add a key from someone you trust.</b> The app installs any map signed with a trusted key. A map can show wrong roads or send you the wrong way.</span></div>
+<div class="field"><label for="k-name">Name</label><div class="row"><input id="k-name" value="My own maps"></div></div>
+<div class="field"><label for="k-id">Key id</label><div class="row"><input id="k-id" value="pn-home-1"></div></div>
+<div class="field"><label for="k-pub">Public key</label><div class="row"><input id="k-pub" value="q8Jw…(base64, 32 bytes)"></div><div class="help">From tools/pack-key.sh new.</div></div>
+<div style="margin:16px"><button class="btn btn-primary btn-block">Trust this key</button></div><div class="gesture" aria-hidden="true"></div></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

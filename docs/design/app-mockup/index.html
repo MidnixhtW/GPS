@@ -326,6 +326,9 @@ body.night .points li svg { color: #6FD3A4; }
 
 @media (prefers-reduced-motion: reduce) { .prompt .timer { animation: none; } .btn:active { transform: none; } }
 @media (max-width: 760px) { body { grid-template-columns: 1fr; } .rail { border: 0; } }
+.v2links { list-style: none; margin: 0; padding: 0; }
+.v2links a { display: flex; align-items: center; min-height: 40px; padding: 0 10px; border-radius: 8px; color: inherit; font-size: 15px; }
+.v2links a:hover { background: rgba(0,0,0,.06); }
 </style>
 </head>
 <body>
@@ -382,6 +385,25 @@ body.night .points li svg { color: #6FD3A4; }
     <button id="t-night" aria-pressed="false">Night</button>
   </div>
   <div id="links"></div>
+  <h2>v2 offline-first (separate pages, Day and Night side by side)</h2>
+  <ul class="v2links">
+    <li><a href="screens/v2-welcome.html">Welcome</a></li>
+    <li><a href="screens/v2-get-map.html">Get your map</a></li>
+    <li><a href="screens/v2-disclosure.html">Download disclosure sheet</a></li>
+    <li><a href="screens/v2-downloading.html">Downloading</a></li>
+    <li><a href="screens/v2-install-failed.html">Install failed or rolled back</a></li>
+    <li><a href="screens/v2-reports-traffic.html">Reports and traffic (optional)</a></li>
+    <li><a href="screens/v2-maps.html">Maps</a></li>
+    <li><a href="screens/v2-pack-details.html">Pack details</a></li>
+    <li><a href="screens/v2-source.html">Download source</a></li>
+    <li><a href="screens/v2-trusted-keys.html">Trusted map keys</a></li>
+    <li><a href="screens/v2-map-chip.html">Map with the pack chip</a></li>
+    <li><a href="screens/v2-map-notices.html">Map notices</a></li>
+    <li><a href="screens/v2-search.html">Search</a></li>
+    <li><a href="screens/v2-route-outside.html">Route outside your maps</a></li>
+    <li><a href="screens/v2-driving-no-hub.html">Driving with no hub</a></li>
+    <li><a href="screens/v2-what-we-send.html">What We Send</a></li>
+  </ul>
 </nav>
 
 <main class="stage">

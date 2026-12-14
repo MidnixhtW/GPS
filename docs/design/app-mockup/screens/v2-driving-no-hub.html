@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Nav v2: Driving with no hub</title>
+<!-- Self-contained: no external requests. Day and Night copies are made by v2.js. -->
+<link rel="stylesheet" href="v2.css">
+</head>
+<body>
+<main class="doc">
+<header><h1>v2: Driving with no hub</h1><p>With no hub there is no Report button, no traffic colors and no hands-free report. Nothing is greyed out while driving (spec §7.8). Find along the route stays: fuel, charging and parking come from the map on the phone.</p><a href="../index.html">Back to all screens</a></header>
+<figure class="variant"><figcaption>Navigating, no hub<span>Targets: End, overview, voice and Find are 64 dp.</span></figcaption><div class="phone"><div class="map" data-map="nav" data-label="Driving map"></div>
+<div class="turncard" role="group" aria-label="Next turn: in 500 feet, turn right onto Ponce de Leon Ave"><div data-status class="on-guide"></div><div class="row"><svg class="arrow" aria-hidden="true"><use href="#a-right"/></svg><div><div class="t-drive-xl">500 ft</div><div class="what">Turn right</div><div class="street">onto Ponce de Leon Ave</div></div></div></div>
+<button class="fab voicebtn" aria-label="Voice guidance on. Tap to mute."><svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg></button>
+<div class="speed" aria-label="Your speed 34 miles per hour. Speed limit 35."><div class="now"><div><b>34</b><span>mph</span></div></div><div class="limit"><div>SPEED<br>LIMIT<b>35</b></div></div></div>
+<button class="fab findbtn" style="right:16px;bottom:132px;width:64px;height:64px;border-radius:32px" aria-label="Find along the route"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>Find</button>
+<div class="tripbar"><button class="round end" aria-label="End trip">End</button><div class="mid"><span class="t-drive-l">14 min</span><span class="sub">6.2 mi, arrive 9:55</span></div><button class="round" aria-label="Show whole route"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg></button></div>
+<div class="gesture" aria-hidden="true"></div></div></figure>
+</main>
+<script src="v2.js"></script>
+</body>
+</html>

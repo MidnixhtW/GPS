@@ -360,3 +360,110 @@ Method: Robolectric tests for every new control (size, label, click action, live
 | Mode visibility | HUD changes the whole screen and is left with one tap; no hidden modes |
 
 Open items for a device: hands-free key delivery (some phones route volume and headset keys to the media session, and keys don't reach a backgrounded app), the launcher shortcut, HUD reflection legibility and brightness, and TalkBack order with the camera sign and junction card present (turn sign → junction → camera → prompt → trip bar → Find → Report).
+
+## 13. v2 additions
+
+Spec: `docs/superpowers/specs/2026-12-14-v2-offline-first-design.md` (§7.7, §7.8, §8.2 copy used verbatim). Mockup: `app-mockup/screens/v2-*.html`, one file per screen, each variant in Day and Night side by side, linked from the mockup's left rail. The pages are written by `app-mockup/make-v2-screens.py`; they share the v1 tokens through `screens/v2-base.css`, which is generated from `index.html`'s own style block, so no token changed. No page makes a network request (the sweep checks this).
+
+Skills applied, in order: design-skills:ux-writing (copy, §7.7/§8.2 verbatim, the new strings below), design-skills:interaction-design (download, pause, failure and rollback states; the state machine below), frontend-design:frontend-design (kept the design §3 tokens and road-sign language; no new color, one new glyph family: phone, download, key, file, hub, map), design-skills:accessibility-audit (target and name sweep, contrast for new pairs), design-skills:design-critique (heuristic pass, then fixes). No skill failed to load.
+
+### Screens
+
+| File | Screen | Variants |
+|---|---|---|
+| `v2-welcome.html` | First run: Welcome | promise line 1 is now "Maps, search and directions run on this phone." |
+| `v2-get-map.html` | First run: Get your map | none chosen (button disabled), Georgia chosen |
+| `v2-disclosure.html` | Download disclosure sheet | GitHub, custom mirror |
+| `v2-downloading.html` | Maps while downloading | downloading, paused |
+| `v2-install-failed.html` | Install failed | rolled back, download stopped, not enough space, signature check failed |
+| `v2-reports-traffic.html` | First run: Reports and traffic (optional) | |
+| `v2-maps.html` | Settings › Maps | installed, update available, checking |
+| `v2-pack-details.html` | Settings › Maps › Georgia | live-traffic mode line |
+| `v2-source.html` | Download source | GitHub, custom address |
+| `v2-trusted-keys.html` | Trusted map keys | list, add a key (warning) |
+| `v2-map-chip.html` | Map | no hub, with a hub, at the map's edge |
+| `v2-map-notices.html` | Map notices | migration card, 60-day notice |
+| `v2-search.html` | Search | results, no local result with a full server saved |
+| `v2-route-outside.html` | Route preview outside your maps | |
+| `v2-driving-no-hub.html` | Driving with no hub | |
+| `v2-what-we-send.html` | What We Send | no hub, hub, hub and full server |
+
+### Components
+
+| Component | Where | Look | States |
+|---|---|---|---|
+| Map chip | Map, where the server chip was | Phone glyph + "Georgia map, on this phone"; with a hub, a divider, hub glyph and the hub's name. 48 dp high | Opens What We Send. Falls back to the v1 server chip while no map is installed |
+| Pack card | Settings › Maps | surface-2 card: map glyph, name, "January 2, 2027. 1.3 GB", chevron to details, Update and Delete (48 dp) | installed, update available (green "Update available: {date}" tag, Update becomes primary), checking (Update disabled), downloading (progress bar, status line, Pause/Resume and Cancel) |
+| Progress bar | Pack card, notification | 8 dp track in surface-3, fill in guide (paused: on-surface-2) | `progressbar` with its value; the status line under it is a polite live region |
+| Disclosure sheet | Bottom sheet over the map or Maps | title, size line, "What {host} sees", the way out, then Download over Wi-Fi (primary), Download now, using mobile data (tonal), Other source and Import a file (text) | GitHub or a named host. Back or the scrim dismisses it and contacts no one |
+| Notice card | Map, above the bottom controls | surface card, one sentence, text button + action | migration card, 60-day notice; each shown once |
+| Warning box | Add a key | surface-2 with a 4 dp danger bar and warning glyph | always shown above the fields |
+
+### Interaction rules
+
+- **No contact before disclosure.** "Get maps", "Check for updates" and the automatic check all read the catalog first; if the current source's catalog URL hasn't had its sheet accepted, the sheet shows instead and nothing is fetched. Changing the source, or a hub's mirror appearing as the source, shows it again.
+- **Download state machine:** Idle → (accept sheet) Checking space → Downloading ⇄ Paused → Verifying → Checking the new map → Installed. From Downloading: connection lost → Stopped (part kept; Try again resumes); Cancel → Idle (part deleted). From Checking space: Not enough space (nothing downloaded). From Verifying: a bad hash deletes that file's part and restarts it once, then Failed; a bad signature → Map not installed. From Checking the new map: a failed check → Rolled back (old map stays current). An app kill anywhere resumes from the last state on restart; the old map is never removed before the new one passes.
+- **Wi-Fi only (on by default).** "Download over Wi-Fi" waits for unmetered Wi-Fi. "Download now, using mobile data" is the only way to use mobile data for one download; it never changes the setting.
+- **Update checks are manual** ("Check for updates"). "Check automatically" is off; when on, once every 30 days on Wi-Fi. The 60-day notice is computed on the phone and never checks by itself.
+- **Search** asks the server only when the user taps "Search {server} instead" (one row, only with a full server and no local result).
+- **No hub:** Report, traffic colors, "Share road speeds" and the hands-free row are absent, not disabled. Find along the route stays (local places).
+- **Install older map** sits in pack details only; it is the one way past the anti-rollback rule.
+
+### Copy (new strings; spec strings are used verbatim and not repeated here)
+
+| Place | Text |
+|---|---|
+| Get your map | "Get your map" / "Your map lives on this phone, so search and directions work without a server. Pick the state you drive in." / "{Name}, About 900 MB" / "Import a map file: A .pnpack file you got some other way" / "I use my own server: Set up the app with a full Private Nav server" / "This list comes with the app. Reading it contacts no one." / [Get the Georgia map] (disabled: [Choose a map]) |
+| Notification | "Downloading the Georgia map" with progress, [Pause] [Cancel] |
+| Downloading | "Downloading. 340 MB of 905 MB." / "Paused. It will pick up where it stopped." / [Pause] [Resume] [Cancel] / "You can leave this screen. The download keeps going, and the notification shows its progress." |
+| Failures | "Update not installed" + §7.2 rollback sentence / "Download stopped. The connection dropped. Try again to pick up where it stopped." / "Not enough space. The Georgia map needs about 1.4 GB free while it installs. Free up space and try again." / "Map not installed. This map isn't signed by a key the app trusts, so it wasn't installed. Your current map is unchanged." |
+| Maps | "On this phone" / "January 2, 2027. 1.3 GB" / [Update] [Delete] / "Update available: {date}" / "Check for updates: Last checked {date}. Your map is up to date." / "Checking for updates…" / "Check automatically: Once a month, on Wi-Fi. Each check tells the download source which map you have." / "Wi-Fi only: Downloads wait for Wi-Fi." / "Download source: GitHub" / "Import a map file: A .pnpack file" / Advanced: "Trusted map keys: Only the app's own key" / after delete: "Georgia map deleted." |
+| Pack details | "Map from: January 2, 2027 (OpenStreetMap data from January 1)" / "On this phone: 1.3 GB" / "Live traffic in routes: On / On (refreshes every 2 min) / Not available on this phone" / "Signed by: Private Nav (the app's own key)" / "Install older map: Only if a newer map causes trouble" / [Delete Georgia map] |
+| Download source | "Where maps download from. The source sees your internet address, which map and when. Nothing about your trips." / "GitHub: The project's releases. GitHub is owned by Microsoft." / "{Hub}'s copy: Hub mirror on {host}" / "Custom address: A mirror you trust" / "Map list address" / "The app checks every map against a trusted key, whoever serves it." / "After you change the source, the app shows what the new source sees before it contacts it." |
+| Trusted keys | "Private Nav: Built into the app" / [Remove] / [Add a key] / "Only add a key from someone you trust. The app installs any map signed with a trusted key. A map can show wrong roads or send you the wrong way." / "Name", "Key id", "Public key", "From tools/pack-key.sh new." / [Trust this key] |
+| Reports and traffic | "Community hubs" / "Add by address: Type a hub's address" / "This list comes with the app. Adding a hub contacts only that hub." / [Not now] |
+| Search | "No places match "{query}" in your maps. Check the spelling, or try a nearby street or town." / "Search {server} instead: Sends what you typed to {server}" |
+| Route outside | title "No route", body §7.3 sentence, [Get another map] [Change destination] |
+| 60-day notice | "Your Georgia map is from {month}." [Not now] [Check for updates] |
+| What We Send (hub) | Intro: "Your map, searches and routes stay on this phone. Reports and traffic go to {hub} ({host})." With a full server: "Your map, searches and routes stay on this phone while you're inside your maps. Reports, traffic and trips outside your maps go to {server} ({host})." |
+
+### TalkBack labels
+
+| Element | Label |
+|---|---|
+| Map chip | "Georgia map, on this phone. See what we send." With a hub: "Georgia map, on this phone. Hub: {hub}. See what we send." |
+| Pack details button | "Georgia map details" |
+| Progress bar | "Georgia map download", progressbar with value; status line polite live region |
+| Disclosure sheet | dialog labelled by its title "Download the Georgia map" |
+| Failure banners | `alert` |
+| Remove key | "Remove key {name}" |
+| Map notices | region "Maps can now run on this phone" / "Map age" |
+| Switches | role switch with the row title as name and on/off state |
+
+### Accessibility results (v2)
+
+Method: `app-mockup/a11y-sweep.py` (Playwright on Chrome) over all 16 v2 pages, both themes: every button, link, input, radio and switch inside a phone measured and checked for an accessible name; driving screens (trip bar present) need 64 dp; any request outside the local mockup server fails. WCAG contrast math on every new color pair. Visual review of all screenshots.
+
+| Check | Result |
+|---|---|
+| Targets ≥ 48 dp (≥ 64 dp driving) | Pass: 320 controls, 0 failures (run 2026-12-14). Driving: End, overview, voice and Find 64 dp |
+| Accessible names | Pass: every control has one |
+| Network | Pass: no request outside the mockup |
+| New text pairs | Update tag white on guide 6.56 day / 7.23 night; card text on surface-2 14.8 day; card secondary 6.65 night |
+| New non-text pairs | Progress fill 5.28 day / 6.54 night; paused fill 6.09 / 5.63; warning bar 5.78 / 8.25; chip phone glyph 6.56 / 8.75 |
+| Color not the only signal | Outside the map: hatch + dashed edge + "Outside your Georgia map"; paused: text and a different button, not only the grey bar; failures: glyph + bold title + sentence |
+| Time limits | none added; downloads never time out a choice |
+
+Open items for a device: TalkBack reading of the progress notification, and the notification's Pause/Cancel actions with a screen reader.
+
+### Critique and changes
+
+| # | Finding | Heuristic | Severity | Change made |
+|---|---|---|---|---|
+| 1 | Tonal Update button on the surface-2 pack card was the card's own color and didn't read as a button | H4, affordance | 2 | Buttons in the card use the plain surface with a 1.5 dp outline |
+| 2 | "Download now, using mobile data" wrapped to two lines at 360 dp | H8, scanning | 1 | Sheet buttons at 16 sp so every choice fits on one line |
+| 3 | Find on the no-hub driving screen was an icon alone | Recognition over recall | 2 | Glyph plus the word "Find", as in v1.1 |
+| 4 | The download sheet first offered only one way to avoid GitHub | H3 user control, §8.1 | 3 | Both escapes (Other source, Import a file) sit on the sheet itself, as §7.7 lists |
+| 5 | A greyed "Report" while driving with no hub would invite a dead tap | H5 | 2 | Absent, not disabled (§7.8); the map chip shows only the map until a hub is added |
+| 6 | A "not enough space" failure after a long download would waste data | H5 error prevention | 3 | Space is checked before anything downloads, and the failure says how much is needed |
+| 7 | Mobile data could become a silent default after one tap | H5, privacy of data plan | 2 | The mobile-data choice is per download and never flips the Wi-Fi only setting |
