@@ -13,6 +13,15 @@ pub enum ReportType {
 }
 
 impl ReportType {
+    pub const ALL: [ReportType; 6] = [
+        ReportType::Crash,
+        ReportType::Police,
+        ReportType::Hazard,
+        ReportType::Closed,
+        ReportType::Construction,
+        ReportType::Stalled,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             ReportType::Crash => "crash",

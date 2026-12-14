@@ -2,6 +2,9 @@
 name = "Example Hub"
 listen = "0.0.0.0:8080"
 database = "hub.db"
+# Where users can get this hub's source code (AGPL-3.0 section 13). If you run
+# a modified hub, point this at your modified source.
+source = "https://github.com/MidnixhtW/GPS"
 # Set true only behind a reverse proxy you control (client IP from X-Forwarded-For).
 # trust_proxy = true
 

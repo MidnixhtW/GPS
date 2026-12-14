@@ -1,6 +1,6 @@
 use hub::api::AppState;
 use hub::clock::{Clock, SystemClock};
-use hub::feeds::{adapters_from_config, poll_once};
+use hub::feeds::{adapters_from_config, poll_feed};
 use hub::ratelimit::RateLimiter;
 use hub::reports::store::ReportStore;
 use hub::speeds::SpeedAggregator;
@@ -60,6 +60,9 @@ async fn run() -> anyhow::Result<()> {
     let config = hub::config::load(&path)?;
     let adapters = adapters_from_config(&config.feeds)?;
     let reports = Arc::new(ReportStore::open(&config.database)?);
+    // Drop official rows left by feeds that are no longer configured.
+    let feed_names: Vec<&str> = config.feeds.iter().map(|f| f.name.as_str()).collect();
+    reports.retain_official_feeds(&feed_names)?;
     let speeds = Arc::new(SpeedAggregator::default());
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let listener = tokio::net::TcpListener::bind(&config.listen).await?;
@@ -67,14 +70,20 @@ async fn run() -> anyhow::Result<()> {
     println!("{} listening on {}", config.name, listener.local_addr()?);
 
     // Poll official feeds, one after another, every 5 minutes (and once at startup).
+    // A feed with no successful fetch for a day has its rows dropped; the clock
+    // for that starts at startup, so rows kept from a previous run get a day too.
     {
         let reports = reports.clone();
+        let clock = clock.clone();
         tokio::spawn(async move {
+            let started = clock.now_minute();
+            let mut last_success = vec![started; adapters.len()];
             let mut tick = tokio::time::interval(FEED_POLL_INTERVAL);
             loop {
                 tick.tick().await;
-                for adapter in &adapters {
-                    poll_once(adapter.as_ref(), &reports).await;
+                for (adapter, last) in adapters.iter().zip(last_success.iter_mut()) {
+                    let now = clock.now_minute();
+                    poll_feed(adapter.as_ref(), reports.clone(), now, last).await;
                 }
             }
         });

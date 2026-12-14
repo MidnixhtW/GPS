@@ -11,7 +11,9 @@ use std::time::Duration;
 /// Responses larger than this are rejected.
 const MAX_BODY_BYTES: usize = 20 * 1024 * 1024;
 
-/// Parse a WZDx v4 FeatureCollection. Features that are unusable are skipped.
+/// Parse a WZDx v4 FeatureCollection. Features that are unusable are skipped,
+/// but if there are features and none is usable the feed is treated as broken
+/// (likely schema drift) and an error is returned. An empty collection is Ok.
 pub fn parse_wzdx(json: &str) -> anyhow::Result<Vec<OfficialIncident>> {
     let root: Value = serde_json::from_str(json).context("invalid JSON")?;
     if root.get("type").and_then(Value::as_str) != Some("FeatureCollection") {
@@ -21,7 +23,11 @@ pub fn parse_wzdx(json: &str) -> anyhow::Result<Vec<OfficialIncident>> {
         .get("features")
         .and_then(Value::as_array)
         .context("missing features")?;
-    Ok(features.iter().filter_map(parse_feature).collect())
+    let incidents: Vec<_> = features.iter().filter_map(parse_feature).collect();
+    if incidents.is_empty() && !features.is_empty() {
+        bail!("no usable features");
+    }
+    Ok(incidents)
 }
 
 fn parse_feature(f: &Value) -> Option<OfficialIncident> {
@@ -91,7 +97,10 @@ impl FeedAdapter for WzdxFeed {
             req = req.query(&[("api_key", key)]);
         }
         let mut resp = req.send().await?.error_for_status()?;
-        if resp.content_length().is_some_and(|n| n > MAX_BODY_BYTES as u64) {
+        if resp
+            .content_length()
+            .is_some_and(|n| n > MAX_BODY_BYTES as u64)
+        {
             bail!("response too large");
         }
         let mut body = Vec::new();
@@ -101,7 +110,8 @@ impl FeedAdapter for WzdxFeed {
             }
             body.extend_from_slice(&chunk);
         }
-        parse_wzdx(std::str::from_utf8(&body)?)
+        // Parsing a large feed is CPU-bound; keep it off the async workers.
+        tokio::task::spawn_blocking(move || parse_wzdx(std::str::from_utf8(&body)?)).await?
     }
 }
 
@@ -138,5 +148,23 @@ mod tests {
         let v = parse_wzdx(json).unwrap();
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].kind, ReportType::Closed);
+    }
+
+    #[test]
+    fn features_but_none_usable_is_error() {
+        // Schema drift: features present but none parse. Must be an error so the
+        // last good rows are kept.
+        let json = r#"{"type":"FeatureCollection","features":[
+          {"properties":{"core_details":{"event_type":"other"}},
+           "geometry":{"type":"MultiPoint","coordinates":[[10.0,50.0]]}},
+          {"properties":{"event_type":"work-zone"},
+           "geometry":{"type":"MultiPoint","coordinates":[[10.0,50.0]]}}]}"#;
+        assert!(parse_wzdx(json).is_err());
+    }
+
+    #[test]
+    fn empty_collection_is_ok() {
+        let v = parse_wzdx(r#"{"type":"FeatureCollection","features":[]}"#).unwrap();
+        assert!(v.is_empty());
     }
 }

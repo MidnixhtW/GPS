@@ -1,14 +1,18 @@
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection, Row};
 use uuid::Uuid;
 
 use super::model::{Report, ReportType, Source};
-use super::rules::{corroborates, is_expired, is_removed, is_visible, MERGE_RADIUS_M};
+use super::rules::{corroborates, is_expired, is_removed, is_visible, ttl_minutes, MERGE_RADIUS_M};
 use crate::feeds::OfficialIncident;
 use crate::geo::{distance_m, round_coord, tile_for, Tile};
 
 const ZOOM: u8 = 12;
+/// Namespace for official-row ids: UUIDv5 over (feed, kind, lat, lon), so an
+/// incident keeps its id across polls and votes on it keep working.
+const OFFICIAL_ID_NAMESPACE: Uuid = Uuid::from_u128(0x6f1c_2b7e_94d3_4a5f_8e21_c0a9_57b3_d416);
 const COLUMNS: &str = "id, kind, lat, lon, created_minute, last_confirmed_minute, \
                        still_votes, gone_votes, corroborated, source";
 
@@ -38,6 +42,11 @@ fn source_from_db(s: &str) -> Source {
         Some(feed) => Source::Official(feed.to_string()),
         None => Source::User,
     }
+}
+
+fn official_id(feed: &str, kind: ReportType, lat: f64, lon: f64) -> Uuid {
+    let name = format!("{feed}\u{0}{}\u{0}{lat}\u{0}{lon}", kind.as_str());
+    Uuid::new_v5(&OFFICIAL_ID_NAMESPACE, name.as_bytes())
 }
 
 fn row_to_report(row: &Row) -> rusqlite::Result<Report> {
@@ -92,6 +101,9 @@ fn insert(conn: &Connection, r: &Report) -> rusqlite::Result<()> {
 impl ReportStore {
     pub fn open(path: &str) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
+        // Overwrite deleted content so expired or removed reports cannot be
+        // recovered from the database file.
+        conn.execute_batch("PRAGMA secure_delete = ON;")?;
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS reports (
                 id TEXT PRIMARY KEY,
@@ -227,47 +239,60 @@ impl ReportStore {
             .collect())
     }
 
-    /// Delete expired user reports; returns how many were removed.
+    /// Delete expired user reports in one statement; returns how many were removed.
     pub fn purge_expired(&self, now: i64) -> rusqlite::Result<usize> {
-        let conn = self.lock();
-        let mut stmt = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM reports WHERE source = 'user'"
-        ))?;
-        let expired: Vec<String> = stmt
-            .query_map([], row_to_report)?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|r| is_expired(r, now))
-            .map(|r| r.id.to_string())
+        // TTL per kind, taken from the rules so the two cannot drift apart.
+        let ttl_case: String = ReportType::ALL
+            .iter()
+            .map(|k| format!("WHEN '{}' THEN {} ", k.as_str(), ttl_minutes(*k)))
             .collect();
-        drop(stmt);
-        for id in &expired {
-            conn.execute("DELETE FROM reports WHERE id = ?1", params![id])?;
-        }
-        Ok(expired.len())
+        let conn = self.lock();
+        conn.execute(
+            &format!(
+                "DELETE FROM reports WHERE source = 'user' \
+                 AND ?1 - last_confirmed_minute > CASE kind {ttl_case}END"
+            ),
+            params![now],
+        )
     }
 
-    /// Atomically replace all rows of one official feed.
+    /// Atomically replace all rows of one official feed. Each incident's id is
+    /// derived from (feed, kind, lat, lon); an incident already present keeps
+    /// its `created_minute`, and every row's `last_confirmed_minute` is `now`.
     pub fn replace_official(
         &self,
         feed: &str,
         incidents: &[OfficialIncident],
+        now: i64,
     ) -> rusqlite::Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let source = source_to_db(&Source::Official(feed.to_string()));
+        let previous: HashMap<String, i64> = {
+            let mut stmt =
+                tx.prepare("SELECT id, created_minute FROM reports WHERE source = ?1")?;
+            let rows = stmt
+                .query_map(params![source], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            rows
+        };
         tx.execute("DELETE FROM reports WHERE source = ?1", params![source])?;
+        let mut seen = HashSet::new();
         for i in incidents {
             let (lat, lon) = (normalize(i.lat), normalize(i.lon));
+            let id = official_id(feed, i.kind, lat, lon);
+            if !seen.insert(id) {
+                continue;
+            }
             insert(
                 &tx,
                 &Report {
-                    id: Uuid::new_v4(),
+                    id,
                     kind: i.kind,
                     lat,
                     lon,
-                    created_minute: 0,
-                    last_confirmed_minute: 0,
+                    created_minute: previous.get(&id.to_string()).copied().unwrap_or(now),
+                    last_confirmed_minute: now,
                     still_votes: 0,
                     gone_votes: 0,
                     corroborated: true,
@@ -276,6 +301,38 @@ impl ReportStore {
             )?;
         }
         tx.commit()
+    }
+
+    /// Delete all rows of one official feed; returns how many were removed.
+    pub fn clear_official(&self, feed: &str) -> rusqlite::Result<usize> {
+        let source = source_to_db(&Source::Official(feed.to_string()));
+        self.lock()
+            .execute("DELETE FROM reports WHERE source = ?1", params![source])
+    }
+
+    /// Delete official rows whose feed is not in `feeds` (e.g. removed from the
+    /// config); returns how many rows were removed.
+    pub fn retain_official_feeds(&self, feeds: &[&str]) -> rusqlite::Result<usize> {
+        let keep: HashSet<String> = feeds
+            .iter()
+            .map(|f| source_to_db(&Source::Official(f.to_string())))
+            .collect();
+        let mut conn = self.lock();
+        let tx = conn.transaction()?;
+        let sources: Vec<String> = {
+            let mut stmt =
+                tx.prepare("SELECT DISTINCT source FROM reports WHERE source <> 'user'")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            rows
+        };
+        let mut removed = 0;
+        for source in sources.iter().filter(|s| !keep.contains(*s)) {
+            removed += tx.execute("DELETE FROM reports WHERE source = ?1", params![source])?;
+        }
+        tx.commit()?;
+        Ok(removed)
     }
 }
 
@@ -448,7 +505,7 @@ mod tests {
             lat: 40.7128,
             lon: -74.006,
         };
-        s.replace_official("wzdx", &[inc]).unwrap();
+        s.replace_official("wzdx", &[inc], 50).unwrap();
         let before = s.in_tile(t, 100).unwrap();
         let id = before[0].id;
         for _ in 0..5 {
@@ -493,15 +550,114 @@ mod tests {
             lat,
             lon: -74.006,
         };
-        s.replace_official("wzdx", &[inc(40.7128), inc(40.7129)])
+        s.replace_official("wzdx", &[inc(40.7128), inc(40.7129)], 50)
             .unwrap();
         let rows = s.in_tile(t, 100_000).unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows
             .iter()
             .all(|r| r.source == Source::Official("wzdx".into()) && r.corroborated));
-        s.replace_official("other", &[inc(40.7130)]).unwrap();
-        s.replace_official("wzdx", &[inc(40.7128)]).unwrap();
+        s.replace_official("other", &[inc(40.7130)], 60).unwrap();
+        s.replace_official("wzdx", &[inc(40.7128)], 70).unwrap();
         assert_eq!(s.in_tile(t, 100_000).unwrap().len(), 2); // 1 wzdx + 1 other
+    }
+
+    fn official(kind: ReportType, lat: f64, lon: f64) -> OfficialIncident {
+        OfficialIncident { kind, lat, lon }
+    }
+
+    #[test]
+    fn secure_delete_is_on() {
+        let s = store();
+        let v: i64 = s
+            .lock()
+            .query_row("PRAGMA secure_delete", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 1);
+    }
+
+    #[test]
+    fn purge_respects_per_type_ttl() {
+        let s = store();
+        s.submit(ReportType::Closed, 40.7128, -74.006, 0).unwrap();
+        s.submit(ReportType::Crash, 40.7128, -74.006, 0).unwrap();
+        assert_eq!(s.purge_expired(120).unwrap(), 0);
+        assert_eq!(s.purge_expired(121).unwrap(), 1); // crash
+        assert_eq!(s.purge_expired(240).unwrap(), 0);
+        assert_eq!(s.purge_expired(241).unwrap(), 1); // closed
+    }
+
+    #[test]
+    fn official_ids_stable_and_times_set_across_polls() {
+        let s = store();
+        let t = tile_for(40.7128, -74.006, 12);
+        let inc = official(ReportType::Closed, 40.7128, -74.006);
+        s.replace_official("wzdx", std::slice::from_ref(&inc), 500)
+            .unwrap();
+        let first = s.in_tile(t, 500).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].created_minute, 500);
+        assert_eq!(first[0].last_confirmed_minute, 500);
+
+        s.replace_official("wzdx", std::slice::from_ref(&inc), 505)
+            .unwrap();
+        let second = s.in_tile(t, 505).unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].id, first[0].id);
+        assert_eq!(second[0].created_minute, 500); // kept across polls
+        assert_eq!(second[0].last_confirmed_minute, 505);
+        assert!(matches!(
+            s.vote(first[0].id, true, 506).unwrap(),
+            VoteOutcome::Recorded
+        ));
+
+        // Same incident in another feed gets a different id.
+        s.replace_official("other", &[inc], 505).unwrap();
+        let ids: Vec<Uuid> = s.in_tile(t, 505).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+    }
+
+    #[test]
+    fn duplicate_official_incidents_stored_once() {
+        let s = store();
+        let t = tile_for(40.7128, -74.006, 12);
+        let inc = official(ReportType::Construction, 40.71281, -74.006);
+        let dup = official(ReportType::Construction, 40.7128, -74.006);
+        s.replace_official("wzdx", &[inc, dup], 1).unwrap();
+        assert_eq!(s.in_tile(t, 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn retain_official_feeds_drops_unconfigured() {
+        let s = store();
+        let t = tile_for(40.7128, -74.006, 12);
+        let inc = |lat| official(ReportType::Closed, lat, -74.006);
+        s.replace_official("keep", &[inc(40.7128)], 1).unwrap();
+        s.replace_official("gone", &[inc(40.7129)], 1).unwrap();
+        s.submit(ReportType::Crash, 40.7130, -74.006, 1).unwrap();
+        s.submit(ReportType::Crash, 40.7130, -74.006, 2).unwrap();
+        assert_eq!(s.in_tile(t, 2).unwrap().len(), 3);
+        assert_eq!(s.retain_official_feeds(&["keep"]).unwrap(), 1);
+        let left = s.in_tile(t, 2).unwrap();
+        assert_eq!(left.len(), 2);
+        assert!(left
+            .iter()
+            .all(|r| r.source != Source::Official("gone".into())));
+        assert_eq!(s.retain_official_feeds(&[]).unwrap(), 1);
+        assert_eq!(s.in_tile(t, 2).unwrap().len(), 1); // the user report
+    }
+
+    #[test]
+    fn clear_official_removes_one_feed() {
+        let s = store();
+        let t = tile_for(40.7128, -74.006, 12);
+        let inc = |lat| official(ReportType::Closed, lat, -74.006);
+        s.replace_official("a", &[inc(40.7128)], 1).unwrap();
+        s.replace_official("b", &[inc(40.7129)], 1).unwrap();
+        assert_eq!(s.clear_official("a").unwrap(), 1);
+        let left = s.in_tile(t, 1).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].source, Source::Official("b".into()));
     }
 }

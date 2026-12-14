@@ -2,6 +2,7 @@
 
 use anyhow::{bail, Context};
 use serde::Deserialize;
+use std::collections::HashSet;
 use std::path::Path;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -17,6 +18,10 @@ pub struct Config {
     /// Whether to take the client IP from a reverse proxy header (rate limiting).
     #[serde(default)]
     pub trust_proxy: bool,
+    /// URL of this hub's source code, published in `/.well-known/private-nav`
+    /// (AGPL-3.0 section 13: offer the source to network users).
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -40,7 +45,15 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
         .with_context(|| format!("reading config {}", path.display()))?;
     let config: Config = toml::from_str(&text).context("parsing config")?;
     match config.coverage.get("type").and_then(|t| t.as_str()) {
-        Some("Polygon") | Some("MultiPolygon") => Ok(config),
+        Some("Polygon") | Some("MultiPolygon") => {}
         _ => bail!("coverage must be a GeoJSON Polygon or MultiPolygon"),
     }
+    // Official rows are keyed by feed name, so names must be unique.
+    let mut names = HashSet::new();
+    for feed in &config.feeds {
+        if !names.insert(feed.name.as_str()) {
+            bail!("duplicate feed name {:?}", feed.name);
+        }
+    }
+    Ok(config)
 }

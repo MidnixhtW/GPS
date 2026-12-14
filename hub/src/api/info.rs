@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 pub async fn info(State(state): State<AppState>) -> Json<Value> {
     let c = &state.config;
-    Json(json!({
+    let mut info = json!({
         "name": c.name,
         "version": env!("CARGO_PKG_VERSION"),
         "coverage": c.coverage,
@@ -24,5 +24,9 @@ pub async fn info(State(state): State<AppState>) -> Json<Value> {
             "speed_min_reports": MIN_REPORTS,
             "accounts": false,
         },
-    }))
+    });
+    if let Some(source) = &c.source {
+        info["source"] = json!(source);
+    }
+    Json(info)
 }

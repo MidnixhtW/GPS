@@ -31,6 +31,7 @@ fn sample_config() -> Config {
         },
         feeds: vec![],
         trust_proxy: false,
+        source: None,
     }
 }
 
@@ -104,6 +105,56 @@ fn example_config_loads() {
     let c = config::load(Path::new("hub.example.toml")).unwrap();
     assert!(c.feeds.is_empty());
     assert!(!c.trust_proxy);
+    assert_eq!(
+        c.source.as_deref(),
+        Some("https://github.com/MidnixhtW/GPS")
+    );
+}
+
+#[tokio::test]
+async fn info_includes_source_only_when_set() {
+    let (app, _) = test_app();
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert!(v.get("source").is_none());
+
+    let mut config = sample_config();
+    config.source = Some("https://example.org/hub-src".into());
+    let (app, _) = test_app_with(config);
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert_eq!(v["source"], "https://example.org/hub-src");
+}
+
+#[test]
+fn duplicate_feed_names_rejected() {
+    let path = std::env::temp_dir().join(format!("hub-dupfeed-{}.toml", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"
+name = "x"
+listen = "0.0.0.0:8080"
+database = "hub.db"
+[coverage]
+type = "Polygon"
+coordinates = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]
+[services]
+routing = "a"
+tiles = "b"
+search = "c"
+[[feeds]]
+kind = "wzdx"
+name = "dot"
+url = "https://a.invalid/feed"
+[[feeds]]
+kind = "wzdx"
+name = "dot"
+url = "https://b.invalid/feed"
+"#,
+    )
+    .unwrap();
+    let r = config::load(&path);
+    let _ = std::fs::remove_file(&path);
+    let err = r.expect_err("duplicate feed names must be rejected");
+    assert!(format!("{err:#}").contains("duplicate feed name"));
 }
 
 #[test]
@@ -212,6 +263,7 @@ async fn bad_coordinates_rejected() {
     let (app, _) = test_app();
     for body in [
         r#"{"type":"crash","lat":91,"lon":0}"#,
+        r#"{"type":"crash","lat":86,"lon":0}"#,
         r#"{"type":"crash","lat":0,"lon":-181}"#,
         r#"{"type":"crash","lat":"NaN","lon":0}"#,
         r#"{"type":"crash","lat":1e999,"lon":0}"#,
@@ -222,6 +274,15 @@ async fn bad_coordinates_rejected() {
         assert_eq!(res.status(), 400, "{body}");
         assert!(body_json(res).await["error"].is_string());
     }
+    // lat 86 is past the Web Mercator limit; were it stored it would clamp into
+    // tile row 0. Send it twice (which would corroborate) and check nothing shows.
+    for _ in 0..2 {
+        let res = post(&app, "/v1/reports", r#"{"type":"crash","lat":86,"lon":0}"#).await;
+        assert_eq!(res.status(), 400);
+    }
+    let res = get(&app, "/v1/reports?tile=12/2048/0").await;
+    assert_eq!(res.status(), 200);
+    assert!(body_json(res).await.as_array().unwrap().is_empty());
 }
 
 #[tokio::test]
