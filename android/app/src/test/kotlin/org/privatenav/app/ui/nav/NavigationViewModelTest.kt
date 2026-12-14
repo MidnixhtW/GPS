@@ -197,7 +197,7 @@ class NavigationViewModelTest {
     @Test fun endDropsPendingSpeeds() {
         val vm = vm()
         vm.queue.onOdometer(5_000.0)
-        vm.queue.onCompleted(CompletedSegment(SegmentId(1, 0), 50.0, 1_000.0, now))
+        vm.queue.onCompleted(CompletedSegment(SegmentId(1, 0), 50.0, 800.0, 1_000.0, now))
         assertEquals(1, vm.queue.pendingCount)
         vm.end()
         assertEquals(0, vm.queue.pendingCount)

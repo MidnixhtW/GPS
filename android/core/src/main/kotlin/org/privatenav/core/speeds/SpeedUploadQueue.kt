@@ -13,7 +13,8 @@ import kotlin.random.Random
 
 /**
  * Privacy rule 5: each speed item is its own request, sent 30 s to 5 min (uniform) after the segment was
- * passed, never from the first or last 500 m of a trip, dropped (never queued for later) when it can't be
+ * passed, never for a segment entered within the first 500 m of a trip or passed within its last 500 m
+ * (an item waits until 500 m more have been driven, so it can leave up to 15 min later), dropped (never queued for later) when it can't be
  * sent: sharing off, outside coverage, not navigating, send failure, or older than the hub's 15 min window.
  */
 class SpeedUploadQueue(
@@ -21,7 +22,8 @@ class SpeedUploadQueue(
     private val random: Random,
     private val nowMs: () -> Long,
     private val canSend: () -> Boolean,
-    private val send: suspend (SpeedItem) -> Unit,
+    /** Sends one item to the server at the given address (the one whose area covered the segment). */
+    private val send: suspend (SpeedItem, String?) -> Unit,
 ) {
     private val odometer = MutableStateFlow(0.0)
     private val jobs = LinkedHashSet<Job>()
@@ -38,7 +40,7 @@ class SpeedUploadQueue(
     }
 
     fun onCompleted(c: CompletedSegment) {
-        if (c.passedAtOdometerM < TRIP_TRIM_M) return
+        if (c.enteredAtOdometerM < TRIP_TRIM_M) return
         val dueMs = c.passedAtMs + random.nextLong(MIN_DELAY_MS, MAX_DELAY_MS + 1)
         val job = scope.launch {
             delay((dueMs - nowMs()).coerceAtLeast(0))
@@ -47,7 +49,7 @@ class SpeedUploadQueue(
             withTimeoutOrNull(remaining) { odometer.first { it - c.passedAtOdometerM >= TRIP_TRIM_M } } ?: return@launch
             if (nowMs() - c.passedAtMs > MAX_AGE_MS || !canSend()) return@launch
             try {
-                send(SpeedItem(c.id.wayId, c.id.index, c.speedKmh))
+                send(SpeedItem(c.id.wayId, c.id.index, c.speedKmh), c.server)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

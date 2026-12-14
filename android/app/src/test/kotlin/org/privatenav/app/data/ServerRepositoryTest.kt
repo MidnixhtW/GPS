@@ -36,8 +36,9 @@ class ServerRepositoryTest {
         val a = server("A", "a.example")
         repo.add(a, makePrimary = true)
         assertTrue(allowlist.allows("a.example"))
-        assertTrue(allowlist.allows("tiles.a.example"))
-        assertEquals(setOf("a.example", "tiles.a.example"), allowlist.current())
+        // Only the server's own host: a service URL elsewhere is never allowlisted (privacy review I6).
+        assertFalse(allowlist.allows("tiles.a.example"))
+        assertEquals(setOf("a.example"), allowlist.current())
         repo.remove(a.address)
         assertFalse(allowlist.allows("a.example"))
         assertTrue(allowlist.current().isEmpty())

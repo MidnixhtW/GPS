@@ -37,7 +37,7 @@ class SearchScreenTest {
         {"type":"Feature","geometry":{"type":"Point","coordinates":[-86.8,33.5]},"properties":{"name":"Piedmont","state":"Alabama"}}]}"""
     private val hub = FakeHub { r -> if (r.url.queryParameter("q") == "zzzz") reply(200, """{"type":"FeatureCollection","features":[]}""") else reply(200, photon) }
     private val graph = testGraph()
-    private val router = AppRouter(Screen.Search)
+    private val router = AppRouter(Screen.Search())
     private lateinit var vm: SearchViewModel
 
     private fun show() {

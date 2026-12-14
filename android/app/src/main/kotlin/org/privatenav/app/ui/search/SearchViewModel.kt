@@ -38,6 +38,8 @@ class SearchViewModel(
     private val graph: AppGraph,
     private val router: AppRouter,
     private val debounceMs: Long = 300,
+    /** Opened by route preview's "Add stop": a pick becomes a stop. Ordinary searches never touch the picker. */
+    private val pickStop: Boolean = false,
 ) : ViewModel() {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
@@ -112,7 +114,7 @@ class SearchViewModel(
 
     /** Adds the place as a stop when route preview asked for one; otherwise previews a route to it. */
     private fun open(place: Place) {
-        val picker = graph.stopPicker.value
+        val picker = if (pickStop) graph.stopPicker.value else null
         if (picker != null) {
             graph.stopPicker.value = null
             picker(place)
@@ -120,6 +122,11 @@ class SearchViewModel(
         } else {
             router.go(Screen.Preview(place))
         }
+    }
+
+    override fun onCleared() {
+        // Backing out of "Add stop" without a pick: forget the request so it can't take over a later search.
+        if (pickStop) graph.stopPicker.value = null
     }
 
     fun save(row: ResultRow, kind: PlaceKind) {

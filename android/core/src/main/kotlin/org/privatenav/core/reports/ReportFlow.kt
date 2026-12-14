@@ -17,6 +17,8 @@ sealed interface ReportFlowState {
     data object Idle : ReportFlowState
     data class Choosing(val at: LatLng) : ReportFlowState
     data class Pending(val type: ReportType, val at: LatLng) : ReportFlowState
+    /** The undo window is over and the request is on its way: Undo is no longer offered. */
+    data class Sending(val type: ReportType) : ReportFlowState
     data class Sent(val type: ReportType) : ReportFlowState
     data object Canceled : ReportFlowState
     data class Failed(val type: ReportType) : ReportFlowState
@@ -38,7 +40,7 @@ class ReportFlow(
     private var job: Job? = null
 
     fun open(at: LatLng) {
-        if (_state.value is ReportFlowState.Pending) return
+        if (_state.value is ReportFlowState.Pending || _state.value is ReportFlowState.Sending) return
         job?.cancel()
         _state.value = ReportFlowState.Choosing(at)
         job = scope.launch {
@@ -55,6 +57,7 @@ class ReportFlow(
         job = scope.launch {
             delay(UNDO_WINDOW_MS)
             if (_state.value != ReportFlowState.Pending(type, at)) return@launch
+            _state.value = ReportFlowState.Sending(type)
             val id = try {
                 send(type, at)
             } catch (e: Exception) {

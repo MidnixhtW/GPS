@@ -14,6 +14,8 @@ object PhraseAssembler {
     /** Distance clips snap only within this fraction of the clip's value. */
     const val SNAP_TOLERANCE = 0.15
     const val NOW_M = 60.0
+    /** Beyond this, a maneuver is never spoken without a distance (a bare "Turn left" sounds like "now"). */
+    const val BARE_MAX_M = 120.0
 
     private val milesClips = listOf(152.4 to "in_500_feet", 304.8 to "in_1000_feet", 402.3 to "in_quarter_mile",
         804.7 to "in_half_mile", 1609.3 to "in_1_mile", 3218.7 to "in_2_miles")
@@ -27,6 +29,12 @@ object PhraseAssembler {
         }
         val clip = maneuverClip(cue) ?: return emptyList()
         val dist = distanceClip(distanceM, units)
+        if (dist == null && distanceM != null && distanceM > BARE_MAX_M) {
+            // Nothing snaps: say the largest distance not past the turn ("in 500 meters" at 700 m), else nothing.
+            val table = if (units == Units.MILES) milesClips else kmClips
+            val below = table.lastOrNull { it.first <= distanceM }?.second ?: return emptyList()
+            return listOf(clip, below)
+        }
         return listOfNotNull(clip, dist)
     }
 

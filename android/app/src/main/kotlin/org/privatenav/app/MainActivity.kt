@@ -28,17 +28,26 @@ import org.privatenav.core.settings.Settings
 import org.privatenav.core.theme.resolveDark
 import java.time.ZonedDateTime
 
-/** Holds the router across configuration changes; the start screen depends on whether first run is done. */
+/**
+ * Holds the router and the per-screen view model stores across configuration changes. The start screen
+ * depends on whether first run is done, and is the driving screen when a trip is still running (the task was
+ * swiped away mid-trip while Ferrostar's foreground service kept guiding).
+ */
 class ShellViewModel(val graph: AppGraph) : ViewModel() {
+    val stores = EntryStores()
     private val _router = MutableStateFlow<AppRouter?>(null)
     val router: StateFlow<AppRouter?> = _router
 
     init {
         viewModelScope.launch {
             val s = graph.settingsStore.current()
-            _router.value = AppRouter(if (s.onboarded) Screen.Map else Screen.Welcome)
+            _router.value = AppRouter(if (s.onboarded) Screen.Map else Screen.Welcome, stores).also { r ->
+                if (s.onboarded && graph.tripRunning()) r.go(Screen.Navigating)
+            }
         }
     }
+
+    override fun onCleared() = stores.clearAll()
 }
 
 inline fun <reified T : ViewModel> factory(crossinline create: () -> T) = object : ViewModelProvider.Factory {
@@ -60,9 +69,9 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(org.privatenav.app.ui.components.LocalReducedMotion provides reduced) {
                 Surface(color = LocalPnPalette.current.surface, modifier = Modifier.fillMaxSize()) {
                     router?.let { r ->
-                        val stack by r.stack.collectAsState()
+                        val entries by r.entries.collectAsState()
                         BackHandler(enabled = true) { if (!r.back()) finish() }
-                        AppContent(graph, r, stack.last())
+                        AppContent(graph, r, entries.last(), shell.stores)
                     } ?: Box(Modifier.fillMaxSize())
                 }
                 }

@@ -26,6 +26,25 @@ class ServerRegistryTest {
         assertEquals(a, r.serverFor(null))
     }
 
+    @Test fun coverageIsTheUnionOfAllServers() {
+        val a = server("a", 0.0, 1.0)
+        val b = server("b", 1.0, 2.0)
+        val r = ServerRegistry(listOf(a, b))
+        val line = org.privatenav.core.geo.Polyline(listOf(LatLng(0.5, 0.2), LatLng(0.5, 1.8)))
+        assertEquals(0.0, r.coverage!!.fractionOutside(line), 0.0)
+        assertTrue(a.coverage.fractionOutside(line) > 0.0)
+        assertNull(ServerRegistry(emptyList()).coverage)
+    }
+
+    @Test fun servingFallsBackToPrimary() {
+        val a = server("a", 0.0, 1.0)
+        val b = server("b", 1.0, 2.0)
+        val r = ServerRegistry(listOf(a, b))
+        assertEquals(b, r.servingAt(LatLng(0.5, 1.5)))
+        assertEquals(a, r.servingAt(LatLng(0.5, 9.0)))
+        assertEquals(a, r.servingAt(null))
+    }
+
     @Test fun healthNeedsTwoFailures() {
         val h = ServerHealth()
         h.onFailure(); assertTrue(h.reachable.value)

@@ -1,0 +1,197 @@
+package org.privatenav.app
+
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.privatenav.app.testing.FakeDriveSource
+import org.privatenav.app.testing.FakeHub
+import org.privatenav.app.testing.FakePlayer
+import org.privatenav.app.testing.FakeRouteSource
+import org.privatenav.app.testing.awaitTrue
+import org.privatenav.app.testing.idle
+import org.privatenav.app.testing.summary
+import org.privatenav.app.testing.testGraph
+import org.privatenav.app.testing.testServer
+import org.privatenav.app.ui.map.MapViewModel
+import org.privatenav.app.ui.nav.NavigationViewModel
+import org.privatenav.app.ui.preview.RoutePreviewViewModel
+import org.privatenav.app.ui.search.ResultRow
+import org.privatenav.app.ui.search.SearchViewModel
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.geo.Polyline
+import org.privatenav.core.nav.PromptKind
+import org.privatenav.core.places.Place
+import org.privatenav.core.places.PlaceKind
+import org.privatenav.core.search.SearchResult
+import org.privatenav.core.speeds.Fix
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * Audit C1 / build C1, I2-I4: every screen's view models belong to its stack entry and are cleared when the
+ * entry leaves the stack. These tests drive the router and the per-entry stores the way AppContent does.
+ */
+@RunWith(RobolectricTestRunner::class)
+class AppFlowTest {
+    private val hub = FakeHub()
+    private var now = 1_000_000_000L
+    private val graph = testGraph(nowMs = { now })
+    private val stores = EntryStores()
+    private val router = AppRouter(Screen.Map, stores)
+    private val start = LatLng(33.740, -84.388)
+    private val inside = LatLng(33.75, -84.388)
+    private val outside = LatLng(35.5, -84.388)
+    private val a = Place("a", "Stop A", null, LatLng(33.76, -84.388), PlaceKind.RECENT)
+    private val b = Place("b", "Piedmont Park", null, LatLng(33.785, -84.373), PlaceKind.RECENT)
+    private val routes = FakeRouteSource(graph).apply { routes = listOf(summary(listOf(start, b.at), 900.0)) }
+    private val player = FakePlayer()
+    private var drive = FakeDriveSource(Polyline(listOf(start, b.at)))
+
+    init {
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base), makePrimary = true) }
+    }
+
+    @After fun close() = hub.close()
+
+    private fun top() = router.currentEntry
+
+    private fun nav(): NavigationViewModel = stores.get(top().id, "nav", NavigationViewModel::class) {
+        NavigationViewModel(graph, drive, routes, nowMs = { now }, player = player, tickMs = 0, recheckMs = 0,
+            onExit = { router.replaceAll(Screen.Map) }).also { it.start() }
+    }
+
+    private fun preview(): RoutePreviewViewModel {
+        val dest = (top().screen as Screen.Preview).destination
+        return stores.get(top().id, "preview", RoutePreviewViewModel::class) {
+            RoutePreviewViewModel(graph, routes, dest, onGo = { _, _ -> router.replaceAll(Screen.Map); router.go(Screen.Navigating) }, here = { start })
+        }
+    }
+
+    private fun search(): SearchViewModel {
+        val pick = (top().screen as Screen.Search).pickStop
+        return stores.get(top().id, "search", SearchViewModel::class) { SearchViewModel(graph, router, debounceMs = 0, pickStop = pick) }
+    }
+
+    private fun map(): MapViewModel = stores.get(top().id, "map", MapViewModel::class) { MapViewModel(graph) }
+
+    private fun NavigationViewModel.fix(at: LatLng) {
+        now += 1_000
+        runBlocking { onFix(Fix(at, 14.0, 0.0, 5.0, now)) }
+        idle()
+    }
+
+    @Test fun twoTripsInARow() {
+        router.go(Screen.Navigating)
+        val first = nav()
+        drive.drive.value = drive.drive.value.copy(arrived = true)
+        idle()
+        assertTrue(first.state.value.arrived)
+        first.done()
+        assertEquals(Screen.Map, router.current)
+        assertFalse("trip 1's view model is cleared", first.viewModelScope.isActive)
+
+        drive = FakeDriveSource(Polyline(listOf(start, b.at)))
+        router.go(Screen.Navigating)
+        val second = nav()
+        assertNotSame(first, second)
+        assertFalse(second.state.value.arrived)
+        // Trip 2's logic runs: leaving the area prompts.
+        second.fix(inside)
+        repeat(3) { second.fix(outside) }
+        assertEquals(PromptKind.LEFT_AREA, second.state.value.prompt?.kind)
+    }
+
+    @Test fun resumeAfterEndPreviewsTheStopsLeftWithFreshRoutes() {
+        graph.tripStops.value = listOf(a, b)
+        router.go(Screen.Navigating)
+        drive.stops = listOf(b.at) // stop A already reached
+        nav().end()
+        assertEquals(listOf(b), graph.endedTrip.value)
+        assertEquals("Resume gets only the stops still ahead", listOf(b), graph.tripStops.value)
+
+        val m = map()
+        val dest = m.resume()!!
+        router.go(Screen.Preview(dest))
+        val p = preview()
+        p.start()
+        awaitTrue { p.state.value.cards.isNotEmpty() }
+        assertEquals(listOf(b), p.state.value.stops)
+        assertEquals(listOf(listOf(b.at)), routes.stopsSeen)
+        assertNull(graph.endedTrip.value)
+    }
+
+    @Test fun sameDestinationTwiceIsRoutedAgain() {
+        router.go(Screen.Preview(b))
+        val first = preview()
+        first.start()
+        awaitTrue { first.state.value.cards.isNotEmpty() }
+        router.back()
+        assertFalse(first.viewModelScope.isActive)
+        router.go(Screen.Preview(b))
+        val second = preview()
+        assertNotSame(first, second)
+        second.start()
+        awaitTrue { second.state.value.cards.isNotEmpty() }
+        assertEquals(2, routes.calls)
+    }
+
+    @Test fun rotationKeepsTheSameViewModel() {
+        router.go(Screen.Preview(b))
+        assertSame(preview(), preview())
+    }
+
+    @Test fun backingOutOfAddStopDoesNotHijackLaterSearches() {
+        router.go(Screen.Preview(b))
+        val p = preview()
+        p.requestStop()
+        router.go(Screen.Search(pickStop = true))
+        search()
+        router.back() // no pick
+        assertNull(graph.stopPicker.value)
+        router.back() // leave preview too
+        router.go(Screen.Search())
+        val row = ResultRow(SearchResult("Cafe", null, LatLng(33.77, -84.39)), null, outside = false)
+        search().pick(row)
+        assertTrue(router.current is Screen.Preview)
+        assertEquals("Cafe", (router.current as Screen.Preview).destination.name)
+        assertEquals(listOf(b), p.state.value.stops)
+    }
+
+    @Test fun pickingAStopAddsItAndReturnsToPreview() {
+        router.go(Screen.Preview(b))
+        val p = preview()
+        p.requestStop()
+        router.go(Screen.Search(pickStop = true))
+        search().pick(ResultRow(SearchResult("Cafe", null, LatLng(33.77, -84.39)), null, outside = false))
+        assertTrue(router.current is Screen.Preview)
+        assertSame(p, preview())
+        assertEquals(listOf("Cafe", "Piedmont Park"), p.state.value.stops.map { it.name })
+    }
+
+    @Test fun tripEndedExpiresAfter8Seconds() {
+        map()
+        graph.tripStops.value = listOf(b)
+        graph.endedTrip.value = listOf(b)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(7_000, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(listOf(b), graph.endedTrip.value)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(1_100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertNull(graph.endedTrip.value)
+        assertTrue(graph.tripStops.value.isEmpty())
+    }
+
+    @Test fun externalStopLeavesTheDrivingScreen() {
+        router.go(Screen.Navigating)
+        nav()
+        drive.drive.value = drive.drive.value.copy(navigating = false)
+        idle()
+        assertEquals(Screen.Map, router.current)
+    }
+}

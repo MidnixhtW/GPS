@@ -2,7 +2,19 @@ package org.privatenav.core.speeds
 
 import kotlin.math.roundToLong
 
-data class CompletedSegment(val id: SegmentId, val speedKmh: Double, val passedAtOdometerM: Double, val passedAtMs: Long)
+/**
+ * One driven segment. [enteredAtOdometerM] is the trip odometer when the segment was first matched (the
+ * start trim is checked against it); [passedAtOdometerM] when the match moved off it. [server] is the
+ * address of the server whose area covered the segment: the item goes there and nowhere else.
+ */
+data class CompletedSegment(
+    val id: SegmentId,
+    val speedKmh: Double,
+    val enteredAtOdometerM: Double,
+    val passedAtOdometerM: Double,
+    val passedAtMs: Long,
+    val server: String? = null,
+)
 
 /**
  * Turns matched fixes into one average speed per driven segment. A segment is emitted when the match moves
@@ -10,7 +22,7 @@ data class CompletedSegment(val id: SegmentId, val speedKmh: Double, val passedA
  * (> 25 m) throws the current segment away: bad fixes never produce a speed.
  */
 class SpeedSampler {
-    private class Current(val segment: Segment, val firstAlongM: Double) {
+    private class Current(val segment: Segment, val firstAlongM: Double, val enteredAtOdometerM: Double, val server: String?) {
         val samples = ArrayList<Double>()
         var lastAlongM = firstAlongM
         var lastMs = 0L
@@ -19,7 +31,7 @@ class SpeedSampler {
     private var current: Current? = null
     private var lastFixMs: Long? = null
 
-    fun onFix(fix: Fix, matched: Segment?, odometerM: Double): CompletedSegment? {
+    fun onFix(fix: Fix, matched: Segment?, odometerM: Double, server: String? = null): CompletedSegment? {
         val gap = lastFixMs?.let { fix.timeMs - it > MAX_GAP_MS } ?: false
         lastFixMs = fix.timeMs
         if (fix.accuracyM > MAX_ACCURACY_M || gap) {
@@ -35,7 +47,7 @@ class SpeedSampler {
         }
         val done = cur?.let { finish(it, odometerM) }
         current = matched?.let { m ->
-            Current(m, m.line.project(fix.at).alongM).also {
+            Current(m, m.line.project(fix.at).alongM, odometerM, server).also {
                 it.samples += fix.speedMps ?: 0.0
                 it.lastMs = fix.timeMs
             }
@@ -54,7 +66,7 @@ class SpeedSampler {
         val length = c.segment.line.lengthM
         if (length <= 0.0 || (c.lastAlongM - c.firstAlongM) / length < MIN_COVERAGE) return null
         val kmh = (c.samples.average() * 3.6 * 10).roundToLong() / 10.0
-        return CompletedSegment(c.segment.id, kmh, odometerM, c.lastMs)
+        return CompletedSegment(c.segment.id, kmh, c.enteredAtOdometerM, odometerM, c.lastMs, c.server)
     }
 
     companion object {

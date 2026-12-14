@@ -31,3 +31,15 @@ fun trafficLines(segments: List<Segment>, speeds: List<TileSpeed>): List<Traffic
         TrafficClassifier.level(seg.roadClass, s.speedKmh)?.let { TrafficLine(seg.line, it) }
     }
 }
+
+/**
+ * Metres of slow or jammed traffic lying on [route]: a traffic line counts when its middle is within
+ * [maxOffsetM] of the route. Feeds the faster-route recheck ("≥ 500 m more slow traffic").
+ */
+fun slowMetersOn(route: Polyline, lines: List<TrafficLine>, maxOffsetM: Double = 30.0): Double {
+    if (route.points.size < 2) return 0.0
+    return lines.sumOf { t ->
+        val mid = t.line.pointAt(t.line.lengthM / 2)
+        if (route.project(mid).offsetM <= maxOffsetM) t.line.lengthM else 0.0
+    }
+}

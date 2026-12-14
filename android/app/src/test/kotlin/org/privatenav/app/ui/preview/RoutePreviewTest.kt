@@ -56,7 +56,7 @@ class RoutePreviewTest {
 
     private fun RoutePreviewViewModel.loadAndWait() {
         load()
-        awaitTrue { !state.value.loading && (state.value.cards.isNotEmpty() || state.value.error != null) }
+        awaitTrue { !state.value.loading && !state.value.refreshing && (state.value.cards.isNotEmpty() || state.value.error != null) }
     }
 
     @After fun close() = hub.close()

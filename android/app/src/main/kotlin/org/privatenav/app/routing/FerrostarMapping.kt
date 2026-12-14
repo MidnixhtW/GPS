@@ -137,3 +137,27 @@ fun NavigationUiState.toDriveState(units: Units, routeLengthM: Double? = null): 
         recalculating = isCalculatingNewRoute == true,
     )
 }
+
+/**
+ * The maneuver an utterance announces, looked up by [utteranceId] among the trip's remaining steps (so it
+ * doesn't matter whether [trip] is the state from just before or just after Ferrostar advanced a step).
+ * The instruction belongs to step i and announces the maneuver at its end; the roundabout exit comes from
+ * step i + 1. Null when no remaining step carries the utterance.
+ */
+fun cueForUtterance(trip: TripState?, utteranceId: java.util.UUID): ManeuverCue? {
+    val nav = trip as? TripState.Navigating ?: return null
+    val steps = nav.remainingSteps
+    val i = steps.indexOfFirst { s -> s.spokenInstructions.any { it.utteranceId == utteranceId } }
+    if (i < 0) return null
+    val step = steps[i]
+    val spoken = step.spokenInstructions.first { it.utteranceId == utteranceId }
+    val visual = step.visualInstructions
+        .filter { it.triggerDistanceBeforeManeuver >= spoken.triggerDistanceBeforeManeuver }
+        .minByOrNull { it.triggerDistanceBeforeManeuver }
+        ?: step.visualInstructions.firstOrNull()
+        ?: return null
+    val next = steps.getOrNull(i + 1)
+    val exit = next?.roundaboutExitNumber?.toInt() ?: roundaboutExitFrom(next?.instruction) ?: roundaboutExitFrom(visual.primaryContent.text)
+    val finalArrival = nav.remainingWaypoints.size <= 1
+    return visual.primaryContent.toCue(finalArrival, exit)
+}

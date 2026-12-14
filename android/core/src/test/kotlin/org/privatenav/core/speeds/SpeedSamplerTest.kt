@@ -21,6 +21,7 @@ class SpeedSamplerTest {
         assertEquals(SegmentId(1, 0), done.id)
         assertEquals(36.0, done.speedKmh, 0.0)
         assertEquals(800.0, done.passedAtOdometerM, 0.0)
+        assertEquals(600.0, done.enteredAtOdometerM, 0.0)
         assertEquals(12_000L, done.passedAtMs)
     }
 
@@ -39,6 +40,16 @@ class SpeedSamplerTest {
         listOf(0.45, 0.65, 0.85).forEach { f -> g.onFix(fix(lonAt(f, a), t), a, 600.0); t += 3_000 }
         // After the gap only 0.45..0.85 (40 %) was seen: nothing emitted.
         assertNull(g.onFix(fix(lonAt(0.1, b), t), b, 800.0))
+    }
+
+    @Test fun recordsOdometerWhenTheSegmentWasEntered() {
+        val s = SpeedSampler()
+        var t = 0L
+        var odo = 250.0
+        listOf(0.05, 0.25, 0.45, 0.65, 0.85).forEach { f -> s.onFix(fix(lonAt(f, a), t), a, odo); t += 3_000; odo += 50.0 }
+        val done = s.onFix(fix(lonAt(0.1, b), t), b, 520.0)!!
+        assertEquals(250.0, done.enteredAtOdometerM, 0.0)
+        assertEquals(520.0, done.passedAtOdometerM, 0.0)
     }
 
     @Test fun needsHalfTheSegment() {

@@ -69,7 +69,7 @@ class A11yFixtures : java.io.Closeable {
         awaitTrue { settings.servers.value.isNotEmpty() }
         preview = RoutePreviewViewModel(graph, routes, Place("d", "Piedmont Park", null, end, PlaceKind.RECENT), onGo = { _, _ -> }, here = { start })
         preview.load()
-        awaitTrue { preview.state.value.cards.isNotEmpty() }
+        awaitTrue { preview.state.value.cards.isNotEmpty() && !preview.state.value.refreshing }
     }
 
     override fun close() = hub.close()

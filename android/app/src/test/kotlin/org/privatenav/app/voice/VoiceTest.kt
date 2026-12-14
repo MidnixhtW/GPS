@@ -37,25 +37,28 @@ class AssetClipsTest {
 }
 
 class ClipInstructionObserverTest {
-    private fun instruction() = SpokenInstruction("Turn left", null, 150.0, UUID.randomUUID())
+    private fun instruction(id: UUID = UUID.randomUUID()) = SpokenInstruction("Turn left", null, 150.0, id)
 
     @Test fun observerHonorsMode() {
         var mode = VoiceMode.ALL
         val player = FakePlayer()
         var haptics = 0
-        val o = ClipInstructionObserver(player, { ManeuverCue(CueManeuver.TURN, CueModifier.LEFT) }, { Units.MILES }, { mode }) { haptics++ }
+        val o = ClipInstructionObserver(player, { ManeuverCue(CueManeuver.TURN, CueModifier.LEFT) }, { Units.MILES }, { mode }, onManeuver = { haptics++ })
         o.onSpokenInstructionTrigger(instruction())
         assertEquals(listOf(listOf("turn_left", "in_500_feet")), player.played)
-        assertEquals(1, haptics)
         mode = VoiceMode.ALERTS_ONLY; o.onSpokenInstructionTrigger(instruction())
         mode = VoiceMode.OFF; o.onSpokenInstructionTrigger(instruction())
         assertEquals(1, player.played.size)
+        // The haptic turn cue fires on every maneuver cue, voice on or off (audit I2).
+        assertEquals(3, haptics)
     }
 
-    @Test fun mutedPlaysNothing() {
+    @Test fun mutedPlaysNothingButStillVibrates() {
         val player = FakePlayer()
-        val o = ClipInstructionObserver(player, { ManeuverCue(CueManeuver.TURN, CueModifier.LEFT) }, { Units.MILES }, { VoiceMode.ALL })
+        var haptics = 0
+        val o = ClipInstructionObserver(player, { ManeuverCue(CueManeuver.TURN, CueModifier.LEFT) }, { Units.MILES }, { VoiceMode.ALL }, onManeuver = { haptics++ })
         o.setMuted(true); o.onSpokenInstructionTrigger(instruction())
         assertTrue(player.played.isEmpty()); assertTrue(o.isMuted)
+        assertEquals(1, haptics)
     }
 }

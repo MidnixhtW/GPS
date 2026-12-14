@@ -115,4 +115,49 @@ class ReportRepositoryTest {
         repo.refreshForViewport(org.privatenav.core.geo.BBox(-85.0, 33.0, -84.0, 34.0))
         assertEquals(1, requests.size)
     }
+
+    private fun tilesOf(rs: List<RecordedRequest>) = rs.filter { it.url.encodedPath == "/v1/reports" }.map { it.url.queryParameter("tile")!! }
+
+    @Test fun decoysAreChosenOncePerTripAndReused() = runTest {
+        repo.beginTrip()
+        repo.refreshForRoute(twoTileLine())
+        val first = tilesOf(requests).toSet()
+        requests.clear()
+        now += 181_000 // cache expired: every tile is asked again
+        repo.refreshForRoute(twoTileLine())
+        val second = tilesOf(requests).toSet()
+        assertEquals(first, second)
+    }
+
+    @Test fun newTripDrawsNewDecoys() = runTest {
+        val seen = mutableSetOf<Set<String>>()
+        repeat(4) {
+            repo.beginTrip()
+            requests.clear()
+            now += 181_000
+            repo.refreshForRoute(twoTileLine())
+            seen += tilesOf(requests).toSet()
+        }
+        assertTrue(seen.size > 1)
+    }
+
+    @Test fun shorterRemainingRouteKeepsASubsetOfTheSameDecoys() = runTest {
+        repo.beginTrip()
+        val line = twoTileLine()
+        repo.refreshForRoute(line)
+        val first = tilesOf(requests).toSet()
+        requests.clear()
+        now += 181_000
+        repo.refreshForRoute(line.slice(line.lengthM * 0.9, line.lengthM))
+        assertTrue(first.containsAll(tilesOf(requests)))
+    }
+
+    @Test fun routeTrafficUsesTheSameTilePlan() = runTest {
+        val asked = CopyOnWriteArrayList<Tile12>()
+        val r = ReportRepository({ HubClient(OkHttpClient(), server.url("/").toString()) }, health, { now }, Random(3),
+            routeTraffic = { t -> asked += t; emptyList() })
+        r.beginTrip()
+        r.refreshForRoute(twoTileLine())
+        assertEquals(tilesOf(requests).toSet(), asked.map { it.path }.toSet())
+    }
 }

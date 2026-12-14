@@ -4,7 +4,10 @@ import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -25,7 +28,14 @@ import org.privatenav.app.voice.AssetClipPlayer
 import org.privatenav.core.geo.LatLng
 import org.privatenav.core.hub.HubClient
 import org.privatenav.core.net.HostAllowlist
+import org.privatenav.core.net.SubmitHttp
 import org.privatenav.core.net.privateNavHttpClient
+import org.privatenav.core.geo.Tile12
+import org.privatenav.core.server.Server
+import org.privatenav.core.speeds.TrafficLine
+import org.privatenav.core.speeds.trafficLines
+import org.privatenav.app.routing.cueForUtterance
+import org.privatenav.app.voice.ClipInstructionObserver
 import org.privatenav.core.places.PlacesStore
 import org.privatenav.core.reports.ReportRepository
 import org.privatenav.core.routing.ValhallaOptions
@@ -59,6 +69,9 @@ class AppGraph(
 
     val http: OkHttpClient = privateNavHttpClient(allowlist, base)
 
+    /** Fresh, never-reused clients for speed items, votes and reports (privacy rule 5). Same allowlist. */
+    val submitHttp = SubmitHttp(allowlist, base)
+
     val discovery = Discovery(base, allowCleartextLocal = BuildConfig.DEBUG)
 
     /** Checks one server address, contacting only that address. */
@@ -81,37 +94,87 @@ class AppGraph(
     val serverRepository = ServerRepository(settingsStore, this.checker, allowlist)
     val serverHealth = ServerHealth()
 
+    val gps = GpsLocationProvider(app)
+
+    val segmentTiles = SegmentTileCache(http, nowMs = nowMs)
+
     val reportRepository = ReportRepository(
         hub = { hubFor(gps.lastFix) },
         health = serverHealth,
         nowMs = nowMs,
         random = Random.Default,
+        routeTraffic = { tile -> trafficFor(gps.lastFix, tile) },
     )
 
-    val gps = GpsLocationProvider(app)
+    /** Traffic for one planned tile from the server covering [at]: its segment tile plus its speeds. */
+    private suspend fun trafficFor(at: LatLng?, tile: Tile12): List<TrafficLine> {
+        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val segBase = server.info.services.segments ?: return emptyList()
+        val version = server.info.mapData?.version ?: return emptyList()
+        val segs = segmentTiles.segments(segBase, version, tile)
+        if (segs.isEmpty()) return emptyList()
+        return trafficLines(segs, HubClient(http, server.address).speedsInTile(tile))
+    }
+
+    /**
+     * The server for position-bearing requests the app makes anyway (routes, reroutes, map style and tiles):
+     * the one whose area contains the last fix, else the primary.
+     */
+    val serving: StateFlow<Server?> = combine(serverRepository.registry, gps.fixes) { reg, at -> reg.servingAt(at) }
+        .distinctUntilChanged { a, b -> a?.address == b?.address && a?.info == b?.info }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** One event per maneuver cue (voice on or off): the driving screen turns it into a short vibration. */
+    val maneuverCues = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
     /** Points of closures on the current route; the router avoids them. Set by route preview and navigation. */
     val closures = MutableStateFlow<List<LatLng>>(emptyList())
 
-    val navigationEngine: NavigationEngine by lazy {
+    private val engineLazy = lazy {
         NavigationEngine(
             context = app,
             http = http,
             location = gps,
-            routerEndpoint = { serverRepository.registry.value.primary?.info?.services?.routing?.trimEnd('/')?.plus("/route") },
+            routerEndpoint = {
+                serverRepository.registry.value.servingAt(gps.lastFix)?.info?.services?.routing?.trimEnd('/')?.plus("/route")
+            },
             optionsJson = { n -> ValhallaOptions.build(settings.value.routeOptions, closures.value, settings.value.units, n).toString() },
             insideCoverage = {
                 val here = gps.lastFix
                 here == null || serverRepository.registry.value.covers(here)
             },
-        )
+        ).also { engine ->
+            // Installed before any trip starts, so the first instruction of the first trip is spoken too.
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            engine.setSpokenObserver(
+                ClipInstructionObserver(
+                    clipPlayer,
+                    cueFor = { id -> cueForUtterance(engine.core.state.value.tripState, id) },
+                    units = { settings.value.units },
+                    mode = { settings.value.voiceMode },
+                    onManeuver = { maneuverCues.tryEmit(Unit) },
+                    post = { r -> main.post(r) },
+                ),
+            )
+        }
     }
+    val navigationEngine: NavigationEngine by engineLazy
+
+    /** True while Ferrostar is guiding a trip (only checked if the engine was ever created). */
+    fun tripRunning(): Boolean =
+        engineLazy.isInitialized() && engineLazy.value.core.state.value.tripState is uniffi.ferrostar.TripState.Navigating
 
     /**
      * The hub of the server whose area contains [p] (the primary when the position is unknown); null
      * outside every saved server's area, so nothing is sent there.
      */
-    fun hubFor(p: LatLng?): HubClient? = serverRepository.registry.value.serverFor(p)?.let { HubClient(http, it.address) }
+    fun hubFor(p: LatLng?): HubClient? = serverRepository.registry.value.serverFor(p)?.let(::hubOf)
+
+    /** The hub of the saved server at [address]; null when that server is no longer saved (nothing is sent). */
+    fun hubAt(address: String?): HubClient? =
+        serverRepository.registry.value.servers.firstOrNull { it.address == address }?.let(::hubOf)
+
+    private fun hubOf(s: Server) = HubClient(http, s.address, submitHttp::newClient)
 
     val mapStyles = MapStyleLoader(http)
 
@@ -128,7 +191,6 @@ class AppGraph(
 
     /** The Ferrostar trip as the navigation screen sees it (one for the app's lifetime). */
     val driveSource: DriveSource by lazy { EngineDriveSource(this, scope) }
-    val segmentTiles = SegmentTileCache(http)
 
     private var mapHttpInstalled = false
 
@@ -143,6 +205,10 @@ class AppGraph(
         HttpRequestUtil.setOkHttpClient(http)
         HttpRequestUtil.setLogEnabled(false)
         HttpRequestUtil.setPrintRequestUrlOnFailure(false)
+        // Native errors can carry tile URLs (coordinates): keep MapLibre's own logging off outside debug builds.
+        org.maplibre.android.log.Logger.setVerbosity(
+            if (BuildConfig.DEBUG) org.maplibre.android.log.Logger.WARN else org.maplibre.android.log.Logger.NONE,
+        )
         mapHttpInstalled = true
     }
 

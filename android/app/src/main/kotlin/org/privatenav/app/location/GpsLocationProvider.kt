@@ -43,9 +43,15 @@ class GpsLocationProvider(context: Context) : NavigationLocationProviding {
         }
     }
 
+    private val _fixes = MutableStateFlow<LatLng?>(null)
+
     /** The newest fix from [locationUpdates], kept in memory only. */
-    @Volatile var lastFix: LatLng? = null
-        internal set // tests stand in for a fix
+    var lastFix: LatLng?
+        get() = _fixes.value
+        internal set(v) { _fixes.value = v } // tests stand in for a fix
+
+    /** [lastFix] as a flow (memory only). */
+    val fixes: StateFlow<LatLng?> = _fixes.asStateFlow()
 
     fun refreshEnabled() {
         _gpsEnabled.value = isEnabled()

@@ -41,6 +41,9 @@ class Coverage private constructor(private val polygons: List<List<List<LatLng>>
     }
 
     companion object {
+        /** One coverage made of all of [list]'s polygons; null when empty. */
+        fun union(list: List<Coverage>): Coverage? = if (list.isEmpty()) null else Coverage(list.flatMap { it.polygons })
+
         fun parse(geojson: JsonObject): Coverage? = try {
             when ((geojson["type"] as? JsonPrimitive)?.content) {
                 "Polygon" -> polygon(geojson["coordinates"] as JsonArray)?.let { Coverage(listOf(it)) }

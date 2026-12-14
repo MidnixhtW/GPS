@@ -21,9 +21,24 @@ class SpeedUploadQueueTest {
 
     private fun TestScope.queue(seed: Int = 1) = SpeedUploadQueue(
         backgroundScope, Random(seed), { testScheduler.currentTime }, { canSend },
-    ) { item -> attempts++; if (fail) throw HubException(HubException.Kind.UNREACHABLE); sent += testScheduler.currentTime to item }
+    ) { item, server -> attempts++; servers += server; if (fail) throw HubException(HubException.Kind.UNREACHABLE); sent += testScheduler.currentTime to item }
 
-    private fun done(odo: Double, at: Long = 0, way: Long = 1) = CompletedSegment(SegmentId(way, 0), 40.0, odo, at)
+    private val servers = mutableListOf<String?>()
+
+    private fun done(odo: Double, at: Long = 0, way: Long = 1, entered: Double = odo - 200.0, server: String? = null) =
+        CompletedSegment(SegmentId(way, 0), 40.0, entered, odo, at, server)
+
+    @Test fun dropsSegmentEnteredInFirst500mEvenIfItEndsLater() = runTest {
+        // Driven from 250 m to 520 m: part of it lies in the first 500 m of the trip.
+        val q = queue(); q.tripStarted(); q.onCompleted(done(odo = 520.0, entered = 250.0)); q.onOdometer(5_000.0)
+        advanceTimeBy(400_000); assertEquals(0, sent.size); assertEquals(0, attempts)
+    }
+
+    @Test fun sendsToTheServerThatCoveredTheSegment() = runTest {
+        val q = queue(); q.onOdometer(100_000.0); q.onCompleted(done(odo = 1_000.0, server = "https://a.example"))
+        advanceTimeBy(301_000)
+        assertEquals(listOf<String?>("https://a.example"), servers)
+    }
 
     @Test fun dropsFirst500m() = runTest {
         val q = queue(); q.tripStarted(); q.onCompleted(done(odo = 400.0)); q.onOdometer(5_000.0)

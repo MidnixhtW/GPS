@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -110,20 +112,46 @@ class MapViewModel(
 
     private var viewportJob: Job? = null
     private var lastViewport: BBox? = null
-    private var locationJob: Job? = null
     private var toastJob: Job? = null
 
-    /** Starts following the GPS when location permission is granted. Called by the screen. */
+    /** Records whether location permission is granted. Called by the screen. */
     fun onPermission(granted: Boolean = LocationPermission.granted(graph.app)) {
         graph.gps.refreshEnabled()
         local.value = local.value.copy(permission = granted)
-        if (!granted || locationJob?.isActive == true) return
-        locationJob = viewModelScope.launch {
-            graph.gps.locationUpdates(1_000).collect { loc ->
-                _location.value = loc
-                local.value = local.value.copy(position = LatLng(loc.latitude, loc.longitude))
+    }
+
+    /**
+     * Follows the GPS while the caller runs: the screen calls this only while the map is on top and the app
+     * is started, so the GPS listener is gone in the background and while another screen (search, preview,
+     * navigation with its own listener) is shown.
+     */
+    suspend fun followGps() {
+        local.first { it.permission }
+        graph.gps.locationUpdates(1_000).collect { loc ->
+            _location.value = loc
+            local.value = local.value.copy(position = LatLng(loc.latitude, loc.longitude))
+        }
+    }
+
+    init {
+        // "Trip ended [Resume]" lasts 8 s; after that the trip's stops are dropped from memory too.
+        viewModelScope.launch {
+            graph.endedTrip.collectLatest { ended ->
+                if (ended != null) {
+                    delay(RESUME_MS)
+                    graph.endedTrip.value = null
+                    graph.tripStops.value = emptyList()
+                }
             }
         }
+    }
+
+    /** "Resume": the stops still ahead of the ended trip, for route preview. Null when it has expired. */
+    fun resume(): org.privatenav.core.places.Place? {
+        val stops = graph.endedTrip.value ?: return null
+        graph.tripStops.value = stops
+        graph.endedTrip.value = null
+        return stops.lastOrNull()
     }
 
     /** Debounced: reports for the viewport and, when the server publishes segments, traffic for it. */
@@ -195,9 +223,11 @@ class MapViewModel(
 
     fun dismissTripEnded() {
         graph.endedTrip.value = null
+        graph.tripStops.value = emptyList()
     }
 
     companion object {
         const val MAX_TRAFFIC_TILES = 16
+        const val RESUME_MS = 8_000L
     }
 }

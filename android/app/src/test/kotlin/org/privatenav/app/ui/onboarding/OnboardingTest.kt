@@ -130,7 +130,7 @@ class OnboardingTest {
         r.go(Screen.Navigating)
         assertEquals(true, r.back())
         assertEquals(Screen.Navigating, r.current)
-        r.replaceAll(Screen.Map); r.go(Screen.Search)
+        r.replaceAll(Screen.Map); r.go(Screen.Search())
         assertTrue(r.back()); assertEquals(Screen.Map, r.current)
     }
 }

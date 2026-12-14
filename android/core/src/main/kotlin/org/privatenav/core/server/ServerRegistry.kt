@@ -1,5 +1,6 @@
 package org.privatenav.core.server
 
+import org.privatenav.core.geo.Coverage
 import org.privatenav.core.geo.LatLng
 
 /** The user's servers in the user's order; the first is the primary. The app never picks one on its own. */
@@ -13,4 +14,13 @@ class ServerRegistry(val servers: List<Server>) {
     }
 
     fun covers(p: LatLng): Boolean = servers.any { it.coverage.contains(p) }
+
+    /**
+     * The server to use for position-bearing requests the app makes anyway (routing, reroutes, map style and
+     * tiles): the one whose area contains [p], else the primary.
+     */
+    fun servingAt(p: LatLng?): Server? = serverFor(p) ?: primary
+
+    /** All saved servers' areas together (null with no server). */
+    val coverage: Coverage? by lazy { Coverage.union(servers.map { it.coverage }) }
 }

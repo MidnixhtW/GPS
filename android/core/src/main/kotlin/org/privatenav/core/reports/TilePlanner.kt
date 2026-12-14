@@ -17,6 +17,13 @@ object TilePlanner {
 
     fun withDecoys(routeTiles: Set<Tile12>, random: Random): List<Tile12> {
         if (routeTiles.isEmpty()) return emptyList()
+        val decoys = decoyCandidates(routeTiles, emptySet(), random).take(decoyCount(routeTiles.size))
+        return (routeTiles.toList().sortedWith(compareBy({ it.x }, { it.y })) + decoys).shuffled(random)
+    }
+
+    /** Tiles near [routeTiles] (within [MARGIN]) that are neither route tiles nor in [exclude], in random order. */
+    fun decoyCandidates(routeTiles: Set<Tile12>, exclude: Set<Tile12>, random: Random): List<Tile12> {
+        if (routeTiles.isEmpty()) return emptyList()
         val minX = routeTiles.minOf { it.x } - MARGIN
         val maxX = routeTiles.maxOf { it.x } + MARGIN
         val minY = routeTiles.minOf { it.y } - MARGIN
@@ -25,10 +32,9 @@ object TilePlanner {
         for (x in minX..maxX) for (y in minY..maxY) {
             if (x !in 0 until Tile12.N || y !in 0 until Tile12.N) continue
             val t = Tile12(x, y)
-            if (t !in routeTiles) candidates += t
+            if (t !in routeTiles && t !in exclude) candidates += t
         }
         candidates.shuffle(random)
-        val decoys = candidates.take(decoyCount(routeTiles.size))
-        return (routeTiles.toList().sortedWith(compareBy({ it.x }, { it.y })) + decoys).shuffled(random)
+        return candidates
     }
 }

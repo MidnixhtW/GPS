@@ -67,13 +67,16 @@ class Discovery(private val base: OkHttpClient, private val allowCleartextLocal:
             return@withContext CheckResult.NotPrivateNav
         }
         val services = listOfNotNull(info.services.routing, info.services.tiles, info.services.search, info.services.segments)
-        if (services.any { !serviceUrlOk(it) }) return@withContext CheckResult.NotPrivateNav
+        // The bundle contract: the phone never contacts anyone but the server's own host (no CDN, no public
+        // geocoder), so every service URL must be on exactly that host.
+        if (services.any { !serviceUrlOk(it, url.host) }) return@withContext CheckResult.NotPrivateNav
         val server = Server.from(normalized, info) ?: return@withContext CheckResult.NotPrivateNav
         CheckResult.Found(server)
     }
 
-    private fun serviceUrlOk(s: String): Boolean {
+    private fun serviceUrlOk(s: String, serverHost: String): Boolean {
         val u: HttpUrl = s.toHttpUrlOrNull() ?: return false
+        if (!u.host.equals(serverHost, ignoreCase = true)) return false
         return u.isHttps || (allowCleartextLocal && isLocal(u.host))
     }
 

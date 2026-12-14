@@ -20,7 +20,8 @@ class ServerInfoTest {
         assertNull(i.services.segments)
         assertNull(i.mapData)
         val s = Server.from("https://hub.example.org", i)!!
-        assertEquals(setOf("hub.example.org", "routing.example.org", "tiles.example.org", "search.example.org"), s.hosts)
+        // Only the server's own host is ever allowlisted, whatever its service URLs say.
+        assertEquals(setOf("hub.example.org"), s.hosts)
         assertFalse(s.hasSegments)
         assertTrue(s.logsOff)
     }

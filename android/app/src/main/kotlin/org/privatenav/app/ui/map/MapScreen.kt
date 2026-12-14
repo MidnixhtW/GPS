@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.repeatOnLifecycle
 import org.privatenav.app.R
 import org.privatenav.app.location.LocationPermission
 import org.privatenav.app.ui.components.Banner
@@ -71,6 +72,10 @@ fun MapScreen(
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.onPermission() }
     LaunchedEffect(Unit) { vm.onPermission() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { vm.followGps() }
+    }
     MapContent(
         state = state,
         map = map,

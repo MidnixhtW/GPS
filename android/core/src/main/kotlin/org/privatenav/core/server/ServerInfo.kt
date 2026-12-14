@@ -33,13 +33,11 @@ val ServerJson: Json = Json { ignoreUnknownKeys = true; explicitNulls = false }
 
 /** A checked server: its normalized address ("https://host[:port]"), info and parsed coverage. */
 data class Server(val address: String, val info: ServerInfo, val coverage: Coverage) {
-    /** The address host plus the hosts of all service URLs: the only hosts the app may contact for it. */
-    val hosts: Set<String> = buildSet {
-        address.toHttpUrlOrNull()?.host?.let(::add)
-        listOfNotNull(info.services.routing, info.services.tiles, info.services.search, info.services.segments)
-            .mapNotNull { it.toHttpUrlOrNull()?.host }
-            .forEach(::add)
-    }
+    /**
+     * The only host the app may contact for this server: its own. Service URLs on any other host are refused
+     * when the server is checked, and are never allowlisted even if saved info names one.
+     */
+    val hosts: Set<String> = setOfNotNull(address.toHttpUrlOrNull()?.host)
 
     val logsOff: Boolean get() = !info.privacy.accessLogs
 

@@ -113,7 +113,7 @@ fun RoutePreviewScreen(
                     }
                     if (s.outside) {
                         Banner(
-                            title = stringResource(R.string.route_outside_title, name),
+                            title = stringResource(R.string.route_outside_title, s.outsideOf ?: name),
                             body = stringResource(R.string.route_outside_body),
                             action = stringResource(R.string.add_another_server),
                             onAction = onAddServer,

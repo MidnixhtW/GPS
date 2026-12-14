@@ -38,9 +38,13 @@ data class RouteCardUi(
 data class PreviewUi(
     val stops: List<Place>,
     val loading: Boolean = false,
+    /** Routes are shown; reports and chips along them are still being fetched. */
+    val refreshing: Boolean = false,
     val cards: List<RouteCardUi> = emptyList(),
     val selected: Int = 0,
     val outside: Boolean = false,
+    /** The server whose area the selected route leaves (for "Part of this trip is outside <name>'s area"). */
+    val outsideOf: String? = null,
     val error: PreviewError? = null,
     val options: RouteOptions = RouteOptions(),
 )
@@ -61,6 +65,11 @@ class RoutePreviewViewModel(
     val state: StateFlow<PreviewUi> = _state.asStateFlow()
 
     val serverName: String? get() = graph.serverRepository.registry.value.primary?.info?.name
+
+    init {
+        // A new trip: report-tile decoys are drawn afresh and then kept for the whole trip (privacy rule 3).
+        graph.reportRepository.beginTrip()
+    }
 
     private var job: Job? = null
     private var started = false
@@ -89,6 +98,9 @@ class RoutePreviewViewModel(
         try {
             var routes = routeSource.routes(from, stops)
             if (routes.isEmpty()) return fail(PreviewError.NO_ROUTE)
+            // Routes first; reports and chips follow, so a slow hub never holds the routes back.
+            show(routes)
+            _state.value = _state.value.copy(refreshing = true)
             routes.forEach { graph.reportRepository.refreshForRoute(it.line) }
             val fastest = routes.minBy { it.durationS }
             val closures = closuresOn(fastest.line, graph.reportRepository.reports.value)
@@ -97,24 +109,27 @@ class RoutePreviewViewModel(
                 val second = routeSource.routes(from, stops)
                 if (second.isNotEmpty()) {
                     routes = second
+                    show(routes)
                     routes.forEach { graph.reportRepository.refreshForRoute(it.line) }
                 }
             }
-            show(routes)
+            show(routes, keepSelection = true)
+            _state.value = _state.value.copy(refreshing = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: RouteHttpException) {
-            fail(if (e.code in 400..499) PreviewError.NO_ROUTE else PreviewError.SERVER_DIDNT_ANSWER)
+            // Only "bad request" / "not found" mean there is no route; 429 and 5xx mean the server didn't answer.
+            fail(if (e.code == 400 || e.code == 404) PreviewError.NO_ROUTE else PreviewError.SERVER_DIDNT_ANSWER)
         } catch (_: Exception) {
             fail(PreviewError.SERVER_DIDNT_ANSWER)
         }
     }
 
     private fun fail(e: PreviewError) {
-        _state.value = _state.value.copy(loading = false, cards = emptyList(), error = e)
+        _state.value = _state.value.copy(loading = false, refreshing = false, cards = emptyList(), error = e)
     }
 
-    private fun show(routes: List<RouteSummary>) {
+    private fun show(routes: List<RouteSummary>, keepSelection: Boolean = false) {
         val reports = graph.reportRepository.reports.value
         val units = graph.settings.value.units
         val sorted = routes.sortedBy { it.durationS }.take(3)
@@ -130,15 +145,30 @@ class RoutePreviewViewModel(
                 summary = r,
             )
         }
-        _state.value = _state.value.copy(loading = false, cards = cards, selected = 0, error = null)
+        val selected = if (keepSelection) _state.value.selected.coerceIn(0, cards.size - 1) else 0
+        _state.value = _state.value.copy(loading = false, cards = cards, selected = selected, error = null)
         updateOutside()
     }
 
+    /** "Outside" means outside every saved server's area (their union); the banner names the area it leaves. */
     private fun updateOutside() {
         val s = _state.value
         val line = s.cards.getOrNull(s.selected)?.summary?.line
-        val coverage = graph.serverRepository.registry.value.primary?.coverage
-        _state.value = s.copy(outside = line != null && coverage != null && coverage.fractionOutside(line) > 0.0)
+        val registry = graph.serverRepository.registry.value
+        val coverage = registry.coverage
+        val outside = line != null && coverage != null && coverage.fractionOutside(line) > 0.0
+        var leaving: String? = null
+        if (outside && line != null) {
+            var d = 0.0
+            var last: String? = null
+            while (d <= line.lengthM) {
+                val here = registry.serverFor(line.pointAt(d))
+                if (here == null) { leaving = last; break }
+                last = here.info.name
+                d += 100.0
+            }
+        }
+        _state.value = s.copy(outside = outside, outsideOf = leaving ?: registry.primary?.info?.name)
     }
 
     fun select(i: Int) {

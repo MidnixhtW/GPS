@@ -63,6 +63,7 @@ fun ReportSheet(
         ReportFlowState.Idle -> Unit
         is ReportFlowState.Choosing -> Chooser(onChoose, onCancel, driving, modifier)
         is ReportFlowState.Pending -> Card(stringResource(R.string.report_sent, stringResource(typeLabel(state.type))), onUndo, modifier)
+        is ReportFlowState.Sending -> Card(stringResource(R.string.report_sent, stringResource(typeLabel(state.type))), null, modifier)
         is ReportFlowState.Sent -> Card(stringResource(R.string.report_sent, stringResource(typeLabel(state.type))), null, modifier)
         ReportFlowState.Canceled -> Card(stringResource(R.string.report_canceled), null, modifier)
         is ReportFlowState.Failed -> Card(stringResource(R.string.report_failed), null, modifier)

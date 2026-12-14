@@ -20,6 +20,9 @@ class DiscoveryTest {
     @Before fun start() { server.start(); url = server.url("/").toString() }
     @After fun stop() = server.close()
 
+    /** The fixture with its services on the test server's own host. */
+    private fun info() = res("info.json").replace("https://nav.example.org", url.trimEnd('/'))
+
     @Test fun normalizesAddress() {
         val strict = Discovery(OkHttpClient())
         assertEquals("https://nav.example.org", strict.normalize("nav.example.org/"))
@@ -31,9 +34,9 @@ class DiscoveryTest {
     }
 
     @Test fun foundServer() = runTest {
-        server.enqueue(ok(res("info.json")))
+        server.enqueue(ok(info()))
         val r = d.check(url) as CheckResult.Found
-        assertEquals(setOf(server.hostName, "nav.example.org"), r.server.hosts)
+        assertEquals(setOf(server.hostName), r.server.hosts)
         assertEquals("/.well-known/private-nav", server.takeRequest().url.encodedPath)
     }
 
@@ -53,7 +56,7 @@ class DiscoveryTest {
     }
 
     @Test fun rejectsBadCoverage() = runTest {
-        server.enqueue(ok(res("info.json").replace("\"Polygon\"", "\"Point\"")))
+        server.enqueue(ok(info().replace("\"Polygon\"", "\"Point\"")))
         assertEquals(CheckResult.NotPrivateNav, d.check(url))
     }
 
@@ -62,8 +65,21 @@ class DiscoveryTest {
         assertEquals(CheckResult.NotPrivateNav, d.check(url))
     }
 
+    @Test fun rejectsServiceOnAnotherHost() = runTest {
+        // A server may not send the phone to a CDN or a public geocoder: only its own host is contacted.
+        listOf("tiles/style.json" to "https://cdn.example.net/style.json", "search" to "https://photon.example.com/api").forEach { (path, other) ->
+            server.enqueue(ok(info().replace(url.trimEnd('/') + "/" + path, other)))
+            assertEquals(other, CheckResult.NotPrivateNav, d.check(url))
+        }
+    }
+
+    @Test fun rejectsServiceOnASubdomain() = runTest {
+        server.enqueue(ok(info().replace(url.trimEnd('/') + "/segments", "https://segments.localhost/segments")))
+        assertEquals(CheckResult.NotPrivateNav, d.check(url))
+    }
+
     @Test fun logsOnIsStillFound() = runTest {
-        server.enqueue(ok(res("info.json").replace("\"access_logs\": false", "\"access_logs\": true")))
+        server.enqueue(ok(info().replace("\"access_logs\": false", "\"access_logs\": true")))
         val r = d.check(url) as CheckResult.Found
         assertFalse(r.server.logsOff)
     }
@@ -71,7 +87,7 @@ class DiscoveryTest {
     @Test fun invalidAddress() = runTest { assertEquals(CheckResult.InvalidAddress, d.check("not a host")) }
 
     @Test fun oversizedBodyRejected() = runTest {
-        server.enqueue(ok(" ".repeat(1_100_000) + res("info.json")))
+        server.enqueue(ok(" ".repeat(1_100_000) + info()))
         assertEquals(CheckResult.NotPrivateNav, d.check(url))
     }
 }

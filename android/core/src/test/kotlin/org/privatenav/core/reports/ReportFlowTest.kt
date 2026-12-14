@@ -72,4 +72,20 @@ class ReportFlowTest {
         advanceTimeBy(60_000)
         assertEquals(1, sendCalls); assertEquals(ReportFlowState.Idle, flow.state.value)
     }
+
+    @Test fun undoDuringSendDoesNotClaimCanceled() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var sends = 0
+        val flow = ReportFlow(backgroundScope, send = { _, _ -> sends++; gate.await(); "id9" }, onSent = { sent += it }, nowMinute = { 42 })
+        flow.open(p); flow.choose(ReportType.CRASH)
+        advanceTimeBy(5_500)
+        assertEquals(ReportFlowState.Sending(ReportType.CRASH), flow.state.value)
+        flow.undo() // too late: the request is already on its way
+        assertEquals(ReportFlowState.Sending(ReportType.CRASH), flow.state.value)
+        gate.complete(Unit)
+        advanceTimeBy(100)
+        assertEquals(1, sends)
+        assertEquals(ReportFlowState.Sent(ReportType.CRASH), flow.state.value)
+        assertEquals(1, sent.size)
+    }
 }

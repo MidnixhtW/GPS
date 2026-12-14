@@ -21,7 +21,12 @@ import java.io.IOException
  * Talks to one hub. Every call is a single, self-contained request: no tokens, no cookies, nothing that
  * ties one request to another. Responses are never logged.
  */
-class HubClient(private val http: OkHttpClient, private val baseUrl: String) {
+class HubClient(
+    private val http: OkHttpClient,
+    private val baseUrl: String,
+    /** A fresh, never-reused client per submission (see [org.privatenav.core.net.SubmitHttp]). */
+    private val submitHttp: () -> OkHttpClient = { http },
+) {
     private val base = baseUrl.trimEnd('/')
     private val jsonType = "application/json".toMediaType()
 
@@ -41,7 +46,7 @@ class HubClient(private val http: OkHttpClient, private val baseUrl: String) {
             put("lat", p.lat)
             put("lon", p.lon)
         }.toString()
-        val body = execute(Request.Builder().url("$base/v1/reports").post(json.toRequestBody(jsonType)).build())
+        val body = execute(Request.Builder().url("$base/v1/reports").post(json.toRequestBody(jsonType)).build(), client = submitHttp())
             ?: throw HubException(HubException.Kind.BAD_RESPONSE)
         return decode { ServerJson.decodeFromString(Created.serializer(), body).id }
     }
@@ -49,13 +54,13 @@ class HubClient(private val http: OkHttpClient, private val baseUrl: String) {
     suspend fun vote(reportId: String, stillThere: Boolean) {
         val json = buildJsonObject { put("still_there", stillThere) }.toString()
         val url = "$base/v1/reports".toHttpUrl().newBuilder().addPathSegment(reportId).addPathSegment("vote").build()
-        execute(Request.Builder().url(url).post(json.toRequestBody(jsonType)).build())
+        execute(Request.Builder().url(url).post(json.toRequestBody(jsonType)).build(), client = submitHttp())
     }
 
     /** One speed item per request, never batched. */
     suspend fun submitSpeed(item: SpeedItem) {
         val json = ServerJson.encodeToString(SpeedItem.serializer(), item)
-        execute(Request.Builder().url("$base/v1/speeds").post(json.toRequestBody(jsonType)).build())
+        execute(Request.Builder().url("$base/v1/speeds").post(json.toRequestBody(jsonType)).build(), client = submitHttp())
     }
 
     /** Published speeds in one tile. A hub without this route (404) has no traffic: empty list. */
@@ -66,9 +71,9 @@ class HubClient(private val http: OkHttpClient, private val baseUrl: String) {
     }
 
     /** Returns the body, or null for 204/empty, or null for 404 when [notFoundIsEmpty]. */
-    private suspend fun execute(request: Request, notFoundIsEmpty: Boolean = false): String? = withContext(Dispatchers.IO) {
+    private suspend fun execute(request: Request, notFoundIsEmpty: Boolean = false, client: OkHttpClient = http): String? = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request).execute().use { resp ->
+            client.newCall(request).execute().use { resp ->
                 when {
                     resp.code == 404 && notFoundIsEmpty -> null
                     resp.code == 404 -> throw HubException(HubException.Kind.NOT_FOUND)

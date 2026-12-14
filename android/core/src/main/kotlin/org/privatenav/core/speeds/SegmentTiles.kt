@@ -35,9 +35,20 @@ fun parseSegmentTile(json: String): List<Segment> =
 
 /**
  * Fetches and keeps segment tiles in memory (LRU). Files are immutable per map-data version, so the key is
- * version + tile. A missing tile (404) is an empty list. Network errors return empty and are not cached.
+ * version + tile. A missing tile (404) is an empty list. A failed fetch is remembered for [FAILURE_TTL_MS]
+ * (returns empty without asking again), so a down or rate-limiting server isn't asked once per GPS fix.
  */
-class SegmentTileCache(private val http: OkHttpClient, private val maxTiles: Int = 64) {
+class SegmentTileCache(
+    private val http: OkHttpClient,
+    private val maxTiles: Int = 64,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private val failedUntil = HashMap<String, Long>()
+
+    /** The tile if it is already in memory; never touches the network. */
+    fun cached(base: String, version: String, tile: Tile12): List<Segment>? =
+        synchronized(cache) { cache["$version/${tile.path}"] }
+
     private val cache = object : LinkedHashMap<String, List<Segment>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Segment>>?) = size > maxTiles
     }
@@ -45,6 +56,11 @@ class SegmentTileCache(private val http: OkHttpClient, private val maxTiles: Int
     suspend fun segments(base: String, version: String, tile: Tile12): List<Segment> {
         val key = "$version/${tile.path}"
         synchronized(cache) { cache[key] }?.let { return it }
+        synchronized(failedUntil) {
+            val until = failedUntil[key]
+            if (until != null && nowMs() < until) return emptyList()
+            failedUntil.remove(key)
+        }
         val url = "${base.trimEnd('/')}/$version/${tile.path}.json"
         val result = withContext(Dispatchers.IO) {
             try {
@@ -58,8 +74,16 @@ class SegmentTileCache(private val http: OkHttpClient, private val maxTiles: Int
             } catch (_: IOException) {
                 null
             }
-        } ?: return emptyList()
+        }
+        if (result == null) {
+            synchronized(failedUntil) { failedUntil[key] = nowMs() + FAILURE_TTL_MS }
+            return emptyList()
+        }
         synchronized(cache) { cache[key] = result }
         return result
+    }
+
+    companion object {
+        const val FAILURE_TTL_MS = 60_000L
     }
 }

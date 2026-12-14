@@ -39,6 +39,7 @@ import org.privatenav.core.speeds.Fix
 import org.privatenav.core.speeds.SegmentMatcher
 import org.privatenav.core.speeds.SpeedSampler
 import org.privatenav.core.speeds.SpeedUploadQueue
+import org.privatenav.core.speeds.slowMetersOn
 import org.privatenav.core.voice.PhraseAssembler
 import org.privatenav.core.voice.VoiceMode
 import kotlin.random.Random
@@ -101,7 +102,8 @@ class NavigationViewModel(
         random = random,
         nowMs = nowMs,
         canSend = { speedSharingAllowed() },
-        send = { item -> graph.hubFor(position)?.submitSpeed(item) },
+        // To the server whose area covered the segment, over a fresh connection; dropped if it's no longer saved.
+        send = { item, server -> graph.hubAt(server)?.submitSpeed(item) },
     )
 
     private var started = false
@@ -113,6 +115,10 @@ class NavigationViewModel(
     fun maneuverPlayed() {
         _haptics.tryEmit(Unit)
     }
+
+    private var sawNavigating = false
+    private var loadingTile: String? = null
+    private var lastAreaName: String? = null
 
     /** One-tap reporting at the driver's position; the tone respects voice mode and mute. */
     val report = org.privatenav.app.ui.report.ReportController(
@@ -137,6 +143,7 @@ class NavigationViewModel(
         scope.launch { drive.drive.collect { onDrive(it) } }
         scope.launch { player.muted.collect { m -> _state.value = _state.value.copy(muted = m) } }
         scope.launch { arbiter.current.collect { onPromptShown(it) } }
+        scope.launch { graph.maneuverCues.collect { maneuverPlayed() } }
         if (tickMs > 0) scope.launch { while (isActive) { delay(tickMs); tick() } }
         if (recheckMs > 0) scope.launch { while (isActive) { delay(recheckMs); refreshAndRecheck() } }
     }
@@ -149,9 +156,10 @@ class NavigationViewModel(
         odometer.onFix(fix)
         queue.onOdometer(odometer.meters)
 
+        graph.serverRepository.registry.value.serverFor(fix.at)?.let { lastAreaName = it.info.name }
         when (tracker.update(fix.at)) {
             CoverageEvent.LEFT -> {
-                arbiter.offer(Prompt.LeftArea(_state.value.serverName ?: ""))
+                arbiter.offer(Prompt.LeftArea(lastAreaName ?: _state.value.serverName ?: ""))
             }
             CoverageEvent.RETURNED -> {
                 arbiter.withdraw(org.privatenav.core.nav.PromptKind.LEFT_AREA)
@@ -171,17 +179,32 @@ class NavigationViewModel(
         tick()
     }
 
-    private suspend fun matchSpeed(fix: Fix) {
+    /**
+     * Never waits on the network: a fix uses the segment tile already in memory, and a missing tile is
+     * fetched in the background (failures are remembered for a minute by the cache), so a slow server
+     * can't stall prompts, overspeed or coverage.
+     */
+    private fun matchSpeed(fix: Fix) {
         val server = graph.serverRepository.registry.value.serverFor(fix.at) ?: return sampler.reset()
         val base = server.info.services.segments
         val version = server.info.mapData?.version
         val candidates = if (base != null && version != null && graph.settings.value.shareSpeeds) {
-            graph.segmentTiles.segments(base, version, Tile12.of(fix.at))
+            val tile = Tile12.of(fix.at)
+            graph.segmentTiles.cached(base, version, tile) ?: run {
+                val key = "$version/${tile.path}"
+                if (loadingTile != key) {
+                    loadingTile = key
+                    scope.launch {
+                        try { graph.segmentTiles.segments(base, version, tile) } finally { if (loadingTile == key) loadingTile = null }
+                    }
+                }
+                emptyList()
+            }
         } else {
             emptyList()
         }
         val matched = SegmentMatcher.match(fix, candidates)
-        sampler.onFix(fix, matched, odometer.meters)?.let(queue::onCompleted)
+        sampler.onFix(fix, matched, odometer.meters, server.address)?.let(queue::onCompleted)
     }
 
     private fun checkStillThere() {
@@ -197,6 +220,12 @@ class NavigationViewModel(
 
     private fun onDrive(d: DriveState) {
         if (ended) return
+        if (d.navigating) sawNavigating = true
+        if (sawNavigating && !d.navigating && !d.arrived) {
+            // Guidance was stopped from outside the screen (the notification's Stop action): leave too.
+            end()
+            return
+        }
         if (d.arrived && !_state.value.arrived) {
             arrive()
             return
@@ -313,7 +342,8 @@ class NavigationViewModel(
         val newCrash = (crashes - seenCrashes).isNotEmpty()
         seenClosures = seenClosures + closures
         seenCrashes = seenCrashes + crashes
-        if (!recheck.shouldRecheck(newClosure, newCrash, 0.0, inside, reachable)) return
+        val slowM = slowMetersOn(remaining, graph.reportRepository.traffic.value)
+        if (!recheck.shouldRecheck(newClosure, newCrash, slowM, inside, reachable)) return
         recheck.markChecked()
         val from = position ?: d.position ?: return
         val stops = drive.remainingStops().ifEmpty { return }
@@ -348,30 +378,35 @@ class NavigationViewModel(
     fun end() {
         if (ended) return
         ended = true
+        // Read the stops still ahead before stopping: once stopped, the engine no longer knows them.
+        val remaining = drive.remainingStops()
         drive.stop()
         queue.tripEnded()
         player.stop()
         arbiter.clear()
         graph.closures.value = emptyList()
-        graph.endedTrip.value = drive.remainingStops().let { remaining ->
-            val stops = graph.tripStops.value
-            stops.takeLast(remaining.size.coerceAtLeast(1)).ifEmpty { stops }
-        }
+        graph.reportRepository.beginTrip()
+        val stops = graph.tripStops.value
+        val left = stops.takeLast(remaining.size.coerceAtLeast(1)).ifEmpty { stops }
+        graph.tripStops.value = left
+        graph.endedTrip.value = left.takeIf { it.isNotEmpty() }
         onExit()
     }
 
     private fun arrive() {
         ended = true
+        // Guidance, GPS and the foreground service stop now; only the arrival card stays.
+        drive.stop()
         queue.tripEnded()
         arbiter.clear()
         graph.closures.value = emptyList()
         graph.tripStops.value = emptyList()
+        graph.reportRepository.beginTrip()
         _state.value = _state.value.copy(arrived = true, prompt = null, pill = null)
     }
 
     /** "Done" on the arrival card. */
     fun done() {
-        drive.stop()
         onExit()
     }
 
