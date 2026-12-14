@@ -282,6 +282,8 @@ class PackManagerTest {
         assertFalse(File(context.filesDir, "$name-packs/georgia/2027-02-02").exists())
         assertFalse(File(context.filesDir, "$name-packs/georgia/2027-03-03.staging").exists())
         assertEquals("2027-01-02", manager.registry.value.packAt(atlanta)!!.version)
+        // Spec §7.2: "The new Georgia map didn't pass its checks. Still using the map from {date}." (final review, P1 M6)
+        assertEquals(PackJob.RolledBack("georgia", "2027-01-02"), manager.job.value)
     }
 
     @Test fun startUpConfirmsAPackThatPassesItsCheck() = runBlocking {

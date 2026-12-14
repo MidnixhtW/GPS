@@ -339,7 +339,11 @@ class PackManager(
                 // Only a download actually running for this pack may hold the check back (it will check its own
                 // version). One queued for Wi-Fi could wait for days, so it doesn't.
                 val running = wm.getWorkInfosForUniqueWork(workName(p.id)).get().any { it.state == WorkInfo.State.RUNNING }
-                if (!running) checkAndConfirm(p)
+                // A rollback says so, as after a download (spec §7.2 "didn't pass its checks"; final review, P1 M6).
+                if (!running && !checkAndConfirm(p)) {
+                    val kept = store.current(p.id)
+                    _job.value = if (kept != null) PackJob.RolledBack(p.id, kept.version) else PackJob.Failed(p.id, null)
+                }
             }
             cleanUp()
         } catch (e: Exception) {
