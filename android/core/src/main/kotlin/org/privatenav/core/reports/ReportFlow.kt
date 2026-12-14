@@ -49,10 +49,26 @@ class ReportFlow(
         }
     }
 
+    /** True while a chosen report waits out its Undo window (nothing sent yet). */
+    fun pending(): Boolean = _state.value is ReportFlowState.Pending
+
+    /**
+     * Hands-free: straight to the Undo window for [type] at [at], with no sheet. Ignored while a report is already
+     * pending or sending (the caller turns that press into Undo).
+     */
+    fun quick(type: ReportType, at: LatLng) {
+        if (_state.value is ReportFlowState.Pending || _state.value is ReportFlowState.Sending) return
+        job?.cancel()
+        startPending(type, at)
+    }
+
     fun choose(type: ReportType) {
         val choosing = _state.value as? ReportFlowState.Choosing ?: return
         job?.cancel()
-        val at = choosing.at
+        startPending(type, choosing.at)
+    }
+
+    private fun startPending(type: ReportType, at: LatLng) {
         _state.value = ReportFlowState.Pending(type, at)
         job = scope.launch {
             delay(UNDO_WINDOW_MS)

@@ -55,5 +55,15 @@ object ClipIds {
         "faster_route_found",
         "overspeed_tone",
         "report_sent_tone",
+        "speed_camera_ahead",
+        "red_light_camera_ahead",
+        "report_type_crash",
+        "report_type_police",
+        "report_type_hazard",
+        "report_type_closed",
+        "report_type_construction",
+        "report_type_stalled",
+        "report_sending_undo",
+        "report_canceled",
     )
 }

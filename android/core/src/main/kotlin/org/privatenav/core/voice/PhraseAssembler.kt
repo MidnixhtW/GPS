@@ -94,4 +94,10 @@ object PhraseAssembler {
     fun overspeed(): List<String> = listOf("overspeed_tone")
     fun fasterRoute(): List<String> = listOf("faster_route_found")
     fun reportSent(): List<String> = listOf("report_sent_tone")
+    fun camera(kind: org.privatenav.core.poi.PoiKind): List<String> =
+        listOf(if (kind == org.privatenav.core.poi.PoiKind.RED_LIGHT_CAMERA) "red_light_camera_ahead" else "speed_camera_ahead")
+
+    /** "Hazard. Sending in 5 seconds; press again to cancel." */
+    fun handsFree(type: ReportType): List<String> = listOf("report_type_${type.name.lowercase()}", "report_sending_undo")
+    fun reportCanceled(): List<String> = listOf("report_canceled")
 }

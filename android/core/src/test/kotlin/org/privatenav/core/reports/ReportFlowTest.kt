@@ -88,4 +88,37 @@ class ReportFlowTest {
         assertEquals(ReportFlowState.Sent(ReportType.CRASH), flow.state.value)
         assertEquals(1, sent.size)
     }
+
+    @Test fun quickReportSkipsTheSheetAndKeepsTheUndoWindow() = runTest {
+        val flow = flow()
+        flow.quick(ReportType.HAZARD, p)
+        assertEquals(ReportFlowState.Pending(ReportType.HAZARD, p), flow.state.value)
+        assertEquals(true, flow.pending())
+        advanceTimeBy(4_999); assertEquals(0, sendCalls)
+        advanceTimeBy(2); assertEquals(1, sendCalls)
+        assertEquals(LatLng(33.749051, -84.388049), sentAt)
+        advanceTimeBy(10_000); assertEquals(1, sendCalls)
+    }
+
+    @Test fun quickReportCanBeUndone() = runTest {
+        val flow = flow()
+        flow.quick(ReportType.CRASH, p); advanceTimeBy(3_000); flow.undo()
+        advanceTimeBy(10_000)
+        assertEquals(0, sendCalls)
+    }
+
+    @Test fun quickDuringPendingIsIgnored() = runTest {
+        val flow = flow()
+        flow.quick(ReportType.CRASH, p); advanceTimeBy(1_000)
+        flow.quick(ReportType.POLICE, p)
+        assertEquals(ReportFlowState.Pending(ReportType.CRASH, p), flow.state.value)
+        advanceTimeBy(10_000)
+        assertEquals(1, sendCalls)
+    }
+
+    @Test fun quickReplacesAnOpenSheet() = runTest {
+        val flow = flow()
+        flow.open(p); flow.quick(ReportType.STALLED, p)
+        assertEquals(ReportFlowState.Pending(ReportType.STALLED, p), flow.state.value)
+    }
 }

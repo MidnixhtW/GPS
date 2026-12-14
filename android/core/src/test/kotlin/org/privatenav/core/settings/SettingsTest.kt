@@ -19,4 +19,17 @@ class SettingsTest {
         val s = Settings(units = Units.KILOMETERS, serverAddresses = listOf("https://a.example"))
         assertEquals(s, ServerJson.decodeFromString(Settings.serializer(), ServerJson.encodeToString(Settings.serializer(), s)))
     }
+
+    @Test fun v11Defaults() {
+        val s = Settings(units = Units.MILES)
+        assertFalse(s.cameraAlerts); assertFalse(s.handsFreeReport); assertTrue(s.junctionView)
+        assertEquals(org.privatenav.core.hub.ReportType.HAZARD, s.handsFreeType)
+    }
+
+    @Test fun settingsStoredByV1DecodeWithV11Defaults() {
+        val v1 = """{"onboarded":true,"serverAddresses":["https://a.example"],"units":"MILES","shareSpeeds":false}"""
+        val s = ServerJson.decodeFromString(Settings.serializer(), v1)
+        assertTrue(s.onboarded); assertFalse(s.shareSpeeds)
+        assertFalse(s.cameraAlerts); assertFalse(s.handsFreeReport); assertTrue(s.junctionView)
+    }
 }

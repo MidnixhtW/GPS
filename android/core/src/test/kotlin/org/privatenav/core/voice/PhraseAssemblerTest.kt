@@ -46,4 +46,16 @@ class PhraseAssemblerTest {
     }
 
     @Test fun clipIdsFileMatches() = assertEquals(File("../voice/clip-ids.txt").readLines().filter { it.isNotBlank() }.toSet(), ClipIds.ALL)
+
+    @Test fun cameraPhrases() {
+        assertEquals(listOf("speed_camera_ahead"), PhraseAssembler.camera(org.privatenav.core.poi.PoiKind.SPEED_CAMERA))
+        assertEquals(listOf("red_light_camera_ahead"), PhraseAssembler.camera(org.privatenav.core.poi.PoiKind.RED_LIGHT_CAMERA))
+    }
+
+    @Test fun handsFreePhrases() {
+        assertEquals(listOf("report_type_hazard", "report_sending_undo"), PhraseAssembler.handsFree(org.privatenav.core.hub.ReportType.HAZARD))
+        assertEquals(listOf("report_type_closed", "report_sending_undo"), PhraseAssembler.handsFree(org.privatenav.core.hub.ReportType.CLOSED))
+        assertEquals(listOf("report_canceled"), PhraseAssembler.reportCanceled())
+        org.privatenav.core.hub.ReportType.entries.forEach { t -> assertTrue(PhraseAssembler.handsFree(t).all { it in ClipIds.ALL }) }
+    }
 }
