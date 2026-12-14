@@ -58,13 +58,15 @@ class HubClientTest {
         server.enqueue(code(404)); assertEquals(HubException.Kind.NOT_FOUND, kindOf { hub.vote("a", true) })
     }
 
-    @Test fun speedIsSingleObject() = runTest {
-        server.enqueue(code(204)); hub.submitSpeed(SpeedItem(5, 0, 42.0))
-        assertEquals("""{"way_id":5,"index":0,"speed_kmh":42.0}""", server.takeRequest().body!!.utf8())
+    @Test fun submitSpeedSendsSegmentKeyOnly() = runTest {
+        server.enqueue(code(204)); hub.submitSpeed(SpeedItem("45ad04f4d3e9dc90", 42.0))
+        val req = server.takeRequest()
+        assertEquals("/v1/speeds", req.url.encodedPath)
+        assertEquals("""{"segment":"45ad04f4d3e9dc90","speed_kmh":42.0}""", req.body!!.utf8())
     }
 
     @Test fun speedRejected() = runTest {
-        server.enqueue(code(400)); assertEquals(HubException.Kind.REJECTED, kindOf { hub.submitSpeed(SpeedItem(5, 0, 400.0)) })
+        server.enqueue(code(400)); assertEquals(HubException.Kind.REJECTED, kindOf { hub.submitSpeed(SpeedItem("45ad04f4d3e9dc90", 400.0)) })
     }
 
     @Test fun speedsTile404IsEmpty() = runTest {
@@ -72,8 +74,14 @@ class HubClientTest {
     }
 
     @Test fun speedsTileParses() = runTest {
-        server.enqueue(ok("""[{"way_id":7,"index":1,"speed_kmh":23}]"""))
-        assertEquals(listOf(TileSpeed(7, 1, 23)), hub.speedsInTile(Tile12(1, 2)))
+        // A v1 hub sends way_id/index only; a v2 hub sends the key, plus way_id/index for its own bundle's segments.
+        server.enqueue(ok("""[{"way_id":7,"index":1,"speed_kmh":23},{"segment":"45ad04f4d3e9dc90","speed_kmh":30},""" +
+            """{"segment":"e47bc9f5353369c2","way_id":8,"index":0,"speed_kmh":12}]"""))
+        assertEquals(
+            listOf(TileSpeed(wayId = 7, index = 1, speedKmh = 23), TileSpeed("45ad04f4d3e9dc90", speedKmh = 30),
+                TileSpeed("e47bc9f5353369c2", 8, 0, 12)),
+            hub.speedsInTile(Tile12(1, 2)),
+        )
     }
 
     @Test fun rateLimited() = runTest {

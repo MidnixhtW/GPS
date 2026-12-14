@@ -34,17 +34,25 @@ data class Report(
     val at: LatLng get() = LatLng(lat, lon)
 }
 
+/**
+ * One speed report (privacy rule 5): the stable segment key ([org.privatenav.core.speeds.SegmentKey]) and the speed,
+ * nothing else. v2 replaced v1's `way_id`/`index`, which mean nothing across map builds (spec §6.4).
+ */
 @Serializable
 data class SpeedItem(
-    @SerialName("way_id") val wayId: Long,
-    val index: Int,
+    val segment: String,
     @SerialName("speed_kmh") val speedKmh: Double,
 )
 
+/**
+ * A published speed in one tile. A v2 hub sends [segment] (and [wayId]/[index] too when the entry came from its own
+ * bundle's build, for old apps); a v1 hub sends only [wayId]/[index].
+ */
 @Serializable
 data class TileSpeed(
-    @SerialName("way_id") val wayId: Long,
-    val index: Int,
+    val segment: String? = null,
+    @SerialName("way_id") val wayId: Long? = null,
+    val index: Int? = null,
     @SerialName("speed_kmh") val speedKmh: Int,
 )
 

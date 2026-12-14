@@ -14,6 +14,8 @@ data class CompletedSegment(
     val passedAtOdometerM: Double,
     val passedAtMs: Long,
     val server: String? = null,
+    /** The segment's stable key; null for an old full server's segment, which is then never reported. */
+    val key: String? = null,
 )
 
 /**
@@ -66,7 +68,7 @@ class SpeedSampler {
         val length = c.segment.line.lengthM
         if (length <= 0.0 || (c.lastAlongM - c.firstAlongM) / length < MIN_COVERAGE) return null
         val kmh = (c.samples.average() * 3.6 * 10).roundToLong() / 10.0
-        return CompletedSegment(c.segment.id, kmh, c.enteredAtOdometerM, odometerM, c.lastMs, c.server)
+        return CompletedSegment(c.segment.id, kmh, c.enteredAtOdometerM, odometerM, c.lastMs, c.server, c.segment.key)
     }
 
     companion object {

@@ -25,8 +25,22 @@ class SpeedUploadQueueTest {
 
     private val servers = mutableListOf<String?>()
 
-    private fun done(odo: Double, at: Long = 0, way: Long = 1, entered: Double = odo - 200.0, server: String? = null) =
-        CompletedSegment(SegmentId(way, 0), 40.0, entered, odo, at, server)
+    private fun done(
+        odo: Double, at: Long = 0, way: Long = 1, entered: Double = odo - 200.0, server: String? = null,
+        key: String? = "%016x".format(way),
+    ) = CompletedSegment(SegmentId(way, 0), 40.0, entered, odo, at, server, key)
+
+    @Test fun sendsTheSegmentKey() = runTest {
+        val q = queue(); q.tripStarted(); q.onOdometer(1_000.0); q.onCompleted(done(odo = 1_000.0, way = 0xabc)); q.onOdometer(2_000.0)
+        advanceTimeBy(400_000)
+        assertEquals(listOf(SpeedItem("0000000000000abc", 40.0)), sent.map { it.second })
+    }
+
+    @Test fun segmentWithoutKeyIsNotSent() = runTest {
+        // Only an old full server's tiles (no "k") give a segment without a key: nothing goes out for it.
+        val q = queue(); q.tripStarted(); q.onOdometer(1_000.0); q.onCompleted(done(odo = 1_000.0, key = null)); q.onOdometer(2_000.0)
+        advanceTimeBy(400_000); assertEquals(0, attempts); assertEquals(0, q.pendingCount)
+    }
 
     @Test fun dropsSegmentEnteredInFirst500mEvenIfItEndsLater() = runTest {
         // Driven from 250 m to 520 m: part of it lies in the first 500 m of the trip.
@@ -59,7 +73,7 @@ class SpeedUploadQueueTest {
         val q = queue(); q.onOdometer(100_000.0)
         repeat(3) { q.onCompleted(done(odo = 1_000.0, way = it.toLong())) }
         advanceTimeBy(301_000)
-        assertEquals(3, attempts); assertEquals(setOf(0L, 1L, 2L), sent.map { it.second.wayId }.toSet())
+        assertEquals(3, attempts); assertEquals(setOf(0L, 1L, 2L), sent.map { it.second.segment.toLong(16) }.toSet())
     }
 
     @Test fun holdsUntil500mDriven() = runTest {

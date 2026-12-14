@@ -18,19 +18,23 @@ data class Fix(val at: LatLng, val speedMps: Double?, val courseDeg: Double?, va
 /** A road segment: an OSM way section in one travel direction, as the server's segment index numbers them. */
 data class SegmentId(val wayId: Long, val index: Int)
 
-data class Segment(val id: SegmentId, val roadClass: String, val line: Polyline)
+/**
+ * A road segment. [key] is its stable `pn-seg-v1` key ([SegmentKey]): set for pack segments and for segment tiles that
+ * carry `"k"`; null only for an old full server's tiles, whose segments then get no speed reports (Task 36).
+ */
+data class Segment(val id: SegmentId, val roadClass: String, val line: Polyline, val key: String? = null)
 
 /** A segment tile file: `<segments>/<version>/12/<x>/<y>.json`. */
 @Serializable
 data class SegmentTile(val version: String, val segments: List<Entry>) {
     @Serializable
-    data class Entry(val w: Long, val i: Int, val c: String, val g: String)
+    data class Entry(val w: Long, val i: Int, val c: String, val g: String, val k: String? = null)
 }
 
 fun parseSegmentTile(json: String): List<Segment> =
     ServerJson.decodeFromString(SegmentTile.serializer(), json).segments.mapNotNull { e ->
         val pts = try { decodePolyline6(e.g) } catch (_: Exception) { return@mapNotNull null }
-        if (pts.size < 2) null else Segment(SegmentId(e.w, e.i), e.c, Polyline(pts))
+        if (pts.size < 2) null else Segment(SegmentId(e.w, e.i), e.c, Polyline(pts), e.k?.takeIf(SegmentKey::isValid))
     }
 
 /**

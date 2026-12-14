@@ -32,8 +32,8 @@ class SubmitClientTest {
     @Test fun twoSpeedPostsNeverShareAConnection() = runTest {
         repeat(3) { server.enqueue(ok()) }
         val hub = HubClient(shared, server.url("/").toString(), submit::newClient)
-        hub.submitSpeed(SpeedItem(1, 0, 40.0))
-        hub.submitSpeed(SpeedItem(2, 0, 41.0))
+        hub.submitSpeed(SpeedItem("0000000000000001", 40.0))
+        hub.submitSpeed(SpeedItem("0000000000000002", 41.0))
         hub.vote("r1", true)
         val a = server.takeRequest()
         val b = server.takeRequest()
@@ -50,7 +50,7 @@ class SubmitClientTest {
         repeat(3) { server.enqueue(MockResponse.Builder().body("[]").build()) }
         // A tile/route request on the shared client keeps its connection alive…
         shared.newCall(Request.Builder().url(server.url("/route")).build()).execute().close()
-        HubClient(shared, server.url("/").toString(), submit::newClient).submitSpeed(SpeedItem(1, 0, 40.0))
+        HubClient(shared, server.url("/").toString(), submit::newClient).submitSpeed(SpeedItem("0000000000000001", 40.0))
         shared.newCall(Request.Builder().url(server.url("/route")).build()).execute().close()
         val route1 = server.takeRequest()
         val speed = server.takeRequest()

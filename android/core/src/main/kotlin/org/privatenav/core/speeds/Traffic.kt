@@ -24,10 +24,21 @@ object TrafficClassifier {
 
 data class TrafficLine(val line: Polyline, val level: TrafficLevel)
 
+/**
+ * Joins published speeds to segments: by key when both have one (pack segments and a v2 hub), else by `(way_id,
+ * index)` (an old full server's tiles, or a v1 hub). A key on both sides that differs is no match, even when the
+ * `(way_id, index)` agree: those numbers change between builds (spec §6.4).
+ */
 fun trafficLines(segments: List<Segment>, speeds: List<TileSpeed>): List<TrafficLine> {
+    val byKey = segments.filter { it.key != null }.associateBy { it.key }
     val byId = segments.associateBy { it.id }
     return speeds.mapNotNull { s ->
-        val seg = byId[SegmentId(s.wayId, s.index)] ?: return@mapNotNull null
+        val seg = when {
+            s.segment != null && byKey[s.segment] != null -> byKey[s.segment]
+            s.wayId != null && s.index != null ->
+                byId[SegmentId(s.wayId, s.index)]?.takeIf { it.key == null || s.segment == null }
+            else -> null
+        } ?: return@mapNotNull null
         TrafficClassifier.level(seg.roadClass, s.speedKmh)?.let { TrafficLine(seg.line, it) }
     }
 }

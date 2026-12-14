@@ -15,7 +15,8 @@ import kotlin.random.Random
  * Privacy rule 5: each speed item is its own request, sent 30 s to 5 min (uniform) after the segment was
  * passed, never for a segment entered within the first 500 m of a trip or passed within its last 500 m
  * (an item waits until 500 m more have been driven, so it can leave up to 15 min later), dropped (never queued for later) when it can't be
- * sent: sharing off, outside coverage, not navigating, send failure, or older than the hub's 15 min window.
+ * sent: sharing off, outside coverage, not navigating, send failure, or older than the hub's 15 min window. An item
+ * is the segment's stable key and the speed; a segment without a key is never sent.
  */
 class SpeedUploadQueue(
     private val scope: CoroutineScope,
@@ -41,6 +42,8 @@ class SpeedUploadQueue(
 
     fun onCompleted(c: CompletedSegment) {
         if (c.enteredAtOdometerM < TRIP_TRIM_M) return
+        // Only keys go on the wire (spec §6.4). A segment without one (an old full server's tiles) is never sent.
+        val key = c.key?.takeIf(SegmentKey::isValid) ?: return
         val dueMs = c.passedAtMs + random.nextLong(MIN_DELAY_MS, MAX_DELAY_MS + 1)
         val job = scope.launch {
             delay((dueMs - nowMs()).coerceAtLeast(0))
@@ -49,7 +52,7 @@ class SpeedUploadQueue(
             withTimeoutOrNull(remaining) { odometer.first { it - c.passedAtOdometerM >= TRIP_TRIM_M } } ?: return@launch
             if (nowMs() - c.passedAtMs > MAX_AGE_MS || !canSend()) return@launch
             try {
-                send(SpeedItem(c.id.wayId, c.id.index, c.speedKmh), c.server)
+                send(SpeedItem(key, c.speedKmh), c.server)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
