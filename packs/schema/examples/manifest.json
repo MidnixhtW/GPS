@@ -1,0 +1,174 @@
+{
+ "format": 1,
+ "id": "georgia",
+ "name": "Georgia",
+ "version": "2027-01-02",
+ "built_at": "2027-01-02T04:40:00Z",
+ "osm_timestamp": "2027-01-01T21:00:00Z",
+ "pipeline_commit": "0123456789abcdef0123456789abcdef01234567",
+ "valhalla_version": "3.9.3",
+ "coverage": {
+  "type": "MultiPolygon",
+  "coordinates": [
+   [
+    [
+     [
+      -86.0,
+      30.1
+     ],
+     [
+      -80.6,
+      30.1
+     ],
+     [
+      -80.6,
+      35.2
+     ],
+     [
+      -86.0,
+      35.2
+     ],
+     [
+      -86.0,
+      30.1
+     ]
+    ]
+   ]
+  ]
+ },
+ "routing_area": {
+  "type": "MultiPolygon",
+  "coordinates": [
+   [
+    [
+     [
+      -86.0,
+      30.1
+     ],
+     [
+      -80.6,
+      30.1
+     ],
+     [
+      -80.6,
+      35.2
+     ],
+     [
+      -86.0,
+      35.2
+     ],
+     [
+      -86.0,
+      30.1
+     ]
+    ]
+   ]
+  ]
+ },
+ "features": {
+  "camera_alerts": true
+ },
+ "probe": {
+  "from": [
+   33.7,
+   -84.4
+  ],
+  "to": [
+   33.71,
+   -84.38
+  ],
+  "segments": [
+   "9f2c4e6a8b0d1f35"
+  ]
+ },
+ "attribution": "© OpenStreetMap contributors (ODbL). Map style © Protomaps (BSD-3).",
+ "files": [
+  {
+   "role": "tiles",
+   "name": "tiles.pmtiles",
+   "url": "georgia-tiles.pmtiles",
+   "bytes": 520000000,
+   "sha256": "ad9243fa6fb22714f45277ba907cb9383a18674fbcdb7b4b05a86929b2d853cd",
+   "compression": "none"
+  },
+  {
+   "role": "routing",
+   "name": "valhalla/tiles.tar",
+   "url": "georgia-valhalla-tiles.tar.gz",
+   "bytes": 210000000,
+   "sha256": "28fce2bce9455b7af91df67e5b049f653dd89acfc531418ba4fed79197519242",
+   "compression": "gzip",
+   "unpacked_bytes": 480000000,
+   "unpacked_sha256": "bf69d5e633ef506a9b8bfac0b8a65e5216efb48196cae0ed7ce7b0b216c869ae"
+  },
+  {
+   "role": "traffic",
+   "name": "valhalla/traffic.tar",
+   "url": "georgia-valhalla-traffic.tar.gz",
+   "bytes": 1200000,
+   "sha256": "63abe6b56c242c07334f74b53568ce8c23ea11d1ba6f8e02488290d33f1c15f0",
+   "compression": "gzip",
+   "unpacked_bytes": 90000000,
+   "unpacked_sha256": "ad46b81e3731fb072c0be7d2f84deb593ca8432569223d64cc53a0a4127d8a35"
+  },
+  {
+   "role": "admins",
+   "name": "valhalla/admins.sqlite",
+   "url": "georgia-valhalla-admins.sqlite.gz",
+   "bytes": 3000000,
+   "sha256": "d9d4fe50f6c8693292a404501fa7f5edc88c9b94ee107db84bb663c836e37fdb",
+   "compression": "gzip",
+   "unpacked_bytes": 9000000,
+   "unpacked_sha256": "366dd733c2e9d1e9e6562a6933060a160d99fb5f1377751bea5a54343966f4e6"
+  },
+  {
+   "role": "search",
+   "name": "search.sqlite",
+   "url": "georgia-search.sqlite.gz",
+   "bytes": 90000000,
+   "sha256": "a984367c4583b44c6fd3bdac8b8341577bea4688e537c9dd0182011340c1a9b5",
+   "compression": "gzip",
+   "unpacked_bytes": 260000000,
+   "unpacked_sha256": "5feab4cccb9e5d73f78ffc49fec5f53834cb8be2c2f56dcc596a01d409162efc"
+  },
+  {
+   "role": "data",
+   "name": "data.sqlite",
+   "url": "georgia-data.sqlite.gz",
+   "bytes": 70000000,
+   "sha256": "a3500766dea982005c0ce7985afe9014108d7030499252902a8d15093053d465",
+   "compression": "gzip",
+   "unpacked_bytes": 200000000,
+   "unpacked_sha256": "de8fd21fc414802e9258d6ade707c78bc6c1a0fa752ece399e3bf3699899211c"
+  },
+  {
+   "role": "style",
+   "name": "style.tar",
+   "url": "georgia-style.tar.gz",
+   "bytes": 4000000,
+   "sha256": "e982297d1d2be69709f26ef6a3296016835ce313951a1c5b1a8b79bcaab09e62",
+   "compression": "gzip",
+   "unpacked_bytes": 6000000,
+   "unpacked_sha256": "51e7ee295cc9b894fc3f87c69d0cadb2ae95c845268a50c28e9e962595b2d9ae"
+  },
+  {
+   "role": "hub",
+   "name": "segments.csv",
+   "url": "georgia-segments.csv.gz",
+   "bytes": 30000000,
+   "sha256": "d6cfe8d9cc569de7a6549963e495792516af2a4a663d6d58d7f46f742fb268ad",
+   "compression": "gzip",
+   "unpacked_bytes": 120000000,
+   "unpacked_sha256": "f2f13ce3c0e7cfde0bd388f2e8c1a5fb9b8c1447413ef452e452db44f401b774",
+   "phone": false
+  },
+  {
+   "role": "license",
+   "name": "LICENSE-DATA.txt",
+   "url": "georgia-LICENSE-DATA.txt",
+   "bytes": 2000,
+   "sha256": "49cb34e27fc75301ab83ddc594153cbc93ba4f3efdbd8fb09545b725cf742301",
+   "compression": "none"
+  }
+ ]
+}

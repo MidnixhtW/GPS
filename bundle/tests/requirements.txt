@@ -3,3 +3,7 @@ osmium==4.4.0
 pytest==9.2.0
 shellcheck-py==0.11.0.1
 -e ../builder
+cryptography==51.0.1
+jsonschema==4.26.0
+shapely==2.2.0
+pmtiles==3.8.2

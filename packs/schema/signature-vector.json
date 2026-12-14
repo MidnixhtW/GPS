@@ -1,0 +1,10 @@
+{
+ "key_id": "test-vector",
+ "public_key": "M/zTi93fbTxnjA/IHEKr46sbuE9AA+ceN0K8L3Yo9E0=",
+ "message_b64": "eyJmb3JtYXQiOiAxLCAibm90ZSI6ICJQcml2YXRlIE5hdiBzaWduYXR1cmUgdGVzdCB2ZWN0b3IifQo=",
+ "sig_file": {
+  "alg": "ed25519",
+  "key_id": "test-vector",
+  "sig": "etQydSk9MN8OfVpiKmXTQ6t0wtlxj6aViHbD0Rijj5AZHvCw/lIw4puRI3d49N0r+FX0Dfe+ds/QUz30MM7ZCQ=="
+ }
+}
