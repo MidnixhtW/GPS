@@ -39,5 +39,10 @@ to sign generate their own keys at run time. The real pack signing key is made a
 - Duplicate keys within one build (rare loops) are taken in `edge_id` order: the lowest keeps the plain key,
   the n-th after it gets the key of the same text with `|n` appended (`|1`, `|2`, ...), skipping any value
   already used (`segment_index.assign_keys`).
+- `data.sqlite` `places`: `s` (charging sockets) is the socket names joined by commas (`ccs,type2`), `d`
+  (camera direction) is whole degrees 0-359; both are NULL when the place tile item has no such field.
+- Both databases are written in rollback-journal (`DELETE`) mode and vacuumed: the phone opens them read-only,
+  and a WAL database with no `-shm` file can't be opened that way. The pipeline keeps copies of `data.sql` and
+  `search.sql` in `bundle/builder/privatenav_setup/pack/schema/`, which a test keeps identical to these.
 - `search.sql`'s `entries` table has an `alt` column. The §7.2 DDL as first written didn't, but
   `entries_fts` is an external-content table, so every FTS column must exist in `entries`.
