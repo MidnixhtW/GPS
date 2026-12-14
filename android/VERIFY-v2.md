@@ -101,7 +101,19 @@ but the installed app no longer keeps a second, extracted copy.
 | universal | 61,100,674 | 87,559,872 | +26.5 MB |
 
 `libvalhalla-wrapper.so` is 7.6 MB stripped on arm64 (133 MB as shipped in the AAR, with debug info). Every per-ABI
-APK is under the 60 MB limit `check-apk.sh` enforces. Record the size on a device (Settings › Apps) here:
+APK is under the 60 MB limit `check-apk.sh` enforces.
+
+P3 adds the bundled SQLite (`androidx.sqlite:sqlite-bundled` 2.7.1, `libsqliteJni.so` about 1.05 MB per ABI, with
+FTS5). Before (3add5f2) and after (Task 23):
+
+| APK | Before | After | Growth |
+|---|---|---|---|
+| arm64-v8a | 29.0 MB | 30,088,378 | +1.1 MB |
+| x86_64 | 29.8 MB | 30,895,725 | +1.1 MB |
+| armeabi-v7a | 23.9 MB | 25,006,352 | +1.1 MB |
+| universal | 79.2 MB | 83,490,165 | +4.3 MB (four ABIs, x86 included) |
+
+Record the size on a device (Settings › Apps) here:
 
 | Device | App size installed | Date |
 |---|---|---|
