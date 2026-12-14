@@ -53,6 +53,29 @@ fun privateNavHttpClient(allowlist: HostAllowlist, base: OkHttpClient? = null): 
 }
 
 
+/**
+ * The pack client (spec §7.1, §7.7): the only client that may reach a pack host, built per job and dropped after.
+ * Same guards as [privateNavHttpClient], scoped to [source]'s hosts only, plus: plain http is refused unless the
+ * source is a local test source, `If-Range` is stripped too (an ETag would be an identifier), and responses are
+ * never transparently decoded (`Accept-Encoding: identity`), so a Range offset always means bytes of the file.
+ */
+fun packHttpClient(source: org.privatenav.core.pack.PackSource, base: OkHttpClient? = null): OkHttpClient {
+    val allow = HostAllowlist().also { it.set(source.hosts) }
+    val scheme = Interceptor { chain ->
+        val url = chain.request().url
+        if (!url.isHttps && !source.allowCleartext) throw BlockedHostException(url.host)
+        chain.proceed(
+            chain.request().newBuilder().removeHeader("If-Range").header("Accept-Encoding", "identity").build(),
+        )
+    }
+    return privateNavHttpClient(allow, base).newBuilder()
+        .addInterceptor(scheme)
+        .addNetworkInterceptor(scheme)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS) // a 900 MB file may take long; the read timeout catches a stalled one
+        .build()
+}
+
 /** A resolver that refuses unlisted hosts before any lookup (ruling 6), then asks [delegate]. */
 fun guardedDns(allowlist: HostAllowlist, delegate: Dns = Dns.SYSTEM): Dns = Dns { hostname ->
     if (!allowlist.allows(hostname)) throw BlockedHostException(hostname)

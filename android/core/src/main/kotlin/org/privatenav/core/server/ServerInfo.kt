@@ -33,6 +33,8 @@ data class Services(
     val segments: String? = null,
     /** Place tiles (fuel, charging, parking, cameras) for the running map data; ends in the map version. */
     val places: String? = null,
+    /** A pack mirror's signed catalog on the server's own host (v2 hubs, spec §7.1); null when it offers none. */
+    val packs: String? = null,
 )
 
 @Serializable
