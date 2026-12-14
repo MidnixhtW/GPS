@@ -180,6 +180,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.work.runtime.ktx)
     implementation(libs.valhalla.mobile)
+    implementation(libs.sqlite.bundled)
     coreLibraryDesugaring(libs.desugar)
 
     testImplementation(libs.junit)

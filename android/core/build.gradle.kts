@@ -22,6 +22,10 @@ dependencies {
     api(libs.okhttp)
     // Ed25519 pack signatures, lightweight API only (no JCA provider is installed).
     implementation(libs.bcprov)
+    // Pack databases (search.sqlite, data.sqlite) through SQLite built into the library, with FTS5: Android's own
+    // SQLite may lack it. The JVM variant here; the app adds the Android one. api: PackDb's signature uses its types.
+    api(libs.sqlite)
+    implementation(libs.sqlite.bundled)
     testFixturesImplementation(libs.bcprov)
     testFixturesImplementation(libs.mockwebserver3)
     testImplementation(libs.junit)
