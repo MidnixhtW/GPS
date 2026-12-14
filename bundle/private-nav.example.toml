@@ -1,0 +1,28 @@
+# Private Nav server bundle: the one file a host edits.
+# Copy it to private-nav.toml, edit, then run ./setup.sh
+
+# US state, as Geofabrik names it: lower case, words joined by "-"
+# (georgia, new-york, north-carolina, district-of-columbia).
+state = "georgia"
+
+# The domain name pointing at this server (no https://, no slashes).
+domain = "nav.example.org"
+
+# Name shown in the app and on the status page.
+name = "Georgia Private Nav"
+
+# Optional: email for Let's Encrypt certificate notices.
+# acme_email = "you@example.org"
+
+# Optional: download the map extract from somewhere other than Geofabrik
+# (an .osm.pbf URL with a matching .md5 next to it). Rarely needed.
+# extract_url = "https://example.org/georgia-latest.osm.pbf"
+
+# Official incident feeds. Georgia's 511GA needs a free developer key from
+# https://511ga.org (you accept their developer terms when you register).
+# Remove this block to run without official incidents.
+[[feeds]]
+kind = "ibi511"
+name = "511GA"
+url = "https://511ga.org/api/v2/get/event"
+api_key = "your free 511GA developer key"

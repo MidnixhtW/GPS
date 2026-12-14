@@ -1,0 +1,11 @@
+# Test host config (mirrors private-nav.example.toml).
+state = "georgia"
+domain = "nav.example.org"
+name = "Georgia Private Nav"
+acme_email = "ops@example.org"
+
+[[feeds]]
+kind = "ibi511"
+name = "511GA"
+url = "https://511ga.org/api/v2/get/event"
+api_key = "test-key"

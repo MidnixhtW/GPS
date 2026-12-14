@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic data written for the Private Nav project: an invented 3x3 street grid near Atlanta. Not OpenStreetMap data. -->
+<osm version="0.6" generator="private-nav-fixture">
+  <node id="1" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7500" lon="-84.3900"/>
+  <node id="2" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7500" lon="-84.3850"/>
+  <node id="3" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7500" lon="-84.3800"/>
+  <node id="4" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7550" lon="-84.3900"/>
+  <node id="5" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7550" lon="-84.3850"/>
+  <node id="6" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7550" lon="-84.3800"/>
+  <node id="7" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7600" lon="-84.3900"/>
+  <node id="8" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7600" lon="-84.3850"/>
+  <node id="9" version="1" timestamp="2026-12-13T20:00:00Z" lat="33.7600" lon="-84.3800"/>
+  <way id="100" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="1"/>
+    <nd ref="2"/>
+    <nd ref="3"/>
+    <tag k="highway" v="primary"/>
+    <tag k="name" v="South Ave"/>
+  </way>
+  <way id="101" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="4"/>
+    <nd ref="5"/>
+    <nd ref="6"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Mid St"/>
+  </way>
+  <way id="102" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="7"/>
+    <nd ref="8"/>
+    <nd ref="9"/>
+    <tag k="highway" v="motorway"/>
+    <tag k="oneway" v="yes"/>
+    <tag k="name" v="North Fwy"/>
+  </way>
+  <way id="103" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="1"/>
+    <nd ref="4"/>
+    <nd ref="7"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="Col 0"/>
+  </way>
+  <way id="104" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="2"/>
+    <nd ref="5"/>
+    <nd ref="8"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="Col 1"/>
+  </way>
+  <way id="105" version="1" timestamp="2026-12-13T20:00:00Z">
+    <nd ref="3"/>
+    <nd ref="6"/>
+    <nd ref="9"/>
+    <tag k="highway" v="secondary"/>
+    <tag k="name" v="Col 2"/>
+  </way>
+</osm>

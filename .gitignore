@@ -2,3 +2,12 @@ target/
 *.db
 .superpowers/
 .claude/worktrees/
+
+# server bundle
+bundle/data/
+bundle/tests/.cache/
+bundle/tests/.venv/
+bundle/private-nav.toml
+bundle/.env
+__pycache__/
+*.egg-info/

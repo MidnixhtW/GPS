@@ -1,0 +1,10 @@
+The Private Nav server bundle (everything in this bundle/ directory) is
+licensed under the GNU Affero General Public License, version 3 only
+(SPDX: AGPL-3.0-only).
+
+The full license text is in ../hub/LICENSE.
+
+Copyright (C) 2026 Private Nav contributors.
+
+Map data built by this bundle comes from OpenStreetMap and is licensed under
+the Open Database License (ODbL): © OpenStreetMap contributors.

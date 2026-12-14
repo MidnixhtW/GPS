@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "privatenav-setup"
+version = "0.1.0"
+description = "Setup stages for the Private Nav server bundle"
+license = "AGPL-3.0-only"
+requires-python = ">=3.12"
+dependencies = ["pyvalhalla==3.9.3", "osmium==4.4.0"]
+
+[tool.setuptools]
+packages = ["privatenav_setup"]
