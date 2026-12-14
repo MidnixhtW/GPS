@@ -13,17 +13,16 @@ sealed interface MapSource {
 }
 
 /**
- * The pack under [center] wins. Outside every pack: the serving server's style when its area holds the center,
- * else the last pack shown (or the newest), else the serving server's style, else nothing.
+ * Spec §7.3: when any pack is installed the map is always a pack, so a pack-covered view never asks a server for
+ * tiles: the pack under [center] (the camera center), else the last pack shown (or the newest). With no pack:
+ * the serving server's style, else nothing.
  */
 fun chooseMap(packs: PackRegistry, center: LatLng?, lastPackId: String?, serving: Server?): MapSource {
-    if (center != null) packs.packAt(center)?.let { return MapSource.Local(it) }
-    val remote = serving?.info?.services?.tiles
-    if (remote != null && center != null && serving.coverage.contains(center)) return MapSource.Remote(remote)
-    val last = packs.packs.firstOrNull { it.id == lastPackId } ?: newest(packs)
-    if (last != null) return MapSource.Local(last)
-    if (remote != null) return MapSource.Remote(remote)
-    return MapSource.None
+    if (!packs.isEmpty) {
+        if (center != null) packs.packAt(center)?.let { return MapSource.Local(it) }
+        (packs.packs.firstOrNull { it.id == lastPackId } ?: newest(packs))?.let { return MapSource.Local(it) }
+    }
+    return serving?.info?.services?.tiles?.let { MapSource.Remote(it) } ?: MapSource.None
 }
 
 private fun newest(packs: PackRegistry): InstalledPack? = packs.packs.maxByOrNull { it.manifest.builtAt }

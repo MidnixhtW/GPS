@@ -42,8 +42,13 @@ class MapSourceTest {
         assertEquals(MapSource.Local(georgia), chooseMap(r, null, lastPackId = "georgia", serving = null))
         // No last pack: the newest one.
         assertEquals(MapSource.Local(georgia), chooseMap(PackRegistry(listOf(georgia)), null, lastPackId = null, serving = null))
-        // A server covering the center draws it instead.
-        assertEquals(MapSource.Remote("https://ny.example/style.json"), chooseMap(r, nyc, lastPackId = "georgia", serving = nyServer))
+    }
+
+    @Test fun serverStyleNeverWhileAPackIsInstalled() {
+        // Spec §7.3: with any pack installed the map is a pack, even where a server covers the camera center.
+        val r = PackRegistry(listOf(georgia, florida))
+        assertEquals(MapSource.Local(georgia), chooseMap(r, nyc, lastPackId = "georgia", serving = nyServer))
+        assertEquals(MapSource.Local(florida), chooseMap(r, miami, lastPackId = "georgia", serving = nyServer))
     }
 
     @Test fun serverStyleOnlyWithoutPacks() {

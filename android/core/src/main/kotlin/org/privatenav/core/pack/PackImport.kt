@@ -29,7 +29,7 @@ suspend fun PackInstaller.importTar(
         val reusedNames = reusable.filterValues { it != null }.keys.map { it.name }.toSet()
         if (freeBytes() < PackStore.requiredBytes(m, reusedNames)) throw PackInstallException(PackInstallException.Reason.NOT_ENOUGH_SPACE)
 
-        val existed = File(store.partialDir.parentFile, "${m.id}/${m.version}.staging").isDirectory
+        val existed = store.isStaged(m.id, m.version)
         val staging = store.staging(m.id, m.version)
         try {
             val byUrl = m.phoneFiles.associateBy { it.url }
@@ -59,6 +59,7 @@ suspend fun PackInstaller.importTar(
     } catch (e: PackFormatException) {
         throw PackInstallException(PackInstallException.Reason.BAD_FORMAT, e)
     } catch (e: PackDownloadException) {
+        if (e.kind == PackDownloadException.Kind.STORAGE) throw PackInstallException(PackInstallException.Reason.NOT_ENOUGH_SPACE, e)
         // Size or hash wrong: the file in the archive is damaged.
         throw PackInstallException(PackInstallException.Reason.BAD_FORMAT, e)
     }

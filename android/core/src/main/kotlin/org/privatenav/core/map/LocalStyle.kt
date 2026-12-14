@@ -26,13 +26,26 @@ object LocalStyle {
             "{glyphs}" to "file://$style/fonts",
             "{sprite}" to "file://$style/sprites/sprite",
         )
-        return rewrite(template, swaps, attribution = false) as JsonObject
+        val sources = template["sources"] as? JsonObject
+        return JsonObject(
+            template.mapValues { (k, v) ->
+                if (k == "sources" && sources != null) {
+                    JsonObject(sources.mapValues { (_, src) -> if (src is JsonObject) source(src, swaps) else rewrite(src, swaps) })
+                } else {
+                    rewrite(v, swaps)
+                }
+            },
+        )
     }
 
-    private fun rewrite(e: JsonElement, swaps: List<Pair<String, String>>, attribution: Boolean): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.mapValues { (k, v) -> rewrite(v, swaps, attribution || k == "attribution") })
-        is JsonArray -> JsonArray(e.map { rewrite(it, swaps, attribution) })
-        is JsonPrimitive -> if (!e.isString || attribution) e else {
+    /** A source's `attribution` string is shown, never loaded, so a link in it is allowed; everything else is checked. */
+    private fun source(src: JsonObject, swaps: List<Pair<String, String>>): JsonObject =
+        JsonObject(src.mapValues { (k, v) -> if (k == "attribution" && v is JsonPrimitive && v.isString) v else rewrite(v, swaps) })
+
+    private fun rewrite(e: JsonElement, swaps: List<Pair<String, String>>): JsonElement = when (e) {
+        is JsonObject -> JsonObject(e.mapValues { (_, v) -> rewrite(v, swaps) })
+        is JsonArray -> JsonArray(e.map { rewrite(it, swaps) })
+        is JsonPrimitive -> if (!e.isString) e else {
             var s = e.content
             for ((from, to) in swaps) s = s.replace(from, to)
             check(s)
@@ -40,7 +53,6 @@ object LocalStyle {
         }
     }
 
-    /** Attribution text may carry a link (it is shown, never loaded); every other string is checked. */
     private fun check(s: String) {
         val t = s.trim()
         if (WEB.containsMatchIn(t)) throw PackFormatException("pack style has a web URL")

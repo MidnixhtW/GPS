@@ -21,7 +21,7 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.ZipException
 
 class PackDownloadException(val kind: Kind, msg: String) : IOException(msg) {
-    enum class Kind { NETWORK, HTTP, HASH_MISMATCH, TOO_LARGE, BLOCKED_HOST, CANCELLED }
+    enum class Kind { NETWORK, HTTP, HASH_MISMATCH, TOO_LARGE, BLOCKED_HOST, CANCELLED, STORAGE }
 }
 
 /**
@@ -33,7 +33,11 @@ class PackDownloadException(val kind: Kind, msg: String) : IOException(msg) {
  *   [download]'s `dest` by an atomic rename. A file whose hash wasn't checked is never at `dest`.
  * Cancelling the coroutine keeps the partial file for the next attempt.
  */
-class PackDownloader(private val client: OkHttpClient, private val partialDir: File) {
+class PackDownloader(
+    private val client: OkHttpClient,
+    private val partialDir: File,
+    private val open: (File, Boolean) -> java.io.OutputStream = { f, append -> FileOutputStream(f, append) },
+) {
 
     suspend fun fetchSmall(url: HttpUrl, maxBytes: Long = 1_048_576): ByteArray = withContext(Dispatchers.IO) {
         call(Request.Builder().url(url).build()) { resp ->
@@ -58,22 +62,35 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
             partialDir.mkdirs()
             val part = File(partialDir, "${file.sha256}.part")
             var attempt = 0
-            while (true) {
-                try {
-                    fetchInto(url, file, part, onProgress)
-                    break
-                } catch (e: PackDownloadException) {
-                    // A dropped connection or a short body: try again from what we have, a few times.
-                    if (e.kind != PackDownloadException.Kind.NETWORK || ++attempt >= RETRIES) throw e
+            // A .part left by an earlier run may hold a torn write; if the resumed file fails its hash, start over once.
+            var mayRestart = part.length() > 0
+            try {
+                while (true) {
+                    try {
+                        fetchInto(url, file, part, onProgress)
+                        break
+                    } catch (e: PackDownloadException) {
+                        if (e.kind == PackDownloadException.Kind.HASH_MISMATCH && mayRestart) {
+                            mayRestart = false
+                            part.delete()
+                            continue
+                        }
+                        // A dropped connection or a short body: try again from what we have, a few times.
+                        if (e.kind != PackDownloadException.Kind.NETWORK || ++attempt >= RETRIES) throw e
+                    }
                 }
-            }
-            currentCoroutineContext().ensureActive()
-            dest.parentFile?.mkdirs()
-            if (file.gzip) {
-                part.inputStream().use { verifyAndUnpack(it, file, dest) }
-                part.delete()
-            } else {
-                moveAtomic(part, dest)
+                currentCoroutineContext().ensureActive()
+                dest.parentFile?.mkdirs()
+                if (file.gzip) {
+                    part.inputStream().use { verifyAndUnpack(it, file, dest, open) }
+                    part.delete()
+                } else {
+                    try { moveAtomic(part, dest) } catch (e: IOException) { throw storage(e) }
+                }
+            } catch (e: PackDownloadException) {
+                // The phone is out of space (or can't write): don't keep a partial file that only takes more of it.
+                if (e.kind == PackDownloadException.Kind.STORAGE) part.delete()
+                throw e
             }
         }
 
@@ -122,7 +139,8 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
         var have = start
         val ctx = currentCoroutineContext()
         input.use { inp ->
-            FileOutputStream(part, append).use { out ->
+            val sink = try { open(part, append) } catch (e: IOException) { throw storage(e) }
+            sink.use { out ->
                 val buf = ByteArray(BUFFER)
                 while (true) {
                     ctx.ensureActive()
@@ -136,7 +154,7 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
                         onProgress(have + n, limit)
                         throw PackDownloadException(PackDownloadException.Kind.TOO_LARGE, "body larger than $limit bytes")
                     }
-                    out.write(buf, 0, n)
+                    try { out.write(buf, 0, n) } catch (e: IOException) { throw storage(e) }
                     digest.update(buf, 0, n)
                     have += n
                     onProgress(have, limit)
@@ -196,7 +214,12 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
          * published size and hash and, for gzip, the unpacked size and hash, then renames atomically. Nothing is
          * left at `dest` or `dest.tmp` when a check fails. Shared by the downloader and `.pnpack` import.
          */
-        fun verifyAndUnpack(input: InputStream, file: PackFile, dest: File) {
+        fun verifyAndUnpack(
+            input: InputStream,
+            file: PackFile,
+            dest: File,
+            open: (File, Boolean) -> java.io.OutputStream = { f, append -> FileOutputStream(f, append) },
+        ) {
             dest.parentFile?.mkdirs()
             val tmp = File(dest.path + ".tmp")
             try {
@@ -206,7 +229,8 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
                 var written = 0L
                 val limit = file.installedBytes
                 val src: InputStream = if (file.gzip) gunzip(counted) else counted
-                FileOutputStream(tmp).use { out ->
+                val sink = try { open(tmp, false) } catch (e: IOException) { throw storage(e) }
+                sink.use { out ->
                     val buf = ByteArray(BUFFER)
                     while (true) {
                         val n = try { src.read(buf) } catch (e: ZipException) {
@@ -214,9 +238,10 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
                         }
                         if (n < 0) break
                         if (written + n > limit) throw PackDownloadException(PackDownloadException.Kind.TOO_LARGE, "unpacks to more than $limit bytes")
-                        out.write(buf, 0, n); inner.update(buf, 0, n); written += n
+                        try { out.write(buf, 0, n) } catch (e: IOException) { throw storage(e) }
+                        inner.update(buf, 0, n); written += n
                     }
-                    out.fd.sync()
+                    try { (out as? FileOutputStream)?.fd?.sync() } catch (e: IOException) { throw storage(e) }
                 }
                 counted.drain()
                 if (counted.count != file.bytes || hex(outer.digest()) != file.sha256) {
@@ -225,7 +250,7 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
                 if (written != limit || hex(inner.digest()) != file.installedSha256) {
                     throw PackDownloadException(PackDownloadException.Kind.HASH_MISMATCH, "unpacked sha256 of ${file.name}")
                 }
-                moveAtomic(tmp, dest)
+                try { moveAtomic(tmp, dest) } catch (e: IOException) { throw storage(e) }
             } catch (e: Throwable) {
                 tmp.delete()
                 throw e
@@ -237,6 +262,9 @@ class PackDownloader(private val client: OkHttpClient, private val partialDir: F
         } catch (e: ZipException) {
             throw PackDownloadException(PackDownloadException.Kind.HASH_MISMATCH, "bad gzip: ${e.message}")
         }
+
+        /** A failure to write on the phone (usually a full disk), not a download problem. */
+        internal fun storage(e: IOException) = PackDownloadException(PackDownloadException.Kind.STORAGE, e.message ?: "write failed")
 
         internal fun moveAtomic(from: File, to: File) {
             to.parentFile?.mkdirs()

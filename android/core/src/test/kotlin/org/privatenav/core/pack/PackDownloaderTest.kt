@@ -114,6 +114,70 @@ class PackDownloaderTest {
         assertNull(server.takeRequest().headers["Range"])
     }
 
+    @Test fun corruptPartialPrefixRestartsFromZeroOnce() = runBlocking {
+        val cut = 50_000
+        // A torn write left garbage in the .part: the resumed file fails its hash, so it is fetched again from zero.
+        File(partial, "${sha(data)}.part").writeBytes(Random(99).nextBytes(cut))
+        server.enqueue(MockResponse.Builder().code(206).addHeader("Content-Range", "bytes $cut-${data.size - 1}/${data.size}")
+            .body(Buffer().write(data.copyOfRange(cut, data.size))).build())
+        server.enqueue(body(data))
+        downloader.download(url("/t.pmtiles"), plainFile(data), dest)
+        assertArrayEquals(data, dest.readBytes())
+        server.takeRequest()
+        assertNull(server.takeRequest().headers["Range"])
+    }
+
+    @Test fun droppedMidBodyResumes() = runBlocking {
+        // The connection dies in the middle of the body (airplane mode): the read fails, and the next request resumes.
+        val ranges = mutableListOf<String?>()
+        server.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse {
+                val range = request.headers["Range"]
+                ranges += range
+                if (range == null) {
+                    return MockResponse.Builder().body(Buffer().write(data)).throttleBody(16 * 1024, 5, TimeUnit.MILLISECONDS)
+                        .onResponseBody(mockwebserver3.SocketEffect.ShutdownConnection).build()
+                }
+                val from = range.removePrefix("bytes=").removeSuffix("-").toInt()
+                return MockResponse.Builder().code(206).addHeader("Content-Range", "bytes $from-${data.size - 1}/${data.size}")
+                    .body(Buffer().write(data.copyOfRange(from, data.size))).build()
+            }
+        }
+        downloader.download(url("/t.pmtiles"), plainFile(data), dest)
+        assertArrayEquals(data, dest.readBytes())
+        assertNull(ranges.first())
+        assertTrue("resumed with a Range: $ranges", ranges.drop(1).any { it != null && it != "bytes=0-" })
+    }
+
+    @Test fun diskFullWhileWritingIsStorageAndFreesThePart() {
+        var written = 0L
+        val full = PackDownloader(packHttpClient(source), partial) { f, append ->
+            object : java.io.FileOutputStream(f, append) {
+                override fun write(b: ByteArray, off: Int, len: Int) {
+                    written += len
+                    if (written > 100_000) throw java.io.IOException("No space left on device")
+                    super.write(b, off, len)
+                }
+            }
+        }
+        server.enqueue(body(data))
+        expect(PackDownloadException.Kind.STORAGE) { full.download(url("/t.pmtiles"), plainFile(data), dest) }
+        assertEquals(0, partial.listFiles()!!.size)
+        assertFalse(dest.exists())
+        // The same during gunzip: the .part (complete) and dest.tmp are gone too.
+        written = Long.MIN_VALUE / 2
+        val gz = gzip(data)
+        server.enqueue(body(gz))
+        val unpack = PackDownloader(packHttpClient(source), partial) { f, append ->
+            if (f.name.endsWith(".tmp")) object : java.io.FileOutputStream(f, append) {
+                override fun write(b: ByteArray, off: Int, len: Int) = throw java.io.IOException("No space left on device")
+            } else java.io.FileOutputStream(f, append)
+        }
+        expect(PackDownloadException.Kind.STORAGE) { unpack.download(url("/t.tar.gz"), gzFile(data, gz), dest) }
+        assertEquals(0, partial.listFiles()!!.size)
+        assertFalse(File(dest.path + ".tmp").exists())
+    }
+
     @Test fun compressedHashMismatchDeletesPartial() {
         val gz = gzip(data)
         server.enqueue(body(gz))

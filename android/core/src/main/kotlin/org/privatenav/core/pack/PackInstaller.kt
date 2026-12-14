@@ -73,14 +73,24 @@ class PackInstaller(
         val m = f.manifest
         checkInstallable(m, allowOlder)?.let { return it }
         val staging = store.staging(m.id, m.version)
-        val todo = stage(m, staging)
-        if (freeBytes() < PackStore.requiredBytes(m, m.phoneFiles.map { it.name }.toSet() - todo.map { it.name }.toSet())) {
-            throw PackInstallException(Reason.NOT_ENOUGH_SPACE)
-        }
-        val dl = downloader(source)
-        for (file in todo) {
-            val url = source.resolve(f.url, file.url) ?: throw PackInstallException(Reason.BAD_FORMAT)
-            fetch { dl.download(url, file, File(staging, file.name)) { done, total -> progress(InstallProgress.Downloading(file.name, done, total)) } }
+        try {
+            val plan = plan(m, staging)
+            val reused = m.phoneFiles.map { it.name }.toSet() - plan.todo.map { it.name }.toSet()
+            // Space is checked before anything is linked or copied into staging (a copy takes space too).
+            if (freeBytes() < PackStore.requiredBytes(m, reused - plan.copies)) throw PackInstallException(Reason.NOT_ENOUGH_SPACE)
+            plan.link(store)
+            val dl = downloader(source)
+            for (file in plan.todo) {
+                val url = source.resolve(f.url, file.url) ?: throw PackInstallException(Reason.BAD_FORMAT)
+                fetch { dl.download(url, file, File(staging, file.name)) { done, total -> progress(InstallProgress.Downloading(file.name, done, total)) } }
+            }
+        } catch (e: PackInstallException) {
+            // Out of space: free what this install took (its staging and partial files), the installed version stays.
+            if (e.reason == Reason.NOT_ENOUGH_SPACE) {
+                staging.deleteRecursively()
+                m.phoneFiles.forEach { File(store.partialDir, "${it.sha256}.part").delete() }
+            }
+            throw e
         }
         progress(InstallProgress.Verifying)
         return parse { store.commit(m.id, m.version, f.bytes, f.sig) }
@@ -100,24 +110,30 @@ class PackInstaller(
         return null
     }
 
+    /** What staging still needs: files to download, and unchanged files to take from the current version. */
+    internal class StagePlan(val todo: List<PackFile>, private val reuse: Map<File, File>, val copies: Set<String>) {
+        fun link(store: PackStore) = reuse.forEach { (from, to) -> store.linkOrCopy(from, to) }
+    }
+
     /**
-     * Fills staging with what is already on the phone: files staged by an earlier, interrupted install (re-hashed)
-     * and unchanged files from the current version (linked). Returns the files still to download.
+     * Looks at what is already on the phone, without writing: files staged by an earlier, interrupted install
+     * (re-hashed; kept) and unchanged files of the current version (to link). [StagePlan.copies] are reused files that
+     * can't be hard-linked (another filesystem), so they need space like a download.
      */
-    internal suspend fun stage(m: Manifest, staging: File): List<PackFile> = withContext(Dispatchers.IO) {
-        m.phoneFiles.filter { file ->
+    internal suspend fun plan(m: Manifest, staging: File): StagePlan = withContext(Dispatchers.IO) {
+        val reuse = LinkedHashMap<File, File>()
+        val copies = HashSet<String>()
+        val todo = m.phoneFiles.filter { file ->
             currentCoroutineContext().ensureActive()
             val dest = File(staging, file.name)
-            when {
-                dest.isFile && dest.length() == file.installedBytes && sha256(dest) == file.installedSha256 -> false
-                else -> {
-                    dest.delete()
-                    val same = store.reusable(m.id, file)
-                    if (same != null) store.linkOrCopy(same, dest)
-                    same == null
-                }
-            }
+            if (dest.isFile && dest.length() == file.installedBytes && sha256(dest) == file.installedSha256) return@filter false
+            dest.delete()
+            val same = store.reusable(m.id, file) ?: return@filter true
+            reuse[same] = dest
+            if (!store.canLink(same, staging)) copies += file.name
+            false
         }
+        StagePlan(todo, reuse, copies)
     }
 
     internal fun verifyManifest(bytes: ByteArray, sig: ByteArray): Manifest {
@@ -140,7 +156,7 @@ class PackInstaller(
         block()
     } catch (e: PackDownloadException) {
         currentCoroutineContext().ensureActive()
-        throw PackInstallException(Reason.DOWNLOAD, e)
+        throw PackInstallException(if (e.kind == PackDownloadException.Kind.STORAGE) Reason.NOT_ENOUGH_SPACE else Reason.DOWNLOAD, e)
     }
 
     private inline fun <T> parse(block: () -> T): T = try {

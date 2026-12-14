@@ -55,6 +55,12 @@ class LocalStyleTest {
         refused("""{"version":8,"sources":{},"layers":[{"id":"x","type":"raster","source":"p","paint":{"raster-opacity":1},
             |"metadata":{"a":[{"url":"https://img.example/x.png"}]}}]}""".trimMargin())
 
+    @Test fun attributionExemptionIsOnlyTheSourceText() {
+        // A key named "attribution" elsewhere (a layer's metadata, an object) doesn't hide a URL from the check.
+        refused("""{"version":8,"sources":{},"layers":[{"id":"x","type":"background","metadata":{"attribution":"https://x.example/a.png"}}]}""")
+        refused("""{"version":8,"sources":{"p":{"type":"vector","url":"pmtiles://{tiles}","attribution":{"url":"https://x.example/t.json"}}},"layers":[]}""")
+    }
+
     @Test fun refusesOtherSchemes() =
         refused("""{"version":8,"sources":{"p":{"type":"vector","url":"mapbox://tiles"}},"layers":[]}""")
 

@@ -112,6 +112,38 @@ class PackInstallerTest {
         assertEquals(0, server.fileRequests().size)
     }
 
+    @Test fun diskFullDuringDownloadFreesPartialsAndStaging() {
+        val b = fx.pack()
+        server.publish(fx, listOf(b))
+        var written = 0L
+        val full = PackInstaller(store, { fx.verifier() }, { s ->
+            PackDownloader(packHttpClient(s), store.partialDir) { f, append ->
+                object : java.io.FileOutputStream(f, append) {
+                    override fun write(buf: ByteArray, off: Int, len: Int) {
+                        written += len
+                        if (written > 2_000) throw java.io.IOException("No space left on device")
+                        super.write(buf, off, len)
+                    }
+                }
+            }
+        }, { free }, seen)
+        reason(PackInstallException.Reason.NOT_ENOUGH_SPACE) { full.install(source, full.catalog(source).packs.single()) }
+        assertEquals(0, store.partialDir.listFiles().orEmpty().size)
+        assertTrue(File(tmp.root, "packs/georgia").listFiles().orEmpty().none { it.name.endsWith(".staging") })
+    }
+
+    @Test fun spaceIsCheckedBeforeAnythingIsStaged() = runBlocking {
+        val v1 = fx.pack(version = "2027-01-02")
+        server.publish(fx, listOf(v1))
+        val inst = installer()
+        inst.install(source, inst.catalog(source).packs.single())
+        store.confirm("georgia")
+        server.publish(fx, listOf(fx.pack(version = "2027-02-02", seeds = mapOf("search" to 1))), updated = "2027-02-02T05:00:00Z")
+        free = 10
+        reason(PackInstallException.Reason.NOT_ENOUGH_SPACE) { inst.install(source, inst.catalog(source).packs.single()) }
+        assertTrue(File(tmp.root, "packs/georgia").listFiles().orEmpty().none { it.name.endsWith(".staging") })
+    }
+
     @Test fun updateReusesUnchangedFiles() = runBlocking {
         val v1 = fx.pack(version = "2027-01-02")
         server.publish(fx, listOf(v1))

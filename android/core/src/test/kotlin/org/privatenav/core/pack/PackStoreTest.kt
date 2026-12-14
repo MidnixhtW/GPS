@@ -66,6 +66,40 @@ class PackStoreTest {
         assertFalse(File(tmp.root, "packs/georgia/2027-01-02").exists())
     }
 
+    @Test fun commitOverUnconfirmedKeepsTheConfirmedPrevious() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        s.confirm("georgia")
+        s.commit("georgia", "2027-02-02", stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2))), sig)
+        // Killed before the check: a third install lands on top of an unconfirmed version.
+        s.commit("georgia", "2027-03-02", stage(s, "2027-03-02", mapOf("tiles.pmtiles" to byteArrayOf(3))), sig)
+        assertEquals("2027-03-02", s.current("georgia")!!.version)
+        assertEquals("2027-01-02", s.previous("georgia")!!.version)
+        assertFalse("unconfirmed version not orphaned", File(tmp.root, "packs/georgia/2027-02-02").exists())
+        s.rollback("georgia")
+        assertEquals("2027-01-02", s.current("georgia")!!.version)
+    }
+
+    @Test fun unconfirmedListsCommittedButUncheckedPacks() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        assertEquals(listOf("2027-01-02"), s.unconfirmed().map { it.version }) // a first install, not checked yet
+        s.confirm("georgia")
+        assertTrue(s.unconfirmed().isEmpty())
+        s.commit("georgia", "2027-02-02", stage(s, "2027-02-02", mapOf("tiles.pmtiles" to byteArrayOf(2))), sig)
+        assertEquals(listOf("2027-02-02"), s.unconfirmed().map { it.version })
+        s.rollback("georgia")
+        assertTrue(s.unconfirmed().isEmpty())
+    }
+
+    @Test fun installedSkipsStrangeDirectories() {
+        val s = store()
+        s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)
+        File(tmp.root, "packs/Not A Pack").mkdirs()
+        assertEquals(listOf("georgia"), s.installed().map { it.id })
+        s.cleanStale()
+    }
+
     @Test fun rollbackRestoresPrevious() {
         val s = store()
         s.commit("georgia", "2027-01-02", stage(s, "2027-01-02", mapOf("tiles.pmtiles" to byteArrayOf(1))), sig)

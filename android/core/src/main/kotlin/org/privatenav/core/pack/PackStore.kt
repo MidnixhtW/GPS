@@ -48,8 +48,27 @@ interface FileOps {
 class PackStore(private val root: File, private val ops: FileOps = FileOps.Real, private val nowMs: () -> Long = System::currentTimeMillis) {
     val partialDir: File get() = File(root, ".partial")
 
-    fun installed(): List<InstalledPack> =
-        root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { current(it.name) }.sortedBy { it.id }
+    /** Installed packs; directories under the root that aren't pack ids are skipped. */
+    fun installed(): List<InstalledPack> = packIds().mapNotNull { current(it) }.sortedBy { it.id }
+
+    /**
+     * Packs committed but not yet checked and confirmed (or rolled back), for instance because the app was killed
+     * while "Checking the new map". The caller checks them again at start.
+     */
+    fun unconfirmed(): List<InstalledPack> =
+        packIds().filter { File(packDir(it), PREVIOUS).isFile || File(packDir(it), UNCHECKED).isFile }.mapNotNull { current(it) }.sortedBy { it.id }
+
+    fun isStaged(id: String, version: String): Boolean = File(packDir(id), "$version$STAGING").isDirectory
+
+    /** Whether [from] can be hard-linked into [dir] (same filesystem), so reusing it takes no space. */
+    fun canLink(from: File, dir: File): Boolean = try {
+        Files.getFileStore(from.toPath()) == Files.getFileStore(dir.apply { mkdirs() }.toPath())
+    } catch (_: IOException) {
+        false
+    }
+
+    private fun packIds(): List<String> =
+        root.listFiles().orEmpty().filter { it.isDirectory && ID.matches(it.name) }.map { it.name }
 
     fun current(id: String): InstalledPack? = load(id, pointer(id, CURRENT))
 
@@ -95,8 +114,14 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
             }
             if (target.exists()) target.deleteRecursively()
             move(staging, target)
-            if (old != null) writePointer(id, PREVIOUS, old) else File(packDir(id), PREVIOUS).delete()
+            // The version to fall back to: the one kept by an install that was never confirmed (the app was killed
+            // during its check) if there is one, else the version this replaces. The unconfirmed one is dropped.
+            val prev = pointer(id, PREVIOUS)?.takeIf { File(packDir(id), it).isDirectory }
+            val fallback = prev ?: old
+            if (fallback != null) writePointer(id, PREVIOUS, fallback) else File(packDir(id), PREVIOUS).delete()
+            ops.write(version.encodeToByteArray().inputStream(), File(packDir(id), UNCHECKED))
             writePointer(id, CURRENT, version)
+            if (prev != null && old != null && old != prev && old != version) File(packDir(id), old).deleteRecursively()
         } catch (e: Exception) {
             staging.deleteRecursively()
             if (pointer(id, CURRENT) != version) target.deleteRecursively()
@@ -108,6 +133,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
     /** The new version passed its checks: the previous one is deleted. */
     @Synchronized
     fun confirm(id: String) {
+        File(packDir(id), UNCHECKED).delete()
         val prev = pointer(id, PREVIOUS) ?: return
         File(packDir(id), PREVIOUS).delete()
         if (prev != pointer(id, CURRENT)) File(packDir(id), prev).deleteRecursively()
@@ -120,6 +146,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         val prev = pointer(id, PREVIOUS)
         if (prev != null && File(packDir(id), prev).isDirectory) writePointer(id, CURRENT, prev) else File(packDir(id), CURRENT).delete()
         File(packDir(id), PREVIOUS).delete()
+        File(packDir(id), UNCHECKED).delete()
         if (failed != null && failed != prev) File(packDir(id), failed).deleteRecursively()
     }
 
@@ -131,7 +158,7 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
     /** Removes *.staging, versions that are neither current nor previous, stray pointer temp files, and partials older than 7 days. */
     @Synchronized
     fun cleanStale() {
-        root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.forEach { dir ->
+        root.listFiles().orEmpty().filter { it.isDirectory && ID.matches(it.name) }.forEach { dir ->
             val keep = setOfNotNull(pointer(dir.name, CURRENT), pointer(dir.name, PREVIOUS))
             dir.listFiles().orEmpty().forEach { f ->
                 when {
@@ -196,6 +223,8 @@ class PackStore(private val root: File, private val ops: FileOps = FileOps.Real,
         private const val CURRENT = "current"
         private const val PREVIOUS = "previous"
         private const val STAGING = ".staging"
+        /** Present from commit until confirm or rollback. */
+        private const val UNCHECKED = "unchecked"
         private const val PARTIAL_MAX_AGE_MS = 7L * 24 * 3600 * 1000
         private val ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
         private val VERSION = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{1,4})?$")
