@@ -34,6 +34,20 @@ def load_or_make_build_info(cfg, data: Path) -> dict:
     return bi
 
 
+def stage_routing(cfg, data: Path) -> None:
+    """Routing graph, traffic file, build facts, segment index and tiles."""
+    from .routing import build_routing
+    from .segment_index import build_segments, write_csv, write_tiles
+
+    config = build_routing(data / "extract.osm.pbf", data)
+    bi = build_info(cfg.state, data / "extract.osm.pbf", datetime.now(UTC))
+    _write(data / "build.json", json.dumps(bi, indent=2) + "\n")
+    segments = build_segments(config)
+    write_csv(segments, data / "segments.csv", bi["version"])
+    tiles = write_tiles(segments, data / "www", bi["version"])
+    print(f"{len(segments)} road segments, {tiles} segment tiles, version {bi['version']}")
+
+
 def stage_finalize(cfg, data: Path) -> None:
     bi = load_or_make_build_info(cfg, data)
     coverage = coverage_geojson(parse_poly((data / "extract.poly").read_text()))
@@ -41,7 +55,7 @@ def stage_finalize(cfg, data: Path) -> None:
     _write(data / "bundle.env", caddy_env(cfg))
 
 
-STAGES = {"prepare": stage_prepare, "finalize": stage_finalize}
+STAGES = {"prepare": stage_prepare, "routing": stage_routing, "finalize": stage_finalize}
 
 
 def main(argv: list[str] | None = None) -> int:

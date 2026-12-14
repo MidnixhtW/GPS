@@ -1,5 +1,7 @@
 """Shared fixtures for the server bundle tests."""
 
+import os
+import sys
 from pathlib import Path
 
 import osmium
@@ -12,6 +14,9 @@ REPO = BUNDLE.parent
 HUB = REPO / "hub"
 
 OSM_TIMESTAMP = "2026-12-13T21:00:00Z"
+
+# pyvalhalla's command-line tools live next to this interpreter.
+os.environ["PATH"] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", "")
 
 
 @pytest.fixture(scope="session")
