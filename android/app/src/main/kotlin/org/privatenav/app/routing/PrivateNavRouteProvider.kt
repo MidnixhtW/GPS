@@ -17,7 +17,7 @@ import java.io.IOException
 
 class NoRouterException : IOException("no routing server")
 
-class RouteHttpException(val code: Int) : IOException("routing server answered $code")
+open class RouteHttpException(val code: Int, message: String = "routing server answered $code") : IOException(message)
 
 /**
  * Asks the user's server for routes (Valhalla `/route`). Options are read on every call, so reroutes always

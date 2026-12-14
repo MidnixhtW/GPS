@@ -1,0 +1,140 @@
+{
+ "code": "Ok",
+ "routes": [
+  {
+   "distance": 926.0,
+   "duration": 44.466,
+   "geometry": "_~|j_A~ew}_D?owH?owH",
+   "legs": [
+    {
+     "admins": [
+      {}
+     ],
+     "distance": 926.0,
+     "duration": 44.466,
+     "steps": [
+      {
+       "distance": 926.0,
+       "driving_side": "left",
+       "duration": 44.466,
+       "geometry": "_~|j_A~ew}_D?owH?owH",
+       "intersections": [
+        {
+         "admin_index": 0,
+         "bearings": [
+          90
+         ],
+         "duration": 22.224,
+         "entry": [
+          true
+         ],
+         "geometry_index": 0,
+         "location": [
+          -84.39,
+          33.75
+         ],
+         "out": 0,
+         "weight": 18.89
+        },
+        {
+         "admin_index": 0,
+         "bearings": [
+          0,
+          90,
+          270
+         ],
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "geometry_index": 1,
+         "in": 2,
+         "location": [
+          -84.385,
+          33.75
+         ],
+         "out": 1,
+         "turn_duration": 0.018,
+         "turn_weight": 1.0
+        }
+       ],
+       "maneuver": {
+        "bearing_after": 90,
+        "bearing_before": 0,
+        "instruction": "Drive east on South Ave.",
+        "location": [
+         -84.39,
+         33.75
+        ],
+        "type": "depart"
+       },
+       "mode": "driving",
+       "name": "South Ave",
+       "weight": 38.781
+      },
+      {
+       "distance": 0.0,
+       "driving_side": "left",
+       "duration": 0.0,
+       "geometry": "_~|j_A~tc}_D??",
+       "intersections": [
+        {
+         "admin_index": 0,
+         "bearings": [
+          270
+         ],
+         "entry": [
+          true
+         ],
+         "geometry_index": 2,
+         "in": 0,
+         "location": [
+          -84.38,
+          33.75
+         ]
+        }
+       ],
+       "maneuver": {
+        "bearing_after": 0,
+        "bearing_before": 90,
+        "instruction": "You have arrived at your destination.",
+        "location": [
+         -84.38,
+         33.75
+        ],
+        "type": "arrive"
+       },
+       "mode": "driving",
+       "name": "South Ave",
+       "weight": 0.0
+      }
+     ],
+     "summary": "South Ave",
+     "via_waypoints": [],
+     "weight": 38.781
+    }
+   ],
+   "weight": 38.781,
+   "weight_name": "auto"
+  }
+ ],
+ "waypoints": [
+  {
+   "distance": 0.0,
+   "location": [
+    -84.39,
+    33.75
+   ],
+   "name": "South Ave"
+  },
+  {
+   "distance": 0.0,
+   "location": [
+    -84.38,
+    33.75
+   ],
+   "name": "South Ave"
+  }
+ ]
+}
