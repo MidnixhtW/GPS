@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Owner step 5 of publishing a pack (spec §9): write the new catalog.json for a pack release.
 #
-#   update-catalog.sh <tag> [--catalog <path>] [--out <path>] [--app-snapshot]
+#   update-catalog.sh <tag> [--catalog <path>] [--out <path>] [--app-snapshot] [--force]
+# --force lets a pack step back to an older version (refused by default: the app's anti-rollback would refuse it).
 #
 # Reads manifest.json of release <tag> (pack-<id>-<version>, usually still a draft) with `gh release download`, and
 # the current catalog from --catalog or, by default, the `packs` release (none yet: a new catalog). Writes the new
@@ -13,14 +14,15 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 repo="$(dirname "$here")"
 GH="${GH:-gh}"
 
-[ $# -ge 1 ] || { echo "usage: update-catalog.sh <tag> [--catalog <path>] [--out <path>] [--app-snapshot]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: update-catalog.sh <tag> [--catalog <path>] [--out <path>] [--app-snapshot] [--force]" >&2; exit 2; }
 tag="$1"; shift
-catalog=""; out="catalog.json"; snapshot=0
+catalog=""; out="catalog.json"; snapshot=0; force=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --catalog) catalog="$2"; shift 2 ;;
         --out) out="$2"; shift 2 ;;
         --app-snapshot) snapshot=1; shift ;;
+        --force) force=(--force); shift ;;
         *) echo "unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -42,7 +44,7 @@ else
 fi
 id="$(python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["id"] + "-" + m["version"])' "$tmp/manifest.json")"
 [ "pack-$id" = "$tag" ] || { echo "update-catalog: $tag holds the manifest of pack-$id" >&2; exit 1; }
-PYTHONPATH="$repo/bundle/builder" python3 -m privatenav_setup.pack catalog-update ${args[@]+"${args[@]}"} \
+PYTHONPATH="$repo/bundle/builder" python3 -m privatenav_setup.pack catalog-update ${args[@]+"${args[@]}"} ${force[@]+"${force[@]}"} \
     --manifest "$tmp/manifest.json" --manifest-ref "../$tag/manifest.json" --out "$out"
 if [ "$snapshot" = 1 ]; then
     cp "$out" "$repo/android/app/src/main/assets/packs-catalog.json"

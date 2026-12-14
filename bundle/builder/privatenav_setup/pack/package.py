@@ -8,7 +8,7 @@ import json
 import shutil
 from pathlib import Path
 
-from ..generate import SOURCE_URL, VALHALLA_VERSION
+from ..generate import SOURCE_URL
 from .definitions import PackDef
 
 HERE = Path(__file__).resolve().parent
@@ -55,6 +55,14 @@ def asset_name(pack_id: str, name: str, gz: bool) -> str:
     return f"{pack_id}-{name.replace('/', '-')}" + (".gz" if gz else "")
 
 
+def _valhalla_version() -> str:
+    """The engine that built the routing tiles (pyvalhalla in this process), which the app's 3.9.x check trusts
+    (review M6). The pin is in bundle/tests/requirements.txt and generate.VALHALLA_VERSION."""
+    import valhalla
+
+    return valhalla.__version__
+
+
 def write_license(work: Path, pdef: PackDef, version: str, osm_timestamp: str, commit: str) -> Path:
     text = (HERE / "LICENSE-DATA.txt.in").read_text().format(
         name=pdef.name, id=pdef.id, version=version, osm_timestamp=osm_timestamp, commit=commit, repo=SOURCE_URL)
@@ -95,7 +103,7 @@ def package(work: Path, out: Path, pdef: PackDef, version: str, built_at: str, o
         files.append(f)
     manifest = {
         "format": 1, "id": pdef.id, "name": pdef.name, "version": version, "built_at": built_at,
-        "osm_timestamp": osm_timestamp, "pipeline_commit": commit, "valhalla_version": VALHALLA_VERSION,
+        "osm_timestamp": osm_timestamp, "pipeline_commit": commit, "valhalla_version": _valhalla_version(),
         "coverage": coverage, "routing_area": coverage,
         "features": {"camera_alerts": pdef.camera_alerts},
     }

@@ -10,7 +10,7 @@ publishes. Signing and publishing are the owner's steps, below.
 | `pack-key.sh sign <keydir> <file>` | Writes `<file>.sig`. |
 | `pack-key.sh verify <pub.json> <file>` | Checks `<file>.sig` (exit 0 good, 1 bad). |
 | `check-pack-release.sh <tag>` | Downloads a release's assets and re-hashes them against its manifest. |
-| `update-catalog.sh <tag> [--catalog <path>] [--out <path>] [--app-snapshot]` | Writes the new `catalog.json` for a pack release. |
+| `update-catalog.sh <tag> [--catalog <path>] [--out <path>] [--app-snapshot] [--force]` | Writes the new `catalog.json` for a pack release. Refuses an older pack version unless `--force`. |
 | `make-pnpack.sh <manifest-url> <out.pnpack>` | Builds a `.pnpack` file for offline transfer. |
 | `mirror-packs.sh <catalog-url> <dest-dir>` | Copies a catalog and all its packs to a folder, checking every hash. |
 | `pack_files.py` | Helper the scripts call (Python standard library only). |

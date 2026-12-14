@@ -156,3 +156,49 @@ def test_license_file_present(manifest, fixture_pack):
     assert "© OpenStreetMap contributors" in text and "Open Database License" in text
     assert "2026-12-13T20:00:00Z" in text
     assert "Built from OpenStreetMap data with the Private Nav pipeline, commit 0123456789abcdef0123456789abcdef01234567: https://github.com/MidnixhtW/GPS" in text
+
+
+def _catalog_with(version: str, updated: str = "2026-01-01T00:00:00Z") -> dict:
+    return {"format": 1, "updated": updated, "packs": [
+        {"id": "fixture", "name": "Fixture", "version": version, "manifest": "../old/manifest.json",
+         "download_bytes": 1, "disk_bytes": 1, "bbox": [0, 0, 1, 1]}]}
+
+
+def test_catalog_refuses_older_pack(manifest):
+    """Review M7: the app's anti-rollback would refuse a catalog that steps a pack back; refuse it here first."""
+    with pytest.raises(ValueError, match="older"):
+        update_catalog(_catalog_with("2027-01-01"), manifest, "m.json", "2027-02-01T00:00:00Z")
+    with pytest.raises(ValueError, match="older"):
+        update_catalog(_catalog_with("2026-12-14-2"), manifest, "m.json", "2027-02-01T00:00:00Z")
+    forced = update_catalog(_catalog_with("2027-01-01"), manifest, "m.json", "2027-02-01T00:00:00Z", force=True)
+    assert forced["packs"][0]["version"] == "2026-12-14"
+    # A same-day rebuild (-2) is newer than the plain date.
+    assert update_catalog(_catalog_with("2026-12-13"), manifest, "m.json", "2027-02-01T00:00:00Z")
+
+
+def test_catalog_refuses_updated_not_later(manifest):
+    with pytest.raises(ValueError, match="updated"):
+        update_catalog(_catalog_with("2026-01-01", "2027-02-01T00:00:00Z"), manifest, "m.json", "2027-02-01T00:00:00Z")
+    assert update_catalog(_catalog_with("2026-01-01", "2027-02-01T00:00:00Z"), manifest, "m.json",
+                          "2027-02-01T00:00:00Z", force=True)
+
+
+def test_catalog_bbox_never_shrinks(manifest):
+    w, s, e, n = update_catalog(None, manifest, "m.json", "2026-12-14T05:00:00Z")["packs"][0]["bbox"]
+    from privatenav_setup.pack.catalog import _bbox
+
+    tw, ts, te, tn = _bbox(manifest["coverage"])
+    assert w <= tw and s <= ts and e >= te and n >= tn
+    assert all(abs(a - b) < 0.0001 for a, b in zip((w, s, e, n), (tw, ts, te, tn)))
+    assert all(round(v, 4) == v for v in (w, s, e, n))
+    # Values that rounding to nearest would move inward.
+    m = {**manifest, "coverage": {"type": "Polygon", "coordinates": [[[-84.41234, 33.73114], [-84.35116, 33.73114],
+                                                                      [-84.35116, 33.78886], [-84.41234, 33.73114]]]}}
+    assert update_catalog(None, m, "m.json", "2026-12-14T05:00:00Z")["packs"][0]["bbox"] == [-84.4124, 33.7311, -84.3511, 33.7889]
+
+
+def test_manifest_valhalla_version_is_the_builder(manifest):
+    """Review M6: the label the app's 3.9.x check trusts is the engine that built the tiles, not a constant."""
+    import valhalla
+
+    assert manifest["valhalla_version"] == valhalla.__version__
