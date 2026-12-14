@@ -109,7 +109,9 @@ impl ReportStore {
             );
             CREATE INDEX IF NOT EXISTS reports_tile ON reports (tile_x, tile_y);",
         )?;
-        Ok(ReportStore { conn: Mutex::new(conn) })
+        Ok(ReportStore {
+            conn: Mutex::new(conn),
+        })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -228,7 +230,9 @@ impl ReportStore {
     /// Delete expired user reports; returns how many were removed.
     pub fn purge_expired(&self, now: i64) -> rusqlite::Result<usize> {
         let conn = self.lock();
-        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM reports WHERE source = 'user'"))?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM reports WHERE source = 'user'"
+        ))?;
         let expired: Vec<String> = stmt
             .query_map([], row_to_report)?
             .collect::<rusqlite::Result<Vec<_>>>()?
@@ -244,7 +248,11 @@ impl ReportStore {
     }
 
     /// Atomically replace all rows of one official feed.
-    pub fn replace_official(&self, feed: &str, incidents: &[OfficialIncident]) -> rusqlite::Result<()> {
+    pub fn replace_official(
+        &self,
+        feed: &str,
+        incidents: &[OfficialIncident],
+    ) -> rusqlite::Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let source = source_to_db(&Source::Official(feed.to_string()));
@@ -293,10 +301,14 @@ mod tests {
     #[test]
     fn second_nearby_report_merges_and_corroborates() {
         let s = store();
-        let a = s.submit(ReportType::Crash, 40.71280, -74.00600, 100).unwrap();
+        let a = s
+            .submit(ReportType::Crash, 40.71280, -74.00600, 100)
+            .unwrap();
         let t = tile_for(40.7128, -74.006, 12);
         assert!(s.in_tile(t, 100).unwrap().is_empty());
-        let b = s.submit(ReportType::Crash, 40.71300, -74.00600, 105).unwrap();
+        let b = s
+            .submit(ReportType::Crash, 40.71300, -74.00600, 105)
+            .unwrap();
         assert_eq!(a, b);
         assert_eq!(s.in_tile(t, 105).unwrap().len(), 1);
     }
@@ -328,12 +340,24 @@ mod tests {
         let t = tile_for(40.7128, -74.006, 12);
         let id = s.submit(ReportType::Hazard, 40.7128, -74.006, 100).unwrap();
         s.submit(ReportType::Hazard, 40.7128, -74.006, 101).unwrap(); // still_votes = 1
-        assert!(matches!(s.vote(id, false, 102).unwrap(), VoteOutcome::Recorded));
-        assert!(matches!(s.vote(id, false, 102).unwrap(), VoteOutcome::Recorded));
+        assert!(matches!(
+            s.vote(id, false, 102).unwrap(),
+            VoteOutcome::Recorded
+        ));
+        assert!(matches!(
+            s.vote(id, false, 102).unwrap(),
+            VoteOutcome::Recorded
+        ));
         assert_eq!(s.in_tile(t, 102).unwrap().len(), 1);
-        assert!(matches!(s.vote(id, false, 102).unwrap(), VoteOutcome::Recorded));
+        assert!(matches!(
+            s.vote(id, false, 102).unwrap(),
+            VoteOutcome::Recorded
+        ));
         assert!(s.in_tile(t, 102).unwrap().is_empty());
-        assert!(matches!(s.vote(id, true, 103).unwrap(), VoteOutcome::NotFound));
+        assert!(matches!(
+            s.vote(id, true, 103).unwrap(),
+            VoteOutcome::NotFound
+        ));
     }
 
     #[test]
@@ -341,7 +365,10 @@ mod tests {
         let s = store();
         let t = tile_for(40.7128, -74.006, 12);
         let id = s.submit(ReportType::Hazard, 40.7128, -74.006, 100).unwrap();
-        assert!(matches!(s.vote(id, true, 105).unwrap(), VoteOutcome::Recorded));
+        assert!(matches!(
+            s.vote(id, true, 105).unwrap(),
+            VoteOutcome::Recorded
+        ));
         let r = &s.in_tile(t, 105).unwrap()[0];
         assert_eq!((r.still_votes, r.last_confirmed_minute), (1, 105));
     }
@@ -349,7 +376,10 @@ mod tests {
     #[test]
     fn unknown_id_vote_is_not_found() {
         let s = store();
-        assert!(matches!(s.vote(Uuid::new_v4(), true, 0).unwrap(), VoteOutcome::NotFound));
+        assert!(matches!(
+            s.vote(Uuid::new_v4(), true, 0).unwrap(),
+            VoteOutcome::NotFound
+        ));
     }
 
     #[test]
@@ -360,7 +390,10 @@ mod tests {
         s.submit(ReportType::Crash, 40.7128, -74.006, 0).unwrap();
         assert_eq!(s.in_tile(t, 120).unwrap().len(), 1);
         assert!(s.in_tile(t, 121).unwrap().is_empty());
-        assert!(matches!(s.vote(id, true, 121).unwrap(), VoteOutcome::NotFound));
+        assert!(matches!(
+            s.vote(id, true, 121).unwrap(),
+            VoteOutcome::NotFound
+        ));
         assert_eq!(s.purge_expired(121).unwrap(), 1);
         assert_eq!(s.purge_expired(121).unwrap(), 0);
     }
@@ -377,7 +410,17 @@ mod tests {
         s.submit(ReportType::Crash, 40.7128, raw_lon, 100).unwrap();
         s.submit(ReportType::Crash, 40.7128, raw_lon, 101).unwrap();
         assert_eq!(s.in_tile(stored, 101).unwrap().len(), 1);
-        assert!(s.in_tile(Tile { z: 12, x: 1205, y: stored.y }, 101).unwrap().is_empty());
+        assert!(s
+            .in_tile(
+                Tile {
+                    z: 12,
+                    x: 1205,
+                    y: stored.y
+                },
+                101
+            )
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -400,22 +443,34 @@ mod tests {
     fn votes_do_not_change_official_rows() {
         let s = store();
         let t = tile_for(40.7128, -74.006, 12);
-        let inc = OfficialIncident { kind: ReportType::Closed, lat: 40.7128, lon: -74.006 };
+        let inc = OfficialIncident {
+            kind: ReportType::Closed,
+            lat: 40.7128,
+            lon: -74.006,
+        };
         s.replace_official("wzdx", &[inc]).unwrap();
         let before = s.in_tile(t, 100).unwrap();
         let id = before[0].id;
         for _ in 0..5 {
-            assert!(matches!(s.vote(id, false, 100).unwrap(), VoteOutcome::Recorded));
+            assert!(matches!(
+                s.vote(id, false, 100).unwrap(),
+                VoteOutcome::Recorded
+            ));
         }
-        assert!(matches!(s.vote(id, true, 100).unwrap(), VoteOutcome::Recorded));
+        assert!(matches!(
+            s.vote(id, true, 100).unwrap(),
+            VoteOutcome::Recorded
+        ));
         assert_eq!(s.in_tile(t, 100).unwrap(), before);
     }
 
     #[test]
     fn coords_are_rounded_on_store() {
         let s = store();
-        s.submit(ReportType::Crash, 40.712849, -74.006049, 100).unwrap();
-        s.submit(ReportType::Crash, 40.712849, -74.006049, 101).unwrap();
+        s.submit(ReportType::Crash, 40.712849, -74.006049, 100)
+            .unwrap();
+        s.submit(ReportType::Crash, 40.712849, -74.006049, 101)
+            .unwrap();
         let r = &s.in_tile(tile_for(40.7128, -74.006, 12), 101).unwrap()[0];
         assert_eq!((r.lat, r.lon), (40.7128, -74.006));
     }
@@ -433,11 +488,18 @@ mod tests {
     fn replace_official_swaps_feed_rows() {
         let s = store();
         let t = tile_for(40.7128, -74.006, 12);
-        let inc = |lat| OfficialIncident { kind: ReportType::Construction, lat, lon: -74.006 };
-        s.replace_official("wzdx", &[inc(40.7128), inc(40.7129)]).unwrap();
+        let inc = |lat| OfficialIncident {
+            kind: ReportType::Construction,
+            lat,
+            lon: -74.006,
+        };
+        s.replace_official("wzdx", &[inc(40.7128), inc(40.7129)])
+            .unwrap();
         let rows = s.in_tile(t, 100_000).unwrap();
         assert_eq!(rows.len(), 2);
-        assert!(rows.iter().all(|r| r.source == Source::Official("wzdx".into()) && r.corroborated));
+        assert!(rows
+            .iter()
+            .all(|r| r.source == Source::Official("wzdx".into()) && r.corroborated));
         s.replace_official("other", &[inc(40.7130)]).unwrap();
         s.replace_official("wzdx", &[inc(40.7128)]).unwrap();
         assert_eq!(s.in_tile(t, 100_000).unwrap().len(), 2); // 1 wzdx + 1 other

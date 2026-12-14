@@ -48,11 +48,50 @@ mod tests {
         }
     }
 
-    #[test] fn ttl_by_type() { assert_eq!(ttl_minutes(ReportType::Crash), 120); assert_eq!(ttl_minutes(ReportType::Closed), 240); assert_eq!(ttl_minutes(ReportType::Construction), 240); }
-    #[test] fn expiry_counts_from_last_confirmation() { let x = r(ReportType::Police, 0, 100); assert!(!is_expired(&x, 220)); assert!(is_expired(&x, 221)); }
-    #[test] fn official_never_expires_by_ttl() { let mut x = r(ReportType::Crash, 0, 0); x.source = Source::Official("wzdx".into()); assert!(!is_expired(&x, 10_000)); }
-    #[test] fn gone_needs_two_more_than_still() { let mut x = r(ReportType::Hazard, 0, 0); x.still_votes = 1; x.gone_votes = 2; assert!(!is_removed(&x)); x.gone_votes = 3; assert!(is_removed(&x)); }
-    #[test] fn uncorroborated_user_report_hidden() { let x = r(ReportType::Crash, 0, 0); assert!(!is_visible(&x)); }
-    #[test] fn corroboration_window_is_10_minutes() { let x = r(ReportType::Crash, 100, 100); assert!(corroborates(&x, 110)); assert!(!corroborates(&x, 111)); }
-    #[test] fn report_type_wire_names() { assert_eq!(serde_json::to_string(&ReportType::Stalled).unwrap(), "\"stalled\""); assert!(ReportType::from_str("tornado").is_none()); }
+    #[test]
+    fn ttl_by_type() {
+        assert_eq!(ttl_minutes(ReportType::Crash), 120);
+        assert_eq!(ttl_minutes(ReportType::Closed), 240);
+        assert_eq!(ttl_minutes(ReportType::Construction), 240);
+    }
+    #[test]
+    fn expiry_counts_from_last_confirmation() {
+        let x = r(ReportType::Police, 0, 100);
+        assert!(!is_expired(&x, 220));
+        assert!(is_expired(&x, 221));
+    }
+    #[test]
+    fn official_never_expires_by_ttl() {
+        let mut x = r(ReportType::Crash, 0, 0);
+        x.source = Source::Official("wzdx".into());
+        assert!(!is_expired(&x, 10_000));
+    }
+    #[test]
+    fn gone_needs_two_more_than_still() {
+        let mut x = r(ReportType::Hazard, 0, 0);
+        x.still_votes = 1;
+        x.gone_votes = 2;
+        assert!(!is_removed(&x));
+        x.gone_votes = 3;
+        assert!(is_removed(&x));
+    }
+    #[test]
+    fn uncorroborated_user_report_hidden() {
+        let x = r(ReportType::Crash, 0, 0);
+        assert!(!is_visible(&x));
+    }
+    #[test]
+    fn corroboration_window_is_10_minutes() {
+        let x = r(ReportType::Crash, 100, 100);
+        assert!(corroborates(&x, 110));
+        assert!(!corroborates(&x, 111));
+    }
+    #[test]
+    fn report_type_wire_names() {
+        assert_eq!(
+            serde_json::to_string(&ReportType::Stalled).unwrap(),
+            "\"stalled\""
+        );
+        assert!(ReportType::from_str("tornado").is_none());
+    }
 }

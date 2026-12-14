@@ -92,7 +92,10 @@ mod tests {
 
     #[test]
     fn parses_only_z12() {
-        assert_eq!(parse_tile12("12/1205/1539").map(|t| (t.x, t.y)), Some((1205, 1539)));
+        assert_eq!(
+            parse_tile12("12/1205/1539").map(|t| (t.x, t.y)),
+            Some((1205, 1539))
+        );
         for bad in ["13/1/1", "12/4096/0", "12/1", "abc", "12/-1/2"] {
             assert!(parse_tile12(bad).is_none(), "{bad}");
         }

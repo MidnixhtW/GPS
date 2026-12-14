@@ -1,4 +1,5 @@
 use axum::body::Body;
+use axum::extract::connect_info::MockConnectInfo;
 use axum::http::Request;
 use axum::response::Response;
 use axum::Router;
@@ -8,9 +9,11 @@ use hub::config::{self, Config, Services};
 use hub::ratelimit::RateLimiter;
 use hub::reports::store::ReportStore;
 use hub::speeds::SpeedAggregator;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 fn sample_config() -> Config {
     Config {
@@ -32,24 +35,33 @@ fn sample_config() -> Config {
 }
 
 pub fn test_app() -> (Router, Arc<FixedClock>) {
+    test_app_with(sample_config())
+}
+
+pub fn test_app_with(config: Config) -> (Router, Arc<FixedClock>) {
     let clock = Arc::new(FixedClock::new(1_000_000));
     let state = AppState {
-        config: Arc::new(sample_config()),
+        config: Arc::new(config),
         reports: Arc::new(ReportStore::open(":memory:").unwrap()),
         speeds: Arc::new(SpeedAggregator::default()),
         limiter: Arc::new(RateLimiter::new()),
         clock: clock.clone(),
     };
-    (hub::build_app(state), clock)
+    let peer: SocketAddr = "203.0.113.7:4000".parse().unwrap();
+    (hub::build_app(state).layer(MockConnectInfo(peer)), clock)
 }
 
 pub async fn body_json(res: Response) -> serde_json::Value {
-    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
 fn info_request() -> Request<Body> {
-    Request::get("/.well-known/private-nav").body(Body::empty()).unwrap()
+    Request::get("/.well-known/private-nav")
+        .body(Body::empty())
+        .unwrap()
 }
 
 #[tokio::test]
@@ -71,7 +83,19 @@ async fn info_describes_server() {
 #[tokio::test]
 async fn responses_set_no_cookies() {
     let (app, _) = test_app();
-    let res = app.oneshot(info_request()).await.unwrap();
+    let res = app.clone().oneshot(info_request()).await.unwrap();
+    assert!(res.headers().get("set-cookie").is_none());
+    let res = send(
+        &app,
+        "POST",
+        "/v1/reports",
+        r#"{"type":"crash","lat":40.7,"lon":-74.0}"#,
+    )
+    .await;
+    assert_eq!(res.status(), 201);
+    assert!(res.headers().get("set-cookie").is_none());
+    let res = send(&app, "POST", "/v1/reports", r#"{"type":"nope"}"#).await;
+    assert_eq!(res.status(), 400);
     assert!(res.headers().get("set-cookie").is_none());
 }
 
@@ -104,4 +128,315 @@ search = "c"
     let r = config::load(&path);
     let _ = std::fs::remove_file(&path);
     assert!(r.is_err());
+}
+
+async fn send(app: &Router, method: &str, uri: &str, body: &str) -> Response {
+    send_with(app, method, uri, body, &[]).await
+}
+
+async fn send_with(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    body: &str,
+    headers: &[(&str, &str)],
+) -> Response {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json");
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    app.clone()
+        .oneshot(req.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn post(app: &Router, uri: &str, body: &str) -> Response {
+    send(app, "POST", uri, body).await
+}
+
+async fn get(app: &Router, uri: &str) -> Response {
+    send(app, "GET", uri, "").await
+}
+
+fn report_body(kind: &str, lat: f64, lon: f64) -> String {
+    format!(r#"{{"type":"{kind}","lat":{lat},"lon":{lon}}}"#)
+}
+
+#[tokio::test]
+async fn report_then_corroborate_then_list() {
+    let (app, clock) = test_app();
+    clock.set(100);
+    let res = post(
+        &app,
+        "/v1/reports",
+        &report_body("crash", 40.7128, -74.0060),
+    )
+    .await;
+    assert_eq!(res.status(), 201);
+    let id1 = body_json(res).await["id"].as_str().unwrap().to_string();
+    // Uncorroborated: not yet visible.
+    let res = get(&app, "/v1/reports?tile=12/1205/1540").await;
+    assert_eq!(body_json(res).await.as_array().unwrap().len(), 0);
+
+    clock.set(103);
+    // ~22 m north.
+    let res = post(
+        &app,
+        "/v1/reports",
+        &report_body("crash", 40.7130, -74.0060),
+    )
+    .await;
+    assert_eq!(res.status(), 201);
+    let id2 = body_json(res).await["id"].as_str().unwrap().to_string();
+    assert_eq!(id1, id2);
+
+    let res = get(&app, "/v1/reports?tile=12/1205/1540").await;
+    assert_eq!(res.status(), 200);
+    let v = body_json(res).await;
+    let items = v.as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["id"], id1.as_str());
+    assert_eq!(items[0]["type"], "crash");
+    assert_eq!(items[0]["source"], "user");
+    assert_eq!(items[0]["created_minute"], 100);
+    assert_eq!(items[0]["last_confirmed_minute"], 103);
+    assert!(items[0]["lat"].is_f64() && items[0]["lon"].is_f64());
+}
+
+#[tokio::test]
+async fn bad_coordinates_rejected() {
+    let (app, _) = test_app();
+    for body in [
+        r#"{"type":"crash","lat":91,"lon":0}"#,
+        r#"{"type":"crash","lat":0,"lon":-181}"#,
+        r#"{"type":"crash","lat":"NaN","lon":0}"#,
+        r#"{"type":"crash","lat":1e999,"lon":0}"#,
+        r#"{"type":"crash","lat":0}"#,
+        "not json",
+    ] {
+        let res = post(&app, "/v1/reports", body).await;
+        assert_eq!(res.status(), 400, "{body}");
+        assert!(body_json(res).await["error"].is_string());
+    }
+}
+
+#[tokio::test]
+async fn unknown_type_rejected() {
+    let (app, _) = test_app();
+    assert_eq!(
+        post(&app, "/v1/reports", r#"{"type":"tornado","lat":1,"lon":1}"#)
+            .await
+            .status(),
+        400
+    );
+}
+
+#[tokio::test]
+async fn bad_tiles_rejected() {
+    let (app, _) = test_app();
+    for q in ["13/1/1", "12/4096/1", "12/1/4096", "abc", ""] {
+        assert_eq!(
+            get(&app, &format!("/v1/reports?tile={q}")).await.status(),
+            400,
+            "{q}"
+        );
+    }
+    assert_eq!(get(&app, "/v1/reports").await.status(), 400);
+}
+
+#[tokio::test]
+async fn vote_on_unknown_is_404() {
+    let (app, _) = test_app();
+    let uri = format!("/v1/reports/{}/vote", Uuid::new_v4());
+    assert_eq!(
+        post(&app, &uri, r#"{"still_there":true}"#).await.status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn vote_with_bad_uuid_or_body_is_400() {
+    let (app, _) = test_app();
+    assert_eq!(
+        post(
+            &app,
+            "/v1/reports/not-a-uuid/vote",
+            r#"{"still_there":true}"#
+        )
+        .await
+        .status(),
+        400
+    );
+    let uri = format!("/v1/reports/{}/vote", Uuid::new_v4());
+    assert_eq!(
+        post(&app, &uri, r#"{"still_there":"yes"}"#).await.status(),
+        400
+    );
+}
+
+#[tokio::test]
+async fn vote_on_live_report_is_204_and_gone_votes_remove_it() {
+    let (app, clock) = test_app();
+    clock.set(10);
+    let body = report_body("hazard", 40.71, -74.0);
+    post(&app, "/v1/reports", &body).await;
+    let id = body_json(post(&app, "/v1/reports", &body).await).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let uri = format!("/v1/reports/{id}/vote");
+    // The second submit counted as a confirmation (still_votes = 1), so removal
+    // needs gone_votes >= 3.
+    for _ in 0..3 {
+        assert_eq!(
+            post(&app, &uri, r#"{"still_there":false}"#).await.status(),
+            204
+        );
+    }
+    assert_eq!(
+        post(&app, &uri, r#"{"still_there":true}"#).await.status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn vote_on_expired_is_404() {
+    let (app, clock) = test_app();
+    clock.set(0);
+    let body = report_body("crash", 40.7128, -74.0060);
+    post(&app, "/v1/reports", &body).await;
+    let id = body_json(post(&app, "/v1/reports", &body).await).await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    clock.set(500);
+    let uri = format!("/v1/reports/{id}/vote");
+    assert_eq!(
+        post(&app, &uri, r#"{"still_there":true}"#).await.status(),
+        404
+    );
+}
+
+async fn eleven_reports(app: &Router, headers: &[&[(&str, &str)]]) -> Vec<u16> {
+    let mut out = vec![];
+    for (i, h) in headers.iter().enumerate() {
+        let body = report_body("crash", 10.0 + i as f64, 20.0);
+        out.push(
+            send_with(app, "POST", "/v1/reports", &body, h)
+                .await
+                .status()
+                .as_u16(),
+        );
+    }
+    out
+}
+
+#[tokio::test]
+async fn eleventh_report_is_429() {
+    let (app, _) = test_app();
+    let none: &[(&str, &str)] = &[];
+    let codes = eleven_reports(&app, &[none; 11]).await;
+    assert!(codes[..10].iter().all(|c| *c == 201), "{codes:?}");
+    assert_eq!(codes[10], 429);
+}
+
+#[tokio::test]
+async fn forwarded_for_ignored_unless_trusted() {
+    let (app, _) = test_app();
+    let hs: Vec<[(&str, &str); 1]> = (0..11)
+        .map(|i| {
+            [(
+                "x-forwarded-for",
+                if i % 2 == 0 {
+                    "198.51.100.1"
+                } else {
+                    "198.51.100.2"
+                },
+            )]
+        })
+        .collect();
+    let refs: Vec<&[(&str, &str)]> = hs.iter().map(|h| &h[..]).collect();
+    assert_eq!(*eleven_reports(&app, &refs).await.last().unwrap(), 429);
+}
+
+#[tokio::test]
+async fn forwarded_for_last_entry_used_when_trusted() {
+    let mut cfg = sample_config();
+    cfg.trust_proxy = true;
+    let (app, _) = test_app_with(cfg);
+    // Client-supplied first entries vary; the proxy-appended last entry is constant.
+    let hs: Vec<[(&str, String); 1]> = (0..11)
+        .map(|i| [("x-forwarded-for", format!("10.0.0.{i}, 198.51.100.9"))])
+        .collect();
+    let hs: Vec<Vec<(&str, &str)>> = hs.iter().map(|h| vec![(h[0].0, h[0].1.as_str())]).collect();
+    let refs: Vec<&[(&str, &str)]> = hs.iter().map(|h| &h[..]).collect();
+    assert_eq!(*eleven_reports(&app, &refs).await.last().unwrap(), 429);
+    // A different last entry is a different client; garbage falls back to the socket address.
+    let res = send_with(
+        &app,
+        "POST",
+        "/v1/reports",
+        &report_body("crash", 50.0, 20.0),
+        &[("x-forwarded-for", "198.51.100.10")],
+    )
+    .await;
+    assert_eq!(res.status(), 201);
+    let res = send_with(
+        &app,
+        "POST",
+        "/v1/reports",
+        &report_body("crash", 51.0, 20.0),
+        &[("x-forwarded-for", "garbage")],
+    )
+    .await;
+    assert_eq!(res.status(), 201);
+}
+
+#[tokio::test]
+async fn speeds_accept_single_item_only() {
+    let (app, _) = test_app();
+    assert_eq!(
+        post(
+            &app,
+            "/v1/speeds",
+            r#"{"way_id":5,"index":0,"speed_kmh":42}"#
+        )
+        .await
+        .status(),
+        204
+    );
+    assert_eq!(
+        post(
+            &app,
+            "/v1/speeds",
+            r#"[{"way_id":5,"index":0,"speed_kmh":42}]"#
+        )
+        .await
+        .status(),
+        400
+    );
+    assert_eq!(
+        post(
+            &app,
+            "/v1/speeds",
+            r#"{"way_id":5,"index":0,"speed_kmh":250}"#
+        )
+        .await
+        .status(),
+        400
+    );
+    assert_eq!(
+        post(
+            &app,
+            "/v1/speeds",
+            r#"{"way_id":5,"index":0,"speed_kmh":-1}"#
+        )
+        .await
+        .status(),
+        400
+    );
 }

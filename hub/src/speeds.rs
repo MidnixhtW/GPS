@@ -90,7 +90,10 @@ impl SpeedAggregator {
 mod tests {
     use super::*;
 
-    const S: SegmentId = SegmentId { way_id: 1, index: 0 };
+    const S: SegmentId = SegmentId {
+        way_id: 1,
+        index: 0,
+    };
 
     #[test]
     fn needs_three_reports() {
