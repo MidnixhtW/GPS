@@ -1,6 +1,9 @@
 //! Segment index: maps the `(way_id, index)` segments phones report speeds on
 //! to Valhalla directed edges, their road class and their zoom-12 tile.
 
+pub mod file;
+pub mod writer;
+
 use crate::speeds::SegmentId;
 use anyhow::{bail, Context};
 use std::collections::HashMap;
