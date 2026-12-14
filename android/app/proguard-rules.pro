@@ -29,3 +29,9 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Pack signatures (core/pack/SignatureVerifier): BouncyCastle's lightweight Ed25519. Kept whole so R8 can't strip
+# a code path only a real signature reaches; `-dontwarn org.bouncycastle.**` above stays for the JCA parts we don't use.
+-keep class org.bouncycastle.math.ec.rfc8032.** { *; }
+-keep class org.bouncycastle.crypto.signers.Ed25519Signer { *; }
+-keep class org.bouncycastle.crypto.params.Ed25519PublicKeyParameters { *; }

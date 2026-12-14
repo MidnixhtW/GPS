@@ -18,6 +18,8 @@ dependencies {
     api(libs.serialization.json)
     api(libs.coroutines.core)
     api(libs.okhttp)
+    // Ed25519 pack signatures, lightweight API only (no JCA provider is installed).
+    implementation(libs.bcprov)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver3)
     testImplementation(libs.coroutines.test)
