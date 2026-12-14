@@ -104,6 +104,19 @@ class PackManagerTest {
         assertEquals(listOf("georgia"), manager.availablePacks().map { it.id })
     }
 
+    @Test fun downloadRefusesWhenTheSourceChangedSinceTheSheet() = runBlocking {
+        accept()
+        val shown = manager.source()
+        settingsStore.update { it.copy(packSourceUrl = server.catalogUrl.replace("/packs/", "/mirror/")) }
+        withTimeout(5_000) { settings.first { it.packSourceUrl!!.contains("/mirror/") } }
+        accept()
+        try {
+            manager.download(fx.pack().entry, overMobileData = true, shown = shown); fail()
+        } catch (_: PackManager.DisclosureNeeded) {
+        }
+        assertTrue(WorkManager.getInstance(context).getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().isEmpty())
+    }
+
     @Test fun downloadThenRegistryHasPack() = runBlocking {
         server.publish(fx, listOf(fx.pack()))
         accept()

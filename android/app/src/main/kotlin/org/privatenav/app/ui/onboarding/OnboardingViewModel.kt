@@ -43,7 +43,7 @@ class OnboardingViewModel(private val graph: AppGraph, private val router: AppRo
     val sheet: StateFlow<DisclosureUi?> = combine(sheetEntry, graph.settings) { e, _ ->
         e?.let {
             val src = graph.packManager.source()
-            DisclosureUi(src.label, src.kind == PackSource.Kind.GITHUB, it)
+            DisclosureUi(src.label, src.kind == PackSource.Kind.GITHUB, it, src)
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -114,8 +114,10 @@ class OnboardingViewModel(private val graph: AppGraph, private val router: AppRo
         viewModelScope.launch {
             val manager = graph.packManager
             try {
-                manager.acceptDisclosure(manager.source())
-                manager.download(entry, overMobileData, fromSnapshot = true)
+                // The source the sheet named; if the setting changed since, download refuses and the sheet stays.
+                val shown = sheet.value?.source ?: manager.source()
+                manager.acceptDisclosure(shown)
+                manager.download(entry, overMobileData, fromSnapshot = true, shown = shown)
                 sheetEntry.value = null
                 router.go(Screen.AllowLocation)
             } catch (_: PackManager.DisclosureNeeded) {

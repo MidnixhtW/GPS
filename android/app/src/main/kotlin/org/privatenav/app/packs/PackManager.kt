@@ -190,11 +190,18 @@ class PackManager(
      * Queues the download as unique work "pack-<id>"; Wi-Fi only unless the user allowed mobile data for it. The work
      * is bound to the current source, whose sheet must have been accepted (else [DisclosureNeeded], nothing queued).
      * [fromSnapshot]: [entry] comes from the snapshot bundled with the app (first run, spec §15.1), so the worker reads
-     * the source's live signed catalog first and installs the version it lists for that pack.
+     * the source's live signed catalog first and installs the version it lists for that pack. [shown]: the source the
+     * user's sheet named; when the current source is another one, nothing is queued ([DisclosureNeeded]).
      */
-    fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false, fromSnapshot: Boolean = false) {
+    fun download(
+        entry: CatalogEntry,
+        overMobileData: Boolean,
+        allowOlder: Boolean = false,
+        fromSnapshot: Boolean = false,
+        shown: PackSource? = null,
+    ) {
         val src = source()
-        if (needsDisclosure(src)) throw DisclosureNeeded(src)
+        if (needsDisclosure(src) || (shown != null && shown != src)) throw DisclosureNeeded(src)
         entries[entry.id] = entry
         mobile[entry.id] = overMobileData
         val network = if (settings.value.wifiOnly && !overMobileData) NetworkType.UNMETERED else NetworkType.CONNECTED

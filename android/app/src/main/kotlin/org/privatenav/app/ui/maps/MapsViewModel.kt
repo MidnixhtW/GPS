@@ -26,8 +26,11 @@ import java.io.File
 import java.io.IOException
 import java.util.Base64
 
-/** The disclosure sheet: who will see the download, and (for one pack) its name and sizes. */
-data class DisclosureUi(val host: String, val github: Boolean, val entry: CatalogEntry?)
+/**
+ * The disclosure sheet: who will see the download, and (for one pack) its name and sizes. [source] is the source it
+ * names: accepting the sheet accepts that one, never a source the setting changed to since (final review Minor 1).
+ */
+data class DisclosureUi(val host: String, val github: Boolean, val entry: CatalogEntry?, val source: PackSource? = null)
 
 /** A one-line result shown on the Maps screen. */
 sealed interface MapsMessage {
@@ -91,8 +94,11 @@ class MapsViewModel(
 
     private fun sheetFor(entry: CatalogEntry?): DisclosureUi {
         val src = manager.source()
-        return DisclosureUi(src.label, src.kind == PackSource.Kind.GITHUB, entry)
+        return DisclosureUi(src.label, src.kind == PackSource.Kind.GITHUB, entry, src)
     }
+
+    /** The source the open sheet names (the current one when no sheet is open, as for a direct call). */
+    private fun shownSource(): PackSource = local.value.sheet?.source ?: manager.source()
 
     /** "Get maps": the sheet when this source wasn't disclosed yet, else the list. */
     fun getMaps() {
@@ -118,7 +124,12 @@ class MapsViewModel(
 
     /** "See the maps" on the list sheet. */
     fun acceptAndList(): Job = viewModelScope.launch {
-        manager.acceptDisclosure(manager.source())
+        val shown = shownSource()
+        manager.acceptDisclosure(shown)
+        // The source changed while the sheet was open: the sheet again, naming the new one.
+        if (manager.source() != shown) {
+            local.value = local.value.copy(sheet = sheetFor(null)); return@launch
+        }
         local.value = local.value.copy(sheet = null)
         if (autoAfterSheet) {
             autoAfterSheet = false
@@ -156,9 +167,10 @@ class MapsViewModel(
     /** One of the sheet's two download buttons. Mobile data is used only when [overMobileData] (its own button). */
     fun download(entry: CatalogEntry, overMobileData: Boolean, allowOlder: Boolean = false): Job = viewModelScope.launch {
         try {
-            manager.acceptDisclosure(manager.source())
+            val shown = shownSource()
+            manager.acceptDisclosure(shown)
+            manager.download(entry, overMobileData, allowOlder, shown = shown)
             local.value = local.value.copy(sheet = null, message = null)
-            manager.download(entry, overMobileData, allowOlder)
         } catch (_: PackManager.DisclosureNeeded) {
             // The acceptance wasn't seen in time (or the source changed): the sheet again, nothing queued.
             choose(entry)

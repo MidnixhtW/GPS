@@ -118,6 +118,26 @@ class MapsScreenTest {
         assertEquals(1, reads)
     }
 
+    /** Final review Minor 1: the download accepts the source the sheet named, never one the setting changed to since. */
+    @Test fun downloadAcceptsTheSourceTheSheetShowed() {
+        useMockSource()
+        val shownUrl = graph.packManager.source().catalogUrl.toString()
+        val vm = vm()
+        val entry = fx.pack().entry
+        vm.choose(entry)
+        awaitTrue { vm.state.value.sheet != null }
+        useMockSource(server.catalogUrl.replace("/packs/", "/mirror/"))
+        val otherUrl = graph.packManager.source().catalogUrl.toString()
+        vm.download(entry, overMobileData = false).let { j -> awaitTrue { j.isCompleted } }
+        assertTrue(shownUrl in graph.settings.value.disclosedSources)
+        assertFalse("a host the sheet never named isn't accepted", otherUrl in graph.settings.value.disclosedSources)
+        val wm = WorkManager.getInstance(ApplicationProvider.getApplicationContext())
+        assertTrue("nothing queued", wm.getWorkInfosForUniqueWork(PackManager.workName("georgia")).get().isEmpty())
+        // The sheet again, for the source now set.
+        assertEquals(otherUrl, vm.state.value.sheet?.source?.catalogUrl?.toString())
+        assertEquals(0, web.requestCount)
+    }
+
     @Test fun freeSpaceTextFromManifest() {
         compose.setContent { Themed { MapsContent(MapsUi(sheet = DisclosureUi("GitHub", true, big))) {} } }
         compose.onNodeWithText("Download the Georgia map").assertExists()
