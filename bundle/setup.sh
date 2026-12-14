@@ -151,8 +151,10 @@ swap_in_next() {
 PACK_CATALOG=https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.json
 
 # The optional pack mirror (pack_mirror = true): a full copy of the catalog and its packs in ./pack-mirror, which
-# Caddy serves under /packs/. Copied again on every run; a failed copy keeps the previous one. Phones verify every
-# pack's signature themselves, whoever serves it.
+# Caddy serves under /packs/. Copied again on every run; a failed copy keeps the previous one. Every file is checked
+# against its manifest (tools/mirror-packs.sh), and the catalog's and every manifest's signature against the pack
+# signing key, as the hub-only setup does; phones verify every pack again themselves, whoever serves it.
+# PN_PACK_PUBKEY names another key file: it exists for the automated tests only; never set it for a real server.
 pack_mirror() {
     mkdir -p pack-mirror
     if [ "$(sed -n 's/^PACK_MIRROR=//p' data/bundle.env | tail -n 1)" != 1 ]; then
@@ -162,12 +164,20 @@ pack_mirror() {
         fi
         return
     fi
+    local key="${PN_PACK_PUBKEY:-hub-only/pack-public-key.json}"
+    grep -Eqs '"public_key"[[:space:]]*:[[:space:]]*"[A-Za-z0-9+/]{43}="' "$key" \
+        || die "pack_mirror needs the pack signing key to check what it copies, and $key is still the placeholder. The project owner's public key comes with a later release of this bundle (spec §9)."
     echo "==> pack mirror"
     rm -rf pack-mirror.new
     ../tools/mirror-packs.sh "$PACK_CATALOG" pack-mirror.new \
         || { rm -rf pack-mirror.new; die "copying the packs for the mirror failed; the previous mirror is kept"; }
     [ -f pack-mirror.new/packs/catalog.json ] \
         || { rm -rf pack-mirror.new; die "the mirrored catalog is not at packs/catalog.json, where the hub says it is"; }
+    local f
+    while IFS= read -r f; do
+        ../tools/pack-key.sh verify "$key" "$f" >/dev/null 2>&1 \
+            || { rm -rf pack-mirror.new; die "the mirrored ${f#pack-mirror.new/} does not verify; the previous mirror is kept"; }
+    done < <(printf '%s\n' pack-mirror.new/packs/catalog.json; find pack-mirror.new -name manifest.json | sort)
     rm -rf pack-mirror.old
     mv pack-mirror pack-mirror.old
     mv pack-mirror.new pack-mirror

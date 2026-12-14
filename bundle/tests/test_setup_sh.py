@@ -352,13 +352,29 @@ def test_state_change_needs_refresh(tmp_bundle):
 
 
 FAKE_MIRROR = r'''#!/usr/bin/env bash
-# Fake tools/mirror-packs.sh: logs its arguments and writes the default catalog layout.
+# Fake tools/mirror-packs.sh: logs its arguments and writes the default catalog layout, signed "good" unless
+# FAKE_MIRROR_BADSIG names a file to sign "bad".
 set -euo pipefail
 echo "$*" >> "$FAKE_MIRROR_LOG"
 [ -z "${FAKE_MIRROR_FAIL:-}" ] || exit 1
-mkdir -p "$2/packs"
+mkdir -p "$2/packs" "$2/pack-georgia-2027-01-02"
 echo '{"format": 1}' > "$2/packs/catalog.json"
+echo '{"format": 1}' > "$2/pack-georgia-2027-01-02/manifest.json"
+for f in packs/catalog.json pack-georgia-2027-01-02/manifest.json; do
+    if [ "${FAKE_MIRROR_BADSIG:-}" = "$f" ]; then echo bad > "$2/$f.sig"; else echo good > "$2/$f.sig"; fi
+done
 '''
+
+# Fake tools/pack-key.sh: "verify <pub.json> <file>" passes when <file>.sig says "good"; logs what it checked.
+FAKE_PACK_KEY = r'''#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = verify ] || exit 2
+echo "$2 $3" >> "$FAKE_MIRROR_LOG.verify"
+[ "$(cat "$3.sig")" = good ]
+'''
+
+# A key file in the real format (the bundled one is a placeholder until the owner's key exists).
+REAL_LOOKING_KEY = '{"key_id": "pn-t", "public_key": "' + "A" * 43 + '="}'
 
 
 def fake_mirror_tool(b):
@@ -366,7 +382,14 @@ def fake_mirror_tool(b):
     tools.mkdir(exist_ok=True)
     (tools / "mirror-packs.sh").write_text(FAKE_MIRROR)
     (tools / "mirror-packs.sh").chmod(0o755)
+    (tools / "pack-key.sh").write_text(FAKE_PACK_KEY)
+    (tools / "pack-key.sh").chmod(0o755)
+    (b.parent / "pack-pub.json").write_text(REAL_LOOKING_KEY)
     return b / "mirror.log"
+
+
+def mirror_env(b, log):
+    return {"FAKE_MIRROR_LOG": str(log), "FAKE_HEAPS": "PACK_MIRROR=1\n", "PN_PACK_PUBKEY": str(b.parent / "pack-pub.json")}
 
 
 def test_pack_mirror_off_by_default(tmp_bundle):
@@ -378,7 +401,7 @@ def test_pack_mirror_off_by_default(tmp_bundle):
 
 def test_pack_mirror_runs_when_on(tmp_bundle):
     log = fake_mirror_tool(tmp_bundle)
-    env = {"FAKE_MIRROR_LOG": str(log), "FAKE_HEAPS": "PACK_MIRROR=1\n"}
+    env = mirror_env(tmp_bundle, log)
     r = run_setup(tmp_bundle, extra_env=env)
     assert "pack mirror" in r.stdout
     assert log.read_text().split() == ["https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.json", "pack-mirror.new"]
@@ -519,3 +542,26 @@ def test_finalize_without_poly_uses_pbf_bounds(tmp_path, sample_pbf):
     assert cov["type"] == "Polygon"
     xs = [p[0] for p in cov["coordinates"][0]]
     assert min(xs) <= -84.39 and max(xs) >= -84.38
+
+
+def test_pack_mirror_reverifies_signatures(tmp_bundle):
+    # The copy's catalog and every manifest are checked against the pack signing key before it replaces the old one.
+    log = fake_mirror_tool(tmp_bundle)
+    env = mirror_env(tmp_bundle, log)
+    run_setup(tmp_bundle, extra_env=env)
+    checked = sorted(l.split()[1].split("pack-mirror.new/")[1] for l in (tmp_bundle / "mirror.log.verify").read_text().splitlines())
+    assert checked == ["pack-georgia-2027-01-02/manifest.json", "packs/catalog.json"]
+    for bad in ("packs/catalog.json", "pack-georgia-2027-01-02/manifest.json"):
+        r = run_setup(tmp_bundle, check=False, extra_env=env | {"FAKE_MIRROR_BADSIG": bad})
+        assert r.returncode != 0 and "does not verify" in r.stderr, r.stderr
+        assert (tmp_bundle / "pack-mirror/packs/catalog.json.sig").read_text().strip() == "good"
+        assert not (tmp_bundle / "pack-mirror.new").exists()
+
+
+def test_pack_mirror_needs_the_signing_key(tmp_bundle):
+    # With the bundled placeholder key nothing can be checked: the mirror is refused, not copied unchecked.
+    log = fake_mirror_tool(tmp_bundle)
+    (tmp_bundle.parent / "pack-pub.json").write_text('{"key_id": "placeholder", "public_key": ""}')
+    r = run_setup(tmp_bundle, check=False, extra_env=mirror_env(tmp_bundle, log))
+    assert r.returncode != 0 and "signing key" in r.stderr
+    assert not log.exists()

@@ -156,9 +156,12 @@ empty unless `pack_mirror = true`). Everything else is a 404.
 Pack mirror (`pack_mirror = true`, off by default): every `./setup.sh` run
 copies the signed map pack catalog and every pack it lists from GitHub into
 `./pack-mirror` with `tools/mirror-packs.sh` (each file checked against its
-manifest; a failed copy keeps the previous one), Caddy serves it under
+manifest, and the catalog's and every manifest's signature checked against
+`hub-only/pack-public-key.json` with `tools/pack-key.sh`, which needs
+OpenSSL 3; a failed copy keeps the previous one). Caddy serves it under
 `/packs/` with the same logging rules, and server info advertises
-`services.packs`. Phones verify every pack's signature themselves. While the
+`services.packs`. Until the owner's real key replaces the placeholder,
+setup refuses the mirror. Phones verify every pack's signature themselves. While the
 setup machine copies, GitHub sees this server's address (not any phone's).
 The hub's `[packs]` block (segment lists of the state's pack, so v2 apps'
 speed items are known) is written only once the owner's real public key
