@@ -37,6 +37,7 @@ fn sample_config() -> Config {
         feeds: vec![],
         trust_proxy: false,
         camera_alerts: false,
+        packs: None,
         source: None,
         traffic: None,
         map: None,

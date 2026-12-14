@@ -65,6 +65,8 @@ def test_sign_and_verify_round_trip(tmp_path):
     pub = json.loads((keydir / "pack-signing-key.pub.json").read_text())
     assert pub["key_id"].startswith("pn-") and len(base64.b64decode(pub["public_key"])) == 32
     assert pub["public_key"] in r.stdout and "PackKeys.kt" in r.stdout and "public_keys" in r.stdout
+    # The hub line is the [packs] public_keys form hub/src/config.rs reads (P5 Task 39).
+    assert f'public_keys = [{{ key_id = "{pub["key_id"]}", public_key = "{pub["public_key"]}" }}]' in r.stdout
     pem = (keydir / "pack-signing-key.pem").read_text()
     assert "ENCRYPTED PRIVATE KEY" in pem  # passphrase-protected
     assert pem not in r.stdout + r.stderr

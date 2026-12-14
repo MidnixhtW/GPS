@@ -35,6 +35,8 @@ pub struct StatusState {
     pub started_minute: i64,
     pub traffic: Mutex<TrafficStatus>,
     pub feeds: Mutex<Vec<FeedHealth>>,
+    /// Pack segment lists in use (`[packs]`); empty when not configured.
+    pub segment_lists: Mutex<crate::packs::ListsStatus>,
 }
 
 impl StatusState {
@@ -44,6 +46,7 @@ impl StatusState {
             started_minute,
             traffic: Mutex::new(TrafficStatus::default()),
             feeds: Mutex::new(feeds),
+            segment_lists: Mutex::new(crate::packs::ListsStatus::default()),
         }
     }
 }
@@ -56,6 +59,7 @@ pub struct StatusReport {
     pub started_minute: i64,
     pub map_data: Option<BuildInfo>,
     pub traffic: TrafficStatus,
+    pub segment_lists: crate::packs::ListsStatus,
     pub counts: Counts,
     pub feeds: Vec<FeedHealth>,
 }
@@ -147,6 +151,20 @@ impl StatusReport {
             opt_minute(t.last_write_minute),
             t.edges_set
         );
+        if !self.segment_lists.lists.is_empty() {
+            let lists: Vec<String> = self
+                .segment_lists
+                .lists
+                .iter()
+                .map(|(id, versions)| format!("{} {}", escape(id), escape(&versions.join(", "))))
+                .collect();
+            let _ = writeln!(
+                h,
+                "<p>Segment lists: {} (refreshed {})</p>",
+                lists.join("; "),
+                opt_minute(self.segment_lists.refreshed_minute)
+            );
+        }
         let c = &self.counts;
         let _ = write!(
             h,
@@ -190,6 +208,23 @@ impl StatusReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shows_segment_lists() {
+        let report = |lists: crate::packs::Lists| StatusReport {
+            name: "H".into(),
+            version: "1".into(),
+            started_minute: 0,
+            map_data: None,
+            traffic: TrafficStatus::default(),
+            segment_lists: crate::packs::ListsStatus { lists, refreshed_minute: Some(1_797_141_600 / 60) },
+            counts: Counts { user_reports: 0, official_incidents: 0, speed_segments: 0 },
+            feeds: vec![],
+        };
+        let html = report(vec![("georgia".into(), vec!["2027-01-02".into(), "2026-12-02".into()])]).to_html();
+        assert!(html.contains("Segment lists: georgia 2027-01-02, 2026-12-02 (refreshed 2026-12-13 06:00 UTC)"), "{html}");
+        assert!(!report(vec![]).to_html().contains("Segment lists"));
+    }
 
     #[test]
     fn formats_minutes() {

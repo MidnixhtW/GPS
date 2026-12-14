@@ -85,7 +85,7 @@ Paste into android/core/src/main/kotlin/org/privatenav/core/pack/PackKeys.kt (th
     "$id" to java.util.Base64.getDecoder().decode("$b64"),
 
 Hub ([packs] in hub.toml):
-    public_keys = { "$id" = "$b64" }
+    public_keys = [{ key_id = "$id", public_key = "$b64" }]
 MSG
 }
 

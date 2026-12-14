@@ -18,6 +18,7 @@ async fn gather(state: &AppState) -> Result<StatusReport, ApiError> {
         started_minute: s.started_minute,
         map_data: s.build.clone(),
         traffic: s.traffic.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        segment_lists: s.segment_lists.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         counts: Counts {
             user_reports,
             official_incidents,

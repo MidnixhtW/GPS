@@ -55,3 +55,13 @@ search = "https://search.example.org"
 # Map build facts shown in server info and on /status.
 # [map]
 # build_info = "/data/build.json"
+
+# Segment lists from the signed map pack catalog, so phones with on-device maps (v2) can share speeds here. The hub
+# checks the catalog and each manifest against public_keys (tools/pack-key.sh prints the line) and writes only under dir.
+# [packs]
+# catalog = "https://github.com/MidnixhtW/GPS/releases/download/packs/catalog.json"
+# public_keys = [{ key_id = "pn-2027a", public_key = "<base64 public key>" }]
+# ids = ["georgia"]
+# refresh_hours = 24
+# keep = 2                               # newest versions kept per pack
+# dir = "/data/packs"

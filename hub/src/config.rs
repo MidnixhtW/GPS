@@ -32,6 +32,54 @@ pub struct Config {
     /// unless the host says warning of cameras is legal in this area.
     #[serde(default)]
     pub camera_alerts: bool,
+    /// Segment lists from the signed pack catalog (spec §7.1), so v2 apps' key items are known here.
+    #[serde(default)]
+    pub packs: Option<PacksConfig>,
+}
+
+/// `[packs]`: where the signed catalog is and which keys may sign it; which packs' segment lists to keep, how many
+/// versions of each, how often to refresh, and the folder the hub writes them to (it writes nowhere else).
+#[derive(Debug, Clone, Deserialize)]
+pub struct PacksConfig {
+    pub catalog: String,
+    pub public_keys: Vec<PackPublicKey>,
+    pub ids: Vec<String>,
+    #[serde(default = "default_refresh_hours")]
+    pub refresh_hours: u64,
+    #[serde(default = "default_keep")]
+    pub keep: usize,
+    pub dir: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PackPublicKey {
+    pub key_id: String,
+    /// Base64 of the 32-byte Ed25519 public key (`tools/pack-key.sh new` prints it).
+    pub public_key: String,
+}
+
+fn default_refresh_hours() -> u64 {
+    24
+}
+
+fn default_keep() -> usize {
+    2
+}
+
+/// A pack id as packs/README.md allows: lowercase letters, digits and `-`, starting with a letter or digit.
+pub fn is_pack_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && !s.starts_with('-')
+        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// The catalog may be fetched over https only; plain http only on this machine (tests, a local mirror).
+fn catalog_url_allowed(url: &str) -> bool {
+    url.starts_with("https://")
+        || ["http://127.0.0.1:", "http://127.0.0.1/", "http://localhost:", "http://localhost/"]
+            .iter()
+            .any(|p| url.starts_with(p))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -133,6 +181,28 @@ pub fn load(path: &Path) -> anyhow::Result<Config> {
     {
         bail!("traffic.interval_secs must be at least 1");
     }
+    if let Some(p) = &config.packs {
+        if !catalog_url_allowed(&p.catalog) {
+            bail!("packs.catalog must start with https://");
+        }
+        if p.public_keys.is_empty() {
+            bail!("packs.public_keys needs at least one key");
+        }
+        for k in &p.public_keys {
+            if crate::packs::decode_public_key(&k.public_key).is_none() {
+                bail!("packs.public_keys: key {:?} is not a base64 Ed25519 public key", k.key_id);
+            }
+        }
+        if p.ids.is_empty() || !p.ids.iter().all(|i| is_pack_id(i)) {
+            bail!("packs.ids must list pack ids (lowercase letters, digits and -)");
+        }
+        if p.refresh_hours == 0 || p.keep == 0 {
+            bail!("packs.refresh_hours and packs.keep must be at least 1");
+        }
+        if p.dir.trim().is_empty() {
+            bail!("packs.dir must be set");
+        }
+    }
     Ok(config)
 }
 
@@ -215,9 +285,30 @@ search = "https://s"
         assert_eq!(c.services.segments.as_deref(), Some("https://g"));
     }
 
+    const PACKS: &str = "[packs]\ncatalog = \"https://github.com/o/r/releases/download/packs/catalog.json\"\n\
+        public_keys = [{ key_id = \"pn-2027a\", public_key = \"M/zTi93fbTxnjA/IHEKr46sbuE9AA+ceN0K8L3Yo9E0=\" }]\n\
+        ids = [\"georgia\"]\ndir = \"/data/packs\"\n";
+
+    #[test]
+    fn packs_defaults_and_checks() {
+        let p = load_str(PACKS).unwrap().packs.unwrap();
+        assert_eq!((p.refresh_hours, p.keep, p.ids.as_slice()), (24, 2, &["georgia".to_string()][..]));
+        assert_eq!(p.public_keys[0].key_id, "pn-2027a");
+        for (from, to) in [
+            ("https://github.com", "http://github.com"),
+            ("M/zTi93fbTxnjA/IHEKr46sbuE9AA+ceN0K8L3Yo9E0=", "not-a-key"),
+            ("[\"georgia\"]", "[\"../x\"]"),
+            ("[\"georgia\"]", "[]"),
+            ("dir = \"/data/packs\"", "dir = \"/data/packs\"\nkeep = 0"),
+        ] {
+            assert!(load_str(&PACKS.replace(from, to)).is_err(), "{to}");
+        }
+        load_str(&PACKS.replace("https://github.com/o/r/releases/download/packs", "http://127.0.0.1:8000")).unwrap();
+    }
+
     #[test]
     fn example_still_loads() {
         let c = load(Path::new("hub.example.toml")).unwrap();
-        assert!(c.traffic.is_none() && c.map.is_none());
+        assert!(c.traffic.is_none() && c.map.is_none() && c.packs.is_none());
     }
 }

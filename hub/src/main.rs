@@ -171,13 +171,23 @@ async fn run() -> anyhow::Result<()> {
         });
     }
 
+    // The index the API reads. With [packs], pack segment lists join the bundle's own index: first from the packs
+    // folder at once, then from the signed catalog every refresh_hours; each good index replaces it whole.
+    let shared = Arc::new(hub::traffic::SharedIndex::new(segments));
+    if let Some(p) = &config.packs {
+        let own = config.traffic.as_ref().map(|t| PathBuf::from(&t.segments));
+        let client = hub::packs::Refresher::http_client(p)?;
+        let refresher = hub::packs::Refresher::new(p.clone(), own, client)?;
+        tokio::spawn(hub::packs::run(refresher, shared.clone(), status.clone(), clock.clone()));
+    }
+
     let state = AppState {
         config: Arc::new(config),
         reports,
         speeds,
         limiter: Arc::new(RateLimiter::new()),
         clock,
-        segments: Arc::new(hub::traffic::SharedIndex::new(segments)),
+        segments: shared,
         status,
     };
     let app = hub::build_app(state);

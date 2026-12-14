@@ -3,6 +3,7 @@ pub mod clock;
 pub mod config;
 pub mod feeds;
 pub mod geo;
+pub mod packs;
 pub mod ratelimit;
 pub mod reports;
 pub mod speeds;

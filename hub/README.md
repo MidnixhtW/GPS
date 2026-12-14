@@ -31,6 +31,20 @@ Copy `hub.example.toml` and edit it. Fields:
 - `camera_alerts` (optional, default false): whether apps may offer speed and
   red-light camera alerts in this area, published as
   `features.camera_alerts`. Leave it off where warning of cameras is illegal.
+- `[packs]` (optional): segment lists from the signed map pack catalog, so
+  v2 apps (maps on the phone) can share speeds with this hub. `catalog` is the
+  catalog URL (https only, or http on this machine), `public_keys` the keys
+  that may sign it (`[{ key_id, public_key }]`, as `tools/pack-key.sh new`
+  prints), `ids` the packs whose lists to keep, `keep` (default 2) how many
+  versions of each, `refresh_hours` (default 24) how often to check, and `dir`
+  the folder the hub writes to (it writes nowhere else). The hub checks the
+  catalog's and each manifest's Ed25519 signature and the list's hashes; a
+  catalog older than one already seen is ignored. Anything that doesn't
+  verify keeps the current lists and logs one line naming the step and the
+  pack, never a URL. The lists on disk are loaded at startup, before any
+  network. The status page shows "Segment lists: georgia 2027-01-02,
+  2026-12-02 (refreshed {time})". This is an operator choice and never
+  affects phones.
 - `[traffic]` (optional): live traffic for a Valhalla router. `segments` is the
   segment index (`segments.csv`) and `file` the router's `traffic.tar`, both
   written by the server bundle's setup; `interval_secs` (default 120) is how
