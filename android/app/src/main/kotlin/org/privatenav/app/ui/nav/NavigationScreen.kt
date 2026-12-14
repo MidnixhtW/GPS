@@ -48,7 +48,6 @@ fun NavigationScreen(
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
     onScrim: (() -> Unit)? = null,
-    onHud: () -> Unit = {},
 ) {
     val s by vm.state.collectAsState()
     KeepScreenOnDisposableEffect()
@@ -83,7 +82,8 @@ fun NavigationScreen(
         onFindChoose = vm::chooseStop,
         onFindBack = vm::openFind,
         onFindClose = vm::closeFind,
-        onHud = onHud,
+        onHud = vm::enterHud,
+        onExitHud = vm::exitHud,
         reportOverlay = reportOverlay,
         reportHidden = reportHidden,
         onScrim = onScrim,
@@ -118,6 +118,7 @@ fun NavContent(
     onFindBack: () -> Unit = {},
     onFindClose: () -> Unit = {},
     onHud: () -> Unit = {},
+    onExitHud: () -> Unit = {},
     reducedMotion: Boolean = false,
     reportOverlay: @Composable () -> Unit = {},
     reportHidden: Boolean = false,
@@ -126,6 +127,10 @@ fun NavContent(
     val p = LocalPnPalette.current
     val name = s.serverName ?: ""
     Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+        if (s.hud && !s.arrived) {
+            HudScreen(s, onExitHud)
+            return@Box
+        }
         map(Modifier.fillMaxSize())
         if (s.arrived) {
             Surface(
@@ -195,7 +200,8 @@ fun NavContent(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(12.dp).semantics { traversalIndex = 0f },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TurnSign(s.drive, s.units)
+            TurnSign(s.drive, s.units, lanes = s.junction == null)
+            s.junction?.let { JunctionView(it) }
             s.camera?.let { CameraSign(it, s.units) }
             s.pill?.let { pill ->
                 Surface(

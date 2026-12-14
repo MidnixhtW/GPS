@@ -284,4 +284,6 @@
     <string name="parking_forgotten">Parking spot forgotten.</string>
     <string name="shortcut_report_short">Report hazard</string>
     <string name="shortcut_report_long">Report a hazard while driving</string>
+    <string name="hud_label">Heads-up display. Tap to leave.</string>
+    <string name="hud_leave">Leave heads-up display</string>
 </resources>

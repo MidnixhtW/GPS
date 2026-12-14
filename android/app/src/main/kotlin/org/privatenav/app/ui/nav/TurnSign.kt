@@ -47,7 +47,7 @@ fun turnSignLabel(drive: DriveState, units: Units): String {
 }
 
 @Composable
-fun TurnSign(drive: DriveState, units: Units, modifier: Modifier = Modifier) {
+fun TurnSign(drive: DriveState, units: Units, modifier: Modifier = Modifier, lanes: Boolean = true) {
     val p = LocalPnPalette.current
     val label = turnSignLabel(drive, units)
     Surface(
@@ -90,7 +90,7 @@ fun TurnSign(drive: DriveState, units: Units, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            if (drive.lanes.isNotEmpty()) LaneRow(drive.lanes, Modifier.padding(top = 8.dp))
+            if (lanes && drive.lanes.isNotEmpty()) LaneRow(drive.lanes, Modifier.padding(top = 8.dp))
         }
     }
 }

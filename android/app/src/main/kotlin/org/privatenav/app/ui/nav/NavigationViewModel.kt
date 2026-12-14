@@ -71,6 +71,10 @@ data class NavUi(
     val find: FindUi? = null,
     /** "Save parking spot" was used on the arrival card. */
     val parkingSaved: Boolean = false,
+    /** The simplified junction view for the next maneuver, when it has 2+ lanes and is within 800 m. */
+    val junction: org.privatenav.core.nav.JunctionModel? = null,
+    /** Heads-up display: the screen mirrored for reflection in the windshield. */
+    val hud: Boolean = false,
 )
 
 /**
@@ -285,8 +289,26 @@ class NavigationViewModel(
         val off = d.offRoute || d.recalculating
         if (off && !wasOffRoute && tracker.inside) speak(PhraseAssembler.rerouting(), alert = true)
         wasOffRoute = off
-        _state.value = _state.value.copy(drive = d)
+        _state.value = _state.value.copy(drive = d, junction = junctionFor(d))
         updatePill()
+    }
+
+    private fun junctionFor(d: DriveState): org.privatenav.core.nav.JunctionModel? {
+        if (!graph.settings.value.junctionView) return null
+        val m = d.distanceToManeuverM ?: return null
+        if (m > JUNCTION_M || d.lanes.size < 2) return null
+        return org.privatenav.core.nav.junctionModel(
+            d.lanes.map { it.directions }, d.lanes.map { it.active }, d.cue?.modifier?.name?.replace('_', ' '),
+        )
+    }
+
+    /** From the Find sheet. Brightness and mirroring are the screen's job. */
+    fun enterHud() {
+        _state.value = _state.value.copy(hud = true, find = null)
+    }
+
+    fun exitHud() {
+        _state.value = _state.value.copy(hud = false)
     }
 
     private fun updatePill() {
@@ -525,7 +547,7 @@ class NavigationViewModel(
         graph.endedTrip.value = null
         graph.reportRepository.beginTrip()
         cameras.reset()
-        _state.value = _state.value.copy(arrived = true, prompt = null, pill = null, camera = null)
+        _state.value = _state.value.copy(arrived = true, prompt = null, pill = null, camera = null, hud = false, find = null, junction = null)
     }
 
     /** "Save parking spot" on the arrival card: kept in an app-private file on this phone, never sent. */
@@ -570,6 +592,7 @@ class NavigationViewModel(
         }
 
         const val PROMPT_MS = 10_000L
+        const val JUNCTION_M = 800.0
         const val BACK_IN_AREA_MS = 4_000L
         const val TOAST_MS = 3_000L
     }
