@@ -18,11 +18,10 @@ import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import checkout_file
 from .definitions import PackDefError, load
 
-HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[3]
-TEMPLATE = REPO / "bundle" / "www-template" / "style.json"
+TEMPLATE_REL = "bundle/www-template/style.json"
 
 
 def _now() -> datetime:
@@ -33,7 +32,7 @@ def _commit() -> str:
     if os.environ.get("GITHUB_SHA"):
         return os.environ["GITHUB_SHA"]
     try:
-        return subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True,
+        return subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
                               check=True).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
@@ -73,6 +72,12 @@ def build(args) -> int:
     from .tiles import build_tiles
 
     pdef = load(args.definition)
+    # Checked before any stage, so a missing template can't fail the style stage after an hour of extract and routing.
+    template = args.template or checkout_file(TEMPLATE_REL)
+    if template is None or not template.is_file():
+        raise PackDefError(f"no map style template ({args.template or TEMPLATE_REL}): run from the repository "
+                           f"checkout, or pass --template <path to {TEMPLATE_REL}>")
+    args.template = template
     now = _now()
     version = args.pack_version or f"{now:%Y-%m-%d}"
     built_at = args.built_at or now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -100,6 +105,14 @@ def build(args) -> int:
     if not osm_ts:
         raise extract.ExtractError("the extract has no data date")
 
+    # Tiles and style first: Planetiler is a separate Java process with its own heap (--tiles-heap), and it runs
+    # before routing, data and search fill this process with segments and rows (P4 review M1).
+    _stage("tiles" + (" (stub)" if args.tiles_stub else ""))
+    build_tiles(pbf, area_poly, work / "tiles.pmtiles", stub=args.tiles_stub, heap=args.tiles_heap)
+
+    _stage("style")
+    write_style(args.template, _assets_zip(args, work), work / "style", tree_sha256=args.assets_tree_sha256)
+
     _stage("routing")
     config = build_routing(pbf, work / "data")
     segments = build_segments(config)
@@ -108,17 +121,14 @@ def build(args) -> int:
     _stage("data")
     places = extract_places(pbf, cameras=pdef.camera_alerts)
     write_data_db(segments, places, work / "data.sqlite", version)
+    del places
 
     _stage("search")
     rows = collect_rows(pbf)
     assign_cities(rows, pbf)
     write_search_db(rows, work / "search.sqlite", version)
-
-    _stage("tiles" + (" (stub)" if args.tiles_stub else ""))
-    build_tiles(pbf, area_poly, work / "tiles.pmtiles", stub=args.tiles_stub, heap=args.tiles_heap)
-
-    _stage("style")
-    write_style(args.template, _assets_zip(args, work), work / "style", tree_sha256=args.assets_tree_sha256)
+    n_rows = len(rows)
+    del rows
 
     _stage("probe")
     probe = pick_probe(config, segments, relaxed=pdef.extract is not None)
@@ -130,7 +140,7 @@ def build(args) -> int:
     m = json.loads(manifest.read_text())
     total = sum(f["bytes"] for f in m["files"])
     print(f"pack: {pdef.id} {version}: {len(m['files'])} files, {total} bytes, {len(segments)} segments, "
-          f"{len(rows)} search rows, probe {'yes' if probe else 'none'} → {manifest}")
+          f"{n_rows} search rows, probe {'yes' if probe else 'none'} → {manifest}")
     return 0
 
 
@@ -140,7 +150,11 @@ def catalog_update(args) -> int:
     catalog = json.loads(args.catalog.read_text()) if args.catalog else None
     manifest = json.loads(args.manifest.read_text())
     updated = args.updated or _now().strftime("%Y-%m-%dT%H:%M:%SZ")
-    result = update_catalog(catalog, manifest, args.manifest_ref, updated)
+    try:
+        result = update_catalog(catalog, manifest, args.manifest_ref, updated, force=args.force)
+    except ValueError as e:
+        print(f"pack: {e}", file=sys.stderr)
+        return 1
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n")
     print(f"catalog: {len(result['packs'])} packs → {args.out}")
@@ -159,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--version", dest="pack_version", help="pack version YYYY-MM-DD[-n] (default: today, UTC)")
     b.add_argument("--built-at", help="build time recorded in the manifest (default: now, UTC)")
     b.add_argument("--commit", help="pipeline commit recorded in the manifest (default: $GITHUB_SHA or git HEAD)")
-    b.add_argument("--template", type=Path, default=TEMPLATE, help="map style template (bundle/www-template)")
+    b.add_argument("--template", type=Path, help=f"map style template (default: {TEMPLATE_REL} of the checkout)")
     b.add_argument("--assets-zip", type=Path, help="basemaps-assets zip (default: $ASSETS_ZIP or the pinned download)")
     b.add_argument("--assets-tree-sha256", help="expected fonts/sprites tree checksum (default: the pinned one; "
                    "for test assets only)")
@@ -169,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--manifest-ref", required=True, help="the manifest's URL, relative to the catalog")
     c.add_argument("--updated", help="catalog time (default: now, UTC)")
     c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--force", action="store_true", help="allow an older pack version or an updated time not later "
+                   "than the current catalog's (the app's anti-rollback may then refuse it)")
     args = p.parse_args(argv)
     try:
         if args.command == "build":

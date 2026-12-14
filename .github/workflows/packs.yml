@@ -3,9 +3,11 @@
 name: packs
 on:
   push:
-    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", "tools/make-pnpack.sh", ".github/workflows/packs.yml"]
+    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", "tools/make-pnpack.sh", "bundle/tests/**",
+            "android/**", ".github/workflows/packs.yml"]
   pull_request:
-    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", "tools/make-pnpack.sh", ".github/workflows/packs.yml"]
+    paths: ["bundle/builder/**", "packs/**", "tools/pack-*", "tools/pack_files.py", "tools/make-pnpack.sh", "bundle/tests/**",
+            "android/**", ".github/workflows/packs.yml"]
   schedule:
     - cron: "23 4 * * 1" # weekly: the fixture with real Planetiler tiles
     - cron: "17 3 2 * *" # monthly: build the Georgia pack into a draft release
@@ -28,9 +30,12 @@ jobs:
   fixture:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Several fixture builds plus a cold Gradle configure and compile of :core (test_pack_kotlin_reads.py).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -65,6 +70,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -77,7 +84,8 @@ jobs:
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
       - name: Python packages
-        run: python -m pip install ./bundle/builder
+        # Editable: the default style template and --definition fixture are found next to the package (review I2).
+        run: python -m pip install -e ./bundle/builder
       - name: Basemap profile jar (the commit pinned in bundle/tiles/Dockerfile)
         run: |
           commit="$(sed -n 's/^ARG BASEMAPS_COMMIT=//p' bundle/tiles/Dockerfile)"
@@ -125,6 +133,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
@@ -139,7 +149,8 @@ jobs:
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
       - name: Python packages
-        run: python -m pip install ./bundle/builder
+        # Editable: the default style template and --definition fixture are found next to the package (review I2).
+        run: python -m pip install -e ./bundle/builder
       - name: Basemap profile jar (the commit pinned in bundle/tiles/Dockerfile)
         run: |
           commit="$(sed -n 's/^ARG BASEMAPS_COMMIT=//p' bundle/tiles/Dockerfile)"
@@ -154,11 +165,13 @@ jobs:
           base="$(date -u +%Y-%m-%d)"; v="$base"; n=2
           while gh release view "pack-$DEFINITION-$v" >/dev/null 2>&1; do v="$base-$n"; n=$((n + 1)); done
           echo "VERSION=$v" >> "$GITHUB_ENV"
+      # The hosted runner has 16 GB. Planetiler (a separate Java process) runs first, before routing, data and search
+      # fill the Python process, with a 6 GB heap: plenty for one state (review M1).
       - name: Build the pack
         run: >-
           BASEMAPS_JAR="$RUNNER_TEMP/basemap.jar"
           python -m privatenav_setup.pack build --definition "$DEFINITION" --out dist --work work
-          --version "$VERSION" --tiles-heap 10g
+          --version "$VERSION" --tiles-heap 6g
       - name: Check the pack
         run: python3 -I tools/pack_files.py verify dist/manifest.json dist
       - name: Release notes
@@ -192,5 +205,5 @@ jobs:
           PY
       - name: Draft release (never published here)
         run: |
-          gh release create "$TAG" --draft --title "Map pack: $DEFINITION $VERSION (draft)" \
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Map pack: $DEFINITION $VERSION (draft)" \
             --notes-file "$RUNNER_TEMP/notes.md" dist/*

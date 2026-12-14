@@ -120,3 +120,48 @@ def test_actions_pinned_by_sha():
 def test_no_secrets_used_except_github_token():
     found = set(re.findall(r"secrets\.([A-Za-z_][A-Za-z0-9_]*)", WORKFLOW.read_text()))
     assert found <= {"GITHUB_TOKEN"}, found
+
+
+def _steps():
+    for name, job in _workflow()["jobs"].items():
+        for step in job["steps"]:
+            yield name, step
+
+
+def test_builder_installed_editable():
+    """Review I2: a plain `pip install ./bundle/builder` puts the package outside the checkout, where the default
+    style template and `--definition fixture` are not next to it. Every job installs it editable."""
+    installs = [(n, s["run"]) for n, s in _steps() if "pip install" in s.get("run", "")]
+    assert installs
+    for name, run in installs:
+        if "bundle/builder" in run:
+            assert re.search(r"pip install (-q )?-e \./bundle/builder", run), (name, run)
+        else:
+            assert "-r requirements.txt" in run, (name, run)  # requirements.txt has `-e ../builder`
+
+
+def test_checkouts_do_not_persist_credentials():
+    checkouts = [(n, s) for n, s in _steps() if s.get("uses", "").startswith("actions/checkout@")]
+    assert len(checkouts) == 3
+    for name, s in checkouts:
+        assert s.get("with", {}).get("persist-credentials") is False, name
+
+
+def test_draft_targets_the_built_commit():
+    line = next(l for l in WORKFLOW.read_text().splitlines() if "gh release create" in l)
+    run = next(s["run"] for _, s in _steps() if "gh release create" in s.get("run", ""))
+    assert '--target "$GITHUB_SHA"' in run, line
+
+
+def test_paths_cover_pack_readers_and_tests():
+    on = _on(_workflow())
+    for event in ("push", "pull_request"):
+        for p in ("android/**", "bundle/tests/**"):
+            assert p in on[event]["paths"], (event, p)
+
+
+def test_planetiler_heap_fits_the_runner():
+    """Review M1: the hosted runner has 16 GB; Planetiler gets 6 GB and runs before the Python stages fill memory."""
+    build = "\n".join(s.get("run", "") for _, s in _steps())
+    heaps = re.findall(r"--tiles-heap (\d+)g", build)
+    assert heaps and all(int(h) <= 6 for h in heaps), heaps

@@ -11,7 +11,7 @@ from ..states import US_STATES
 
 DEFINITIONS = Path(__file__).resolve().parent / "definitions"
 # `--definition fixture` in a checkout: the test fixture pack (local files, never downloaded).
-FIXTURE = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "pack-fixture.toml"
+FIXTURE_REL = "bundle/tests/fixtures/pack-fixture.toml"
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")  # manifest.schema.json packId
 _KEYS = {"id", "name", "states", "neighbors", "buffer_km", "camera_alerts", "extract", "extra_extracts", "poly"}
 
@@ -48,7 +48,9 @@ def load(name_or_path: str) -> PackDef:
             raise PackDefError(f"no pack definition named {name_or_path!r}")
         p = DEFINITIONS / f"{name_or_path}.toml"
         if name_or_path == "fixture" and not p.is_file():
-            p = FIXTURE
+            from . import checkout_file
+
+            p = checkout_file(FIXTURE_REL) or p
     if not p.is_file():
         raise PackDefError(f"no pack definition {name_or_path!r}")
     try:
