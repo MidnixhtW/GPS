@@ -1,0 +1,108 @@
+package org.privatenav.core.search
+
+import androidx.sqlite.SQLiteException
+import org.privatenav.core.geo.Geo
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.pack.PackDb
+import java.util.Collections
+import java.util.Locale
+import java.util.WeakHashMap
+import kotlin.math.ln
+
+/**
+ * Search in every installed pack's search.sqlite (spec §7.6). Nothing leaves the phone: [near], the phone's position,
+ * is used only to rank results here. The top 200 FTS candidates of each pack are rescored as
+ * `bm25 + KIND_WEIGHT + DISTANCE_WEIGHT · ln(1 + km)`, lower is better (plus [HOUSE_NUMBER_WEIGHT] for an address
+ * whose typed house number matched).
+ */
+class LocalSearch(private val dbs: () -> List<PackDb>) {
+    private val abbreviations: MutableMap<PackDb, Map<String, String>> = Collections.synchronizedMap(WeakHashMap())
+
+    private class Candidate(val result: SearchResult, val score: Double, val weight: Double)
+
+    fun search(raw: String, near: LatLng?, limit: Int = 10): List<SearchResult> {
+        val q = SearchQuery.parse(raw)
+        if (q.words.isEmpty() || limit <= 0) return emptyList()
+        val all = dbs().flatMap { db -> candidates(db, q, near) }
+            .sortedWith(compareBy<Candidate> { it.score }.thenByDescending { it.weight })
+        // Packs overlap along their borders: the same place from two packs is shown once.
+        val out = ArrayList<SearchResult>(limit)
+        for (c in all) {
+            if (out.size >= limit) break
+            if (out.none { it.name == c.result.name && it.detail == c.result.detail && Geo.distanceM(it.at, c.result.at) < SAME_PLACE_M }) {
+                out += c.result
+            }
+        }
+        return out
+    }
+
+    /** One pack's candidates; a pack whose database can't be read gives none rather than failing the search. */
+    private fun candidates(db: PackDb, q: ParsedQuery, near: LatLng?): List<Candidate> = try {
+        val match = SearchQuery.match(q, abbreviationsOf(db)) ?: return emptyList()
+        // House numbers filter address rows only, so "125 Peachtree" with no such house still offers the street.
+        val numbers = q.numbers
+        val numberFilter = if (numbers.isEmpty()) {
+            ""
+        } else {
+            " AND (e.kind != 'address' OR lower(e.housenumber) IN (${numbers.joinToString(",") { "?" }}))"
+        }
+        db.query(
+            "SELECT e.name, e.housenumber, e.street, e.city, e.kind, e.category, e.lat, e.lon, e.weight, " +
+                "bm25(entries_fts, 10, 4, 2, 3) AS rank " +
+                "FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid " +
+                "WHERE entries_fts MATCH ?$numberFilter AND e.lat IS NOT NULL AND e.lon IS NOT NULL " +
+                "ORDER BY rank LIMIT $CANDIDATES",
+            listOf<Any?>(match) + numbers,
+        ) { st ->
+            fun text(i: Int) = if (st.isNull(i)) null else st.getText(i).takeIf { it.isNotBlank() }
+            val housenumber = text(1)
+            val street = text(2)
+            val city = text(3)
+            val kind = text(4) ?: ""
+            val at = LatLng(st.getDouble(6), st.getDouble(7))
+            val name = text(0) ?: listOfNotNull(housenumber, street).joinToString(" ").ifEmpty { null }
+            if (name == null) {
+                null
+            } else {
+                val km = near?.let { Geo.distanceM(it, at) / 1000.0 } ?: 0.0
+                // The filter above leaves only addresses whose number was typed: they come before the bare street.
+                val house = if (kind == "address" && numbers.isNotEmpty()) HOUSE_NUMBER_WEIGHT else 0.0
+                val score = st.getDouble(9) + (KIND_WEIGHT[kind] ?: 0.0) + house + DISTANCE_WEIGHT * ln(1 + km)
+                val weight = if (st.isNull(8)) 0.0 else st.getDouble(8)
+                Candidate(SearchResult(name, detail(name, kind, housenumber, street, city, text(5)), at), score, weight)
+            }
+        }.filterNotNull()
+    } catch (_: SQLiteException) {
+        emptyList()
+    }
+
+    /** The pack's abbreviation table (short → long), read once per database. */
+    private fun abbreviationsOf(db: PackDb): Map<String, String> = abbreviations.getOrPut(db) {
+        db.query("SELECT short, long FROM abbreviations") { st ->
+            if (st.isNull(0) || st.isNull(1)) null else st.getText(0).lowercase(Locale.ROOT) to st.getText(1).lowercase(Locale.ROOT)
+        }.filterNotNull().toMap()
+    }
+
+    companion object {
+        val KIND_WEIGHT: Map<String, Double> = mapOf("place" to -2.0, "poi" to -1.0, "address" to -0.5, "street" to 0.0)
+        const val DISTANCE_WEIGHT = 0.8
+
+        /** Added for an address whose house number was typed (and matched), so "123 Peachtree St" is that house. */
+        const val HOUSE_NUMBER_WEIGHT = -2.0
+        private const val CANDIDATES = 200
+        private const val SAME_PLACE_M = 100.0
+
+        /**
+         * "{housenumber} {street}, {city}" for addresses, the city alone for places (their kind when the place is its
+         * own city), "{category}, {city}" otherwise. Missing parts are left out; null when nothing is left.
+         */
+        fun detail(name: String, kind: String, housenumber: String?, street: String?, city: String?, category: String?): String? {
+            val parts = when (kind) {
+                "address" -> listOf(listOfNotNull(housenumber, street).joinToString(" ").ifEmpty { null }, city)
+                "place" -> listOf(if (city == null || city.equals(name, ignoreCase = true)) category else city)
+                else -> listOf(category, city)
+            }
+            return parts.filterNotNull().filter { it.isNotBlank() }.joinToString(", ").ifEmpty { null }
+        }
+    }
+}

@@ -45,3 +45,11 @@ tasks.named<ProcessResources>("processTestResources") {
         into("pack")
     }
 }
+
+// Test fixtures (shared with :app's tests) build search databases from the same schema file.
+tasks.named<ProcessResources>("processTestFixturesResources") {
+    from(rootProject.file("../packs/schema")) {
+        include("search.sql")
+        into("pack-fixtures")
+    }
+}
