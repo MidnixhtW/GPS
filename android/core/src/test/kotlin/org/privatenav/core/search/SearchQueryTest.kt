@@ -1,5 +1,6 @@
 package org.privatenav.core.search
 
+import org.privatenav.core.pack.createForTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -28,6 +29,17 @@ class SearchQueryTest {
     @Test fun abbreviationExpands() {
         assertEquals("(\"st\"* OR \"street\"*)", SearchQuery.match(ParsedQuery(listOf("st"), emptyList()), abbr))
         assertEquals("\"peachtree\"* AND (\"st\"* OR \"street\"*)", SearchQuery.match(SearchQuery.parse("123 Peachtree St"), abbr))
+    }
+
+    // P3 review I3: the schema's prefix index is '2 3 4', so a one-letter prefix would scan every term with that letter.
+    @Test fun oneLetterWordsAreExactTerms() {
+        assertEquals("\"a\"", SearchQuery.match(SearchQuery.parse("a"), abbr))
+        assertEquals("\"i\" AND \"peachtree\"*", SearchQuery.match(SearchQuery.parse("I Peachtree"), abbr))
+        // A one-letter abbreviation stays exact; its long form keeps its prefix.
+        assertEquals("(\"n\" OR \"north\"*) AND \"main\"*", SearchQuery.match(SearchQuery.parse("N Main"), mapOf("n" to "north")))
+        assertEquals("\"ab\"*", SearchQuery.match(SearchQuery.parse("ab"), abbr))
+        // One letter outside the Basic Multilingual Plane is still one letter.
+        assertEquals("\"\uD840\uDC00\"", SearchQuery.match(ParsedQuery(listOf("\uD840\uDC00"), emptyList()), emptyMap()))
     }
 
     @Test fun ftsOperatorsAreEscaped() {

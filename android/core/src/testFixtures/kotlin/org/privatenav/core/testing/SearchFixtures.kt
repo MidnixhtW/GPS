@@ -1,5 +1,6 @@
 package org.privatenav.core.testing
 
+import org.privatenav.core.pack.createForTest
 import org.privatenav.core.pack.PackDb
 import java.io.File
 

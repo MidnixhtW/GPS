@@ -52,6 +52,49 @@ class PackDbTest {
         }
     }
 
+    // P3 review I3: a slow query (a superseded keystroke) never makes the next one wait.
+    @Test fun aRunningQueryDoesNotBlockTheNext() {
+        val f = tmp.newFile("pool.sqlite")
+        PackDb.createForTest(f, schema("search.sql")).use { it.exec("INSERT INTO meta(k, v) VALUES ('version', '1')") }
+        PackDb.open(f).use { db ->
+            val inside = java.util.concurrent.CountDownLatch(1)
+            val release = java.util.concurrent.CountDownLatch(1)
+            val slow = Thread {
+                db.query("SELECT v FROM meta") { inside.countDown(); release.await() }
+            }.apply { start() }
+            assertTrue(inside.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val next = java.util.concurrent.Executors.newSingleThreadExecutor()
+            try {
+                val r = next.submit<List<String>> { db.query("SELECT v FROM meta") { it.getText(0) } }
+                assertEquals(listOf("1"), r.get(2, java.util.concurrent.TimeUnit.SECONDS))
+            } finally {
+                release.countDown()
+                slow.join(5_000)
+                next.shutdownNow()
+            }
+        }
+    }
+
+    @Test fun closeWhileAQueryRunsLetsItFinish() {
+        val f = tmp.newFile("close.sqlite")
+        PackDb.createForTest(f, schema("search.sql")).use { it.exec("INSERT INTO meta(k, v) VALUES ('version', '1')") }
+        val db = PackDb.open(f)
+        val inside = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        var got: List<String>? = null
+        val t = Thread { got = db.query("SELECT v FROM meta") { inside.countDown(); release.await(); it.getText(0) } }.apply { start() }
+        assertTrue(inside.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        db.close()
+        release.countDown()
+        t.join(5_000)
+        assertEquals(listOf("1"), got)
+        try {
+            db.query("SELECT 1") { }
+            fail("closed")
+        } catch (_: IllegalStateException) {
+        }
+    }
+
     @Test fun openMissingFileThrows() {
         try {
             PackDb.open(java.io.File(tmp.root, "missing.sqlite")).close()

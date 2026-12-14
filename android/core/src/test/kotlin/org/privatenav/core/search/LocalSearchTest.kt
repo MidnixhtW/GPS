@@ -1,5 +1,6 @@
 package org.privatenav.core.search
 
+import org.privatenav.core.pack.createForTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -151,6 +152,20 @@ class LocalSearchTest {
         val d = db()
         d.close()
         assertTrue(search(d).search("piedmont", ATLANTA).isEmpty())
+    }
+
+    @Test fun oneLetterFindsWordsNotPrefixes() {
+        val s = search(db())
+        assertTrue(s.search("p", ATLANTA).none { it.name.startsWith("Piedmont") })
+        assertEquals("Piedmont Hospital", s.search("pi hosp", ATLANTA).first().name)
+    }
+
+    @Test fun aCancelledSearchStopsBeforeTheNextPack() {
+        var asked = 0
+        val a = db(name = "a.sqlite")
+        val s = LocalSearch({ listOf(a, a, a) }) { _, e -> errors += e }
+        assertTrue(s.search("piedmont", ATLANTA, cancelled = { asked++ > 0 }).isEmpty())
+        assertTrue("checked once per pack at most", asked <= 3)
     }
 
     @Test fun aBrokenDatabaseIsSkipped() {

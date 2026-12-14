@@ -18,9 +18,19 @@ class PackDbException(message: String?, cause: Throwable?) : RuntimeException(me
 /**
  * One pack database (search.sqlite, data.sqlite), through the SQLite bundled with androidx.sqlite: Android's own
  * build may lack FTS5 (spec §7.6). Pack files are opened read-only, so nothing on the phone can change a verified
- * pack. One connection, used by one caller at a time.
+ * pack.
+ *
+ * Each query runs on a connection of its own from a small pool, so a slow query (a keystroke the user has typed past)
+ * never makes the next one wait. Closing lets running queries finish, then closes their connections.
  */
-class PackDb private constructor(private val conn: SQLiteConnection) : Closeable {
+class PackDb private constructor(
+    first: SQLiteConnection,
+    private val opener: () -> SQLiteConnection,
+    private val maxConnections: Int,
+) : Closeable {
+    private val lock = Object()
+    private val idle = ArrayDeque<SQLiteConnection>().apply { add(first) }
+    private var total = 1
     private var closed = false
 
     /**
@@ -28,16 +38,19 @@ class PackDb private constructor(private val conn: SQLiteConnection) : Closeable
      * every row with [row]. Throws [PackDbException] on an SQL error, as SQLite reports it, and
      * [IllegalStateException] once closed.
      */
-    @Synchronized
     fun <T> query(sql: String, args: List<Any?> = emptyList(), row: (SQLiteStatement) -> T): List<T> {
-        check(!closed) { "PackDb is closed" }
-        return wrap {
-            conn.prepare(sql).use { st ->
-                args.forEachIndexed { i, a -> bind(st, i + 1, a) }
-                val out = ArrayList<T>()
-                while (st.step()) out += row(st)
-                out
+        val conn = borrow()
+        try {
+            return wrap {
+                conn.prepare(sql).use { st ->
+                    args.forEachIndexed { i, a -> bind(st, i + 1, a) }
+                    val out = ArrayList<T>()
+                    while (st.step()) out += row(st)
+                    out
+                }
             }
+        } finally {
+            giveBack(conn)
         }
     }
 
@@ -46,18 +59,70 @@ class PackDb private constructor(private val conn: SQLiteConnection) : Closeable
         query(sql, args) { }
     }
 
-    @Synchronized
+    private fun borrow(): SQLiteConnection {
+        synchronized(lock) {
+            while (true) {
+                check(!closed) { "PackDb is closed" }
+                idle.removeFirstOrNull()?.let { return it }
+                if (total < maxConnections) {
+                    total++
+                    break
+                }
+                lock.wait()
+            }
+        }
+        // A new connection, opened outside the lock (it reads the file's header and schema).
+        return try {
+            wrap(opener)
+        } catch (e: Exception) {
+            synchronized(lock) {
+                total--
+                lock.notifyAll()
+            }
+            throw e
+        }
+    }
+
+    private fun giveBack(conn: SQLiteConnection) {
+        synchronized(lock) {
+            if (closed) {
+                total--
+                conn.close()
+            } else {
+                idle.addLast(conn)
+            }
+            lock.notifyAll()
+        }
+    }
+
     override fun close() {
-        if (closed) return
-        closed = true
-        conn.close()
+        synchronized(lock) {
+            if (closed) return
+            closed = true
+            idle.forEach { it.close() }
+            total -= idle.size
+            idle.clear()
+            lock.notifyAll()
+        }
     }
 
     companion object {
+        /** Connections per database: the query running now and up to two the user has typed past. */
+        private const val MAX_CONNECTIONS = 3
+
         private val driver by lazy { BundledSQLiteDriver() }
 
         /** Opens a pack database read-only. A missing file throws [PackDbException] and is never created. */
-        fun open(file: File): PackDb = PackDb(wrap { driver.open(file.path, SQLITE_OPEN_READONLY) })
+        fun open(file: File): PackDb {
+            val connect = { driver.open(file.path, SQLITE_OPEN_READONLY) }
+            return PackDb(wrap(connect), connect, MAX_CONNECTIONS)
+        }
+
+        /** Read-write, one connection: for building test databases only (testFixtures' `createForTest`). */
+        internal fun openWritable(file: File): PackDb {
+            val connect = { driver.open(file.path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE) }
+            return PackDb(wrap(connect), connect, 1)
+        }
 
         private inline fun <T> wrap(block: () -> T): T = try {
             block()
@@ -68,25 +133,6 @@ class PackDb private constructor(private val conn: SQLiteConnection) : Closeable
         } catch (e: RuntimeException) {
             throw PackDbException(e.message, e)
         }
-
-        /**
-         * Test helper: creates (or opens) [file] read-write and runs [schemaSql], several statements separated by `;`.
-         * `--` comments are dropped first, so a schema's comments must not hold string literals with `--` in them.
-         */
-        fun createForTest(file: File, schemaSql: String): PackDb {
-            val db = PackDb(wrap { driver.open(file.path, SQLITE_OPEN_READWRITE or SQLITE_OPEN_CREATE) })
-            try {
-                statements(schemaSql).forEach { db.exec(it) }
-            } catch (e: Exception) {
-                db.close()
-                throw e
-            }
-            return db
-        }
-
-        private fun statements(sql: String): List<String> =
-            sql.lineSequence().joinToString("\n") { it.substringBefore("--") }
-                .split(';').map { it.trim() }.filter { it.isNotEmpty() }
 
         private fun bind(st: SQLiteStatement, i: Int, a: Any?) {
             when (a) {

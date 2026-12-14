@@ -28,10 +28,20 @@ class LocalSearch(
 
     private class Candidate(val result: SearchResult, val score: Double, val weight: Double)
 
-    fun search(raw: String, near: LatLng?, limit: Int = 10): List<SearchResult> {
+    /**
+     * The best [limit] results for [raw]. [cancelled] is checked before each pack: a superseded search (the user typed
+     * on) stops there and returns nothing, instead of querying the remaining packs.
+     */
+    fun search(raw: String, near: LatLng?, limit: Int = 10, cancelled: () -> Boolean = { false }): List<SearchResult> {
         val q = SearchQuery.parse(raw)
         if (q.words.isEmpty() || limit <= 0) return emptyList()
-        val all = dbs().flatMap { db -> candidates(db, q, near) }
+        val found = ArrayList<Candidate>()
+        for (db in dbs()) {
+            if (cancelled()) return emptyList()
+            found += candidates(db, q, near)
+        }
+        if (cancelled()) return emptyList()
+        val all = found
             .sortedWith(compareBy<Candidate> { it.score }.thenByDescending { it.weight })
         // Packs overlap along their borders: the same place from two packs is shown once.
         val out = ArrayList<SearchResult>(limit)

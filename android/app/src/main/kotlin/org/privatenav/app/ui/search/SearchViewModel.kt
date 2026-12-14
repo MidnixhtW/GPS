@@ -131,7 +131,11 @@ class SearchViewModel(
 
     private suspend fun runLocal(q: String): SearchUi {
         val here = graph.gps.lastFix
-        val found = withContext(Dispatchers.IO) { graph.localSearch.search(q, here) }
+        val found = withContext(Dispatchers.IO) {
+            val job = coroutineContext[Job]
+            // A keystroke cancels this job: the search then stops before its next pack.
+            graph.localSearch.search(q, here, cancelled = { job?.isActive == false })
+        }
         if (found.isEmpty()) return SearchUi.NoLocalResults(q.trim(), target()?.info?.name)
         return SearchUi.Results(
             found.map { r ->
