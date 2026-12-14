@@ -29,6 +29,9 @@ to sign generate their own keys at run time. The real pack signing key is made a
 - `format` is 1. A manifest or catalog with any other format is refused.
 - A file's `name` (where it is installed) and `url` (the release asset, relative to the manifest) are
   relative paths: no leading `/`, no `\`, no `.` or `..` segment.
+- Entries inside `style.tar` and a `.pnpack` follow the same rules, except a path segment may hold inner
+  spaces (font stack folders such as `fonts/Noto Sans Regular/0-255.pbf`). Only plain ustar files and
+  folders; links, pax and GNU headers are refused.
 - `sha256` and `unpacked_sha256` are 64 lowercase hex characters. `compression` is `none` or `gzip`; gzip
   files also carry `unpacked_bytes` and `unpacked_sha256`. Every release asset is under 2 GiB.
 - Segment keys round each coordinate to 5 decimals half-even on the exact binary value (Python's `%.5f`;
