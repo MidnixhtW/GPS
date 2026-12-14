@@ -205,8 +205,10 @@ system pieces (notifications, WorkManager, volume keys).
    {hub}. See what we send."), Report and traffic come back, and the hands-free keys work as in v1.1. The launcher
    icon's long-press menu now has "Report hazard" (cold start and warm, as in v1.1); removing the last hub removes it
    (a pinned copy is greyed out by the launcher).
-4. **What We Send** in three states (no hub; hub; hub and full server) matches `docs/design/2026-12-14-app-ux-design.md`
-   §13 word for word, and the download row names the current source (GitHub, a custom host, or the hub).
+4. **What We Send** in four states (no hub; hub; hub and full server; no map with only a hub) matches `docs/design/2026-12-14-app-ux-design.md`
+   §13 word for word, and the download row names the current source (GitHub, a custom host, or the hub). With a
+   hub, pan the map and check in the hub's log (or a proxy) that only `/v1/reports` and `/v1/speeds` for the squares
+   on screen are asked, as the reports row says.
 5. **Migration (v1.1 → 2.0.0).** Install the v1.1 APK, add a server, change some settings, then install 2.0.0 over
    it. Saved servers and settings are kept, nothing new is contacted at start (proxy), and the map shows once:
    "Maps can now run on this phone. Download the Georgia map so your searches and routes stay here." Not now hides
