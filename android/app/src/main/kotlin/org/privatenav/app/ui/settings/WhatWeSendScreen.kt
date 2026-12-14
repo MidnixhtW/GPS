@@ -91,8 +91,8 @@ fun WhatWeSendContent(
             Item(stringResource(R.string.wws_search_t), nothingSent)
             Item(stringResource(R.string.wws_route_t), nothingSent)
             Item(stringResource(R.string.wws_map_t), nothingSent)
-            // Map browsing still asks the hub for the reports in the squares on screen (no decoys), as v1.1 said.
-            if (hubs) Item(stringResource(R.string.wws_reports_t), stringResource(R.string.wws_reports_pack) + " " + stringResource(R.string.wws_viewport_reports))
+            // No route can be planned here, so the only squares the hub gets are those on screen (no decoys), as v1.1 said.
+            if (hubs) Item(stringResource(R.string.wws_reports_t), stringResource(R.string.wws_viewport_only))
         } else {
             // A full server is only ever asked by a tap (search) or for a trip outside the maps (route), spec §7.3.
             Item(

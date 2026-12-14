@@ -145,13 +145,13 @@ class WhatWeSendTest {
         assertEquals(
             listOf(
                 "What We Send",
-                "Only reports go to Georgia Community (georgia.privatenav.example). Search, routes and the map need a map on this " +
-                    "phone or a full server, so nothing is sent for them.",
+                "Only reports, your votes and the map squares you look at go to Georgia Community (georgia.privatenav.example). " +
+                    "Search, routes and the map need a map on this phone or a full server, so nothing is sent for them.",
                 "When you download or update a map", "GitHub sees your internet address, which map and when. Nothing about your trips.",
                 "When you search", "Nothing is sent.",
                 "When you plan a route", "Nothing is sent.",
                 "To draw the map", "Nothing is sent.",
-                "To show reports", "$tiles The map squares you're looking at go too, for the reports on them.",
+                "To show reports", "The map squares you're looking at, for the reports on them.",
                 "When you report", "What it is, where (rounded to about 30 feet), and when (rounded to the minute).",
                 "When you answer \"Still there?\"", "Which report, and your answer.",
                 "Never sent",

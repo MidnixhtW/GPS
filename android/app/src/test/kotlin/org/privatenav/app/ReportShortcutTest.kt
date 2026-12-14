@@ -36,6 +36,35 @@ class ReportShortcutTest {
         awaitTrue { ids().isEmpty() }
     }
 
+    /** v1.1's manifest shortcut used "report_hazard"; a pinned copy of it is immutable, so v2 needs its own id. */
+    @Test fun usesANewIdNotV11sManifestOne() = assertEquals("report_hazard_v2", REPORT_SHORTCUT_ID)
+
+    /** A copy pinned to the home screen is disabled with no hub (it would open the app and do nothing). */
+    @Test fun withdrawingDisablesPinnedCopiesAndPublishingEnablesThem() {
+        val sm = app.getSystemService(android.content.pm.ShortcutManager::class.java)
+        ReportShortcut.sync(app, hub = true)
+        ShortcutManagerCompat.requestPinShortcut(app, ShortcutManagerCompat.getDynamicShortcuts(app).single(), null)
+        awaitTrue { sm.pinnedShortcuts.any { it.id == REPORT_SHORTCUT_ID } }
+
+        val log = mutableListOf<String>()
+        val recording = object : ReportShortcut.Launcher {
+            override fun publish(context: android.content.Context, info: androidx.core.content.pm.ShortcutInfoCompat) {
+                log += "publish ${info.id}"; ReportShortcut.Compat.publish(context, info)
+            }
+            override fun withdraw(context: android.content.Context, id: String, disabledMessage: String) {
+                log += "withdraw $id: $disabledMessage"; ReportShortcut.Compat.withdraw(context, id, disabledMessage)
+            }
+        }
+        ReportShortcut.sync(app, hub = false, launcher = recording)
+        assertTrue(ids().isEmpty())
+        // Robolectric's ShortcutManager doesn't clear a disabled pinned shortcut's isEnabled flag: check the call.
+        assertEquals(listOf("withdraw $REPORT_SHORTCUT_ID: Add a hub to report hazards."), log)
+        ReportShortcut.sync(app, hub = true, launcher = recording)
+        assertEquals("publish $REPORT_SHORTCUT_ID", log.last())
+        // (Robolectric's pushDynamicShortcut only updates a pinned copy; the launcher's side is VERIFY-v2 §9 step 3.)
+        assertTrue(sm.pinnedShortcuts.any { it.id == REPORT_SHORTCUT_ID })
+    }
+
     @Test fun manifestDeclaresNoStaticShortcut() {
         val info = app.packageManager.getActivityInfo(
             android.content.ComponentName(app, MainActivity::class.java), android.content.pm.PackageManager.GET_META_DATA,

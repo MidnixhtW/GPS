@@ -203,8 +203,11 @@ system pieces (notifications, WorkManager, volume keys).
    "Share road speeds" or "Hands-free report" rows. Find along the route still lists fuel, charging and parking.
 3. **Add a hub** (Settings › Reports and traffic › a community hub). The chip adds the hub's name (TalkBack "…Hub:
    {hub}. See what we send."), Report and traffic come back, and the hands-free keys work as in v1.1. The launcher
-   icon's long-press menu now has "Report hazard" (cold start and warm, as in v1.1); removing the last hub removes it
-   (a pinned copy is greyed out by the launcher).
+   icon's long-press menu now has "Report hazard" (cold start and warm, as in v1.1). Pin it to the home screen, then
+   remove the last hub: the menu entry goes and the pinned copy is greyed out ("Add a hub to report hazards."); add a
+   hub again and the pinned copy works. After the v1.1 → 2.0.0 upgrade (step 5), a "Report hazard" pinned under v1.1
+   (id `report_hazard`, from the old manifest) is greyed out by the launcher, and the new one (`report_hazard_v2`)
+   appears in the menu with a hub.
 4. **What We Send** in four states (no hub; hub; hub and full server; no map with only a hub) matches `docs/design/2026-12-14-app-ux-design.md`
    §13 word for word, and the download row names the current source (GitHub, a custom host, or the hub). With a
    hub, pan the map and check in the hub's log (or a proxy) that only `/v1/reports` and `/v1/speeds` for the squares

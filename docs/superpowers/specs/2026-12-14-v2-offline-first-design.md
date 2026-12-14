@@ -351,7 +351,7 @@ The stand-in may not change privacy rules, so this amendment is **pending the re
 
 1. **No identity.** Pack downloads send no ids, cookies or conditional headers, and use a fixed User-Agent.
 2. **No trips.** With a pack, no request carries a trip. The traffic working file on the phone holds speeds for route tiles plus decoys. It is cleared after 15 min and at app start. It is excluded from backup.
-3. **Area, not route.** Reports and speeds are still read by tile with decoys. Place and segment tiles are now local, so no decoys are needed for them.
+3. **Area, not route.** Reports and speeds along a route are still read by tile with decoys. Browsing the map reads them for the squares on screen, with no decoys, as in v1.1 (decoys scattered around one block of squares wouldn't hide it); What We Send says so (§8.2, amended in P6 fix rounds 1 and 2). Place and segment tiles are now local, so no decoys are needed for them.
 4. **Reports.** Unchanged.
 5. **Speeds.** Unchanged, except that the segment key replaces `(way_id, index)`. The key carries no more information than the way and the direction.
 6. **No IP logs.** Unchanged on the hub. A mirror on a hub uses Caddy with logs off. GitHub's logging is out of our control, which 8.1 discloses.

@@ -335,6 +335,7 @@
     <string name="parking_forgotten">Parking spot forgotten.</string>
     <string name="shortcut_report_short">Report hazard</string>
     <string name="shortcut_report_long">Report a hazard while driving</string>
+    <string name="shortcut_report_disabled">Add a hub to report hazards.</string>
     <string name="hud_label">Heads-up display. Tap to leave.</string>
     <string name="hud_leave">Leave heads-up display</string>
     <string name="camera_alerts">Camera alerts</string>
@@ -496,9 +497,9 @@
     <string name="wws_route_outside">Outside them, %1$s gets your start, stops and destination.</string>
     <string name="wws_route_reroute">While you drive outside them, it gets your spot again if you leave the route or when the app checks for a faster way.</string>
     <string name="wws_viewport_traffic">The map squares you\'re looking at go too, for the reports and traffic on them.</string>
-    <string name="wws_viewport_reports">The map squares you\'re looking at go too, for the reports on them.</string>
+    <string name="wws_viewport_only">The map squares you\'re looking at, for the reports on them.</string>
     <string name="wws_intro_pack_split">Your map, searches and routes stay on this phone while you\'re inside your maps. Reports and traffic go to %1$s. Trips outside your maps go to %2$s.</string>
-    <string name="wws_intro_hub_nomap">Only reports go to %1$s. Search, routes and the map need a map on this phone or a full server, so nothing is sent for them.</string>
+    <string name="wws_intro_hub_nomap">Only reports, your votes and the map squares you look at go to %1$s. Search, routes and the map need a map on this phone or a full server, so nothing is sent for them.</string>
     <string name="wws_nothing_sent">Nothing is sent.</string>
     <string name="wws_route_tap">So does a tap on \"Route with %1$s instead\".</string>
     <string name="wws_reports_traffic_t">To show reports and traffic</string>
