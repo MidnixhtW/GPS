@@ -152,6 +152,15 @@ class SettingsTest {
         compose.onNodeWithText("Hands-free report").assertDoesNotExist()
     }
 
+    /** Spec §7.8: the Server section becomes Hub; a full server still appears in the same list. */
+    @Test fun serverSectionReadsHub() {
+        withPrimary()
+        showSettings()
+        compose.onNodeWithText("Hub").performScrollTo()
+        compose.onNodeWithText("Server").assertDoesNotExist()
+        compose.onNodeWithText("Georgia Community").performScrollTo()
+    }
+
     @Test fun noHubSettingsShowsAddAHub() {
         var opened = 0
         compose.setContent { PrivateNavTheme(false) { SettingsScreen(vm, {}, onServers = { opened++ }, {}) } }
