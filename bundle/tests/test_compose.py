@@ -1,6 +1,7 @@
 """docker-compose.yml checks with `docker compose config` (no daemon needed)."""
 
 import json
+import os
 import shutil
 import subprocess
 
@@ -68,3 +69,23 @@ def test_caddy_email_option(tmp_path):
 
     assert caddy_env("")["CADDY_EMAIL_OPTION"] == ""
     assert caddy_env("ops@example.org")["CADDY_EMAIL_OPTION"] == "email ops@example.org"
+
+
+def test_setup_services_follow_setup_data(tmp_path):
+    """setup.sh --refresh builds into data/next through SETUP_DATA; the live
+    services keep reading ./data."""
+    env = tmp_path / ".env"
+    env.write_text("SITE_ADDRESS=nav.example.org\n")
+    out = subprocess.run(
+        ["docker", "compose", "-f", str(BUNDLE / "docker-compose.yml"), "--env-file", str(env),
+         "--profile", "setup", "config", "--format", "json"],
+        check=True, capture_output=True, text=True,
+        env={**os.environ, "SETUP_DATA": "/srv/next", "CONFIG_FILE": "/srv/c.toml"},
+    ).stdout
+    svc = json.loads(out)["services"]
+    for n in ("builder", "tiles", "photon-import"):
+        assert any(v["source"] == "/srv/next" and v["target"] == "/data" for v in svc[n]["volumes"]), n
+    assert any(v["source"] == "/srv/next/extract.osm.pbf" for v in svc["nominatim"]["volumes"])
+    assert any(v["source"] == "/srv/c.toml" for v in svc["builder"]["volumes"])
+    for n in ("hub", "router", "photon"):
+        assert not any(v["source"].startswith("/srv/next") for v in svc[n]["volumes"]), n

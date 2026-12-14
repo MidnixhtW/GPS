@@ -10,5 +10,6 @@ java -Xmx"${PHOTON_HEAP:-3g}" -jar /opt/photon.jar import \
     -languages en -country-codes us
 rm -rf /data/photon-previous
 if [ -d /data/photon ]; then mv /data/photon /data/photon-previous; fi
+chown -R 10003:10003 /data/photon-next
 mv /data/photon-next /data/photon
 rm -rf /data/photon-previous

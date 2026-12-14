@@ -12,3 +12,5 @@ bundle/.env
 __pycache__/
 *.egg-info/
 .pytest_cache/
+bundle/www-template/node_modules/
+bundle/www-template/package*.json

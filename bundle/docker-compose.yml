@@ -48,7 +48,8 @@ services:
     build: photon
     image: private-nav/photon:local
     volumes:
-      - ./data/photon:/data/photon:ro
+      # Photon (OpenSearch) needs write access to its own data directory.
+      - ./data/photon:/data/photon
 
   # --- setup only (./setup.sh runs these) ---
   builder:
@@ -57,8 +58,9 @@ services:
     image: private-nav/builder:local
     networks: [internal]
     volumes:
-      - ./data:/data
-      - ./private-nav.toml:/config.toml:ro
+      - ${SETUP_DATA:-./data}:/data
+      - ${CONFIG_FILE:-./private-nav.toml}:/config.toml:ro
+      - ./www-template:/www-template:ro
 
   tiles:
     profiles: [setup]
@@ -68,7 +70,7 @@ services:
     environment:
       STATE: ${STATE:-}
     volumes:
-      - ./data:/data
+      - ${SETUP_DATA:-./data}:/data
 
   nominatim:
     <<: *no-logs
@@ -81,7 +83,7 @@ services:
       IMPORT_STYLE: address
       NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-}
     volumes:
-      - ./data/extract.osm.pbf:/data/extract.osm.pbf:ro
+      - ${SETUP_DATA:-./data}/extract.osm.pbf:/data/extract.osm.pbf:ro
       - nominatim_db:/var/lib/postgresql/16/main
 
   photon-import:
@@ -95,7 +97,7 @@ services:
     environment:
       NOMINATIM_PASSWORD: ${NOMINATIM_PASSWORD:-}
     volumes:
-      - ./data:/data
+      - ${SETUP_DATA:-./data}:/data
 
 networks:
   internal: {}
