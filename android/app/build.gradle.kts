@@ -40,6 +40,28 @@ android {
     }
 }
 
+// The community server list lives at the repo root and is copied into the APK; the app never downloads it.
+abstract class CopyCommunityList : DefaultTask() {
+    @get:InputFile abstract val source: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun copy() {
+        val out = outputDir.get().asFile
+        out.mkdirs()
+        source.get().asFile.copyTo(out.resolve("community.json"), overwrite = true)
+    }
+}
+
+val copyCommunityList by tasks.registering(CopyCommunityList::class) {
+    source.set(rootProject.layout.projectDirectory.file("../servers/community.json"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyCommunityList, CopyCommunityList::outputDir)
+    }
+}
+
 configurations.all {
     resolutionStrategy.dependencySubstitution {
         substitute(module("org.maplibre.gl:android-sdk")).using(module("org.maplibre.gl:android-sdk-opengl:${libs.versions.maplibre.get()}"))
