@@ -1,0 +1,10 @@
+{"type":"FeatureCollection","features":[
+ {"type":"Feature","geometry":{"type":"Point","coordinates":[-84.3733,33.7851]},
+  "properties":{"osm_id":123,"osm_type":"W","name":"Piedmont Park","city":"Atlanta","state":"Georgia","country":"United States","osm_key":"leisure","osm_value":"park"}},
+ {"type":"Feature","geometry":{"type":"Point","coordinates":[-84.3880,33.7490]},
+  "properties":{"street":"Peachtree Street NE","housenumber":"100","city":"Atlanta","state":"Georgia"}},
+ {"type":"Feature","geometry":{"type":"Point","coordinates":[-86.8,33.5]},
+  "properties":{"name":"Piedmont","state":"Alabama"}},
+ {"type":"Feature","geometry":{"type":"Point","coordinates":[-84.0,33.0]},
+  "properties":{"osm_key":"highway"}}
+]}

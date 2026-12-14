@@ -1,0 +1,122 @@
+package org.privatenav.app.ui.search
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.privatenav.app.AppGraph
+import org.privatenav.app.AppRouter
+import org.privatenav.app.Screen
+import org.privatenav.core.format.Distances
+import org.privatenav.core.geo.Geo
+import org.privatenav.core.places.Place
+import org.privatenav.core.places.PlaceKind
+import org.privatenav.core.search.PhotonClient
+import org.privatenav.core.search.SearchResult
+import java.io.IOException
+import java.util.Locale
+
+sealed interface SearchUi {
+    data object Empty : SearchUi
+    data object Loading : SearchUi
+    data class Results(val items: List<ResultRow>) : SearchUi
+    data class NoResults(val query: String) : SearchUi
+    data object Offline : SearchUi
+}
+
+data class ResultRow(val result: SearchResult, val distanceText: String?, val outside: Boolean)
+
+/** Search goes to the primary server's geocoder only; nothing typed is stored. */
+class SearchViewModel(
+    private val graph: AppGraph,
+    private val router: AppRouter,
+    private val debounceMs: Long = 300,
+) : ViewModel() {
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    private val _results = MutableStateFlow<SearchUi>(SearchUi.Empty)
+    val results: StateFlow<SearchUi> = _results.asStateFlow()
+
+    /** Home, Work, favorites, and recents when remembering is on. */
+    val saved: StateFlow<List<Place>> = combine(graph.placesStore.places, graph.settings) { places, s ->
+        val order = listOf(PlaceKind.HOME, PlaceKind.WORK, PlaceKind.FAVORITE, PlaceKind.RECENT)
+        places.filter { it.kind != PlaceKind.RECENT || s.rememberRecents }.sortedBy { order.indexOf(it.kind) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val serverName: String? get() = graph.serverRepository.registry.value.primary?.info?.name
+
+    private var job: Job? = null
+
+    fun setQuery(q: String) {
+        _query.value = q
+        job?.cancel()
+        if (q.isBlank()) {
+            _results.value = SearchUi.Empty
+            return
+        }
+        job = viewModelScope.launch {
+            delay(debounceMs)
+            _results.value = SearchUi.Loading
+            _results.value = run(q)
+        }
+    }
+
+    private suspend fun run(q: String): SearchUi {
+        val server = graph.serverRepository.registry.value.primary ?: return SearchUi.Offline
+        return try {
+            val found = PhotonClient(graph.http, server.info.services.search).search(q)
+            if (found.isEmpty()) {
+                SearchUi.NoResults(q.trim())
+            } else {
+                val here = graph.gps.lastFix
+                val registry = graph.serverRepository.registry.value
+                SearchUi.Results(
+                    found.map { r ->
+                        ResultRow(
+                            result = r,
+                            distanceText = here?.let { Distances.short(Geo.distanceM(it, r.at), graph.settings.value.units) },
+                            outside = !registry.covers(r.at),
+                        )
+                    },
+                )
+            }
+        } catch (_: IOException) {
+            SearchUi.Offline
+        }
+    }
+
+    private fun ResultRow.toPlace(kind: PlaceKind) = Place(
+        id = String.format(Locale.US, "%.6f,%.6f", result.at.lat, result.at.lon),
+        name = result.name,
+        detail = result.detail,
+        at = result.at,
+        kind = kind,
+    )
+
+    /** Opens route preview; adds a recent only when remembering is on. */
+    fun pick(row: ResultRow) {
+        val place = row.toPlace(PlaceKind.RECENT)
+        viewModelScope.launch { graph.placesStore.addRecent(place, enabled = graph.settings.value.rememberRecents) }
+        router.go(Screen.Preview(place))
+    }
+
+    fun pickSaved(place: Place) {
+        router.go(Screen.Preview(place))
+    }
+
+    fun save(row: ResultRow, kind: PlaceKind) {
+        viewModelScope.launch { graph.placesStore.save(row.toPlace(kind)) }
+    }
+
+    fun remove(place: Place) {
+        viewModelScope.launch { graph.placesStore.remove(place.id) }
+    }
+}

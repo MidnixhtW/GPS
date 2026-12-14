@@ -15,6 +15,8 @@ import org.privatenav.app.map.LiveMap
 import org.privatenav.app.ui.map.MapScreen
 import org.privatenav.app.ui.map.MapViewModel
 import org.privatenav.app.ui.onboarding.AllowLocationScreen
+import org.privatenav.app.ui.search.SearchScreen
+import org.privatenav.app.ui.search.SearchViewModel
 import org.privatenav.app.ui.onboarding.ChooseServerScreen
 import org.privatenav.app.ui.onboarding.OnboardingViewModel
 import org.privatenav.app.ui.onboarding.WelcomeScreen
@@ -27,6 +29,10 @@ fun AppContent(graph: AppGraph, router: AppRouter, screen: Screen) {
         Screen.ChooseServer -> ChooseServerScreen(onboardingVm(graph, router))
         Screen.AllowLocation -> AllowLocationScreen(onboardingVm(graph, router), onWhatWeSend = { router.go(Screen.WhatWeSend) })
         Screen.Map -> MapRoute(graph, router)
+        Screen.Search -> SearchScreen(
+            viewModel(key = "search", factory = factory { SearchViewModel(graph, router) }),
+            onBack = { router.back() },
+        )
         else -> Box(Modifier.fillMaxSize()) { Text(screen.toString()) }
     }
 }
