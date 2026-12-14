@@ -113,7 +113,11 @@ android {
 
     packaging {
         // Native libraries stay uncompressed and 16 KB aligned in the APK and are mapped from it, not extracted.
-        jniLibs { useLegacyPackaging = false }
+        jniLibs {
+            useLegacyPackaging = false
+            // x86 (32-bit) isn't one of the split ABIs, so the universal APK doesn't carry its libraries either (8 MB).
+            excludes += "lib/x86/**"
+        }
     }
 
     dependenciesInfo {

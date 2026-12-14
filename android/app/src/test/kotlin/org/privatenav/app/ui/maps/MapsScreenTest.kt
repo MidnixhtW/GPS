@@ -249,6 +249,27 @@ class MapsScreenTest {
         assertEquals(0, web.requestCount)
     }
 
+    @Test fun downloadThatFailsToQueueSaysSoInsteadOfCrashing() {
+        useMockSource()
+        val manager = PackManager(
+            context = ApplicationProvider.getApplicationContext(),
+            store = graph.packStore,
+            settingsStore = graph.settingsStore,
+            settings = graph.settings,
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default),
+            allowCleartextLocal = true,
+            workManager = { throw IllegalStateException("WorkManager is not initialized") },
+        )
+        val vm = MapsViewModel(graph, manager = manager, fetchCatalog = { emptyList() })
+        val job = vm.download(fx.pack().entry, overMobileData = false)
+        awaitTrue(10_000) { job.isCompleted }
+        assertFalse("not failed with an exception", job.isCancelled)
+        assertEquals(MapsMessage.DownloadNotStarted, vm.state.value.message)
+        assertEquals(null, vm.state.value.sheet)
+        show(vm)
+        compose.onNodeWithText("Couldn't start the download. Try again.").assertExists()
+    }
+
     @Test fun whatWeSendHasDownloadRow() {
         val pack = mutableStateOf<String?>(null)
         compose.setContent { Themed { WhatWeSendContent(emptyList(), Units.MILES, true, {}, downloadHost = "GitHub", packName = pack.value) } }
