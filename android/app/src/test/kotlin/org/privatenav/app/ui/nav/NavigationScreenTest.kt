@@ -12,6 +12,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
@@ -129,5 +132,41 @@ class NavigationScreenTest {
         compose.onNodeWithText("You've arrived").assertIsDisplayed()
         compose.onNodeWithText("Krog Street Market").assertIsDisplayed()
         compose.onNodeWithText("Done").assertHasClickAction()
+    }
+
+    // Audit I1: every driving prompt uses the bottom spot, in the trip bar's place; the turn sign stays on top.
+    @Test fun promptsTakeTheTripBarsPlaceAtTheBottom() {
+        listOf(
+            Prompt.StillThere(crash, 400.0),
+            Prompt.FasterRoute(org.privatenav.core.nav.RouteChoice("r"), 5, org.privatenav.core.nav.FasterReason.CLOSURE),
+            Prompt.LeftArea("Georgia Community"),
+        ).also { prompts ->
+            var ui by androidx.compose.runtime.mutableStateOf(base.copy(prompt = prompts.first(), promptSecondsLeft = 10))
+            compose.setContent { PrivateNavTheme(false) { NavContent(ui, map = { Box(it) }, nowMs = 0L) } }
+            prompts.forEach { prompt ->
+            ui = base.copy(prompt = prompt, promptSecondsLeft = 10)
+            compose.waitForIdle()
+            val sign = compose.onNodeWithContentDescription("Next turn: in 500 feet, turn right onto Ponce de Leon Ave").getBoundsInRoot()
+            val answer = compose.onNodeWithTag("prompt-right").getBoundsInRoot()
+            val root = compose.onRoot().getBoundsInRoot()
+            assertTrue("$prompt answer is in the lower half", answer.top > (root.bottom - root.top) / 2)
+            assertTrue(answer.top > sign.bottom)
+            compose.onNodeWithContentDescription("End trip").assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test fun tripBarBackWithoutPrompt() {
+        show()
+        compose.onNodeWithContentDescription("End trip").assertIsDisplayed()
+    }
+
+    // Audit I10: trip details use drive-m (20 sp), not the 14 sp label.
+    @Test fun tripDetailsAre20sp() {
+        show()
+        val node = compose.onNodeWithText("3.1 mi", substring = true).fetchSemanticsNode()
+        val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layout)
+        assertEquals(20f, layout.first().layoutInput.style.fontSize.value, 0.01f)
     }
 }

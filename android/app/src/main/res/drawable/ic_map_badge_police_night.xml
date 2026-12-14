@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Map badge: the 30 dp ic_badge_police centered in a 48 dp transparent box, so the map's hit area is 48 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="38.4" android:viewportHeight="38.4">
+    <group android:translateX="7.2" android:translateY="7.2">
+    <path android:fillColor="#4C78F0" android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:pathData="M12,1.5a10.5,10.5 0 1,0 0.001,0z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M12,5.5L17.5,7.5L17.5,12C17.5,15.2 15.2,17.6 12,18.5C8.8,17.6 6.5,15.2 6.5,12L6.5,7.5z"/>
+</group>
+</vector>

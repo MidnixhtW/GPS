@@ -33,7 +33,7 @@ sealed interface SearchUi {
 
 data class ResultRow(val result: SearchResult, val distanceText: String?, val outside: Boolean)
 
-/** Search goes to the primary server's geocoder only; nothing typed is stored. */
+/** Search goes to the geocoder of the server you're inside (else the primary) only; nothing typed is stored. */
 class SearchViewModel(
     private val graph: AppGraph,
     private val router: AppRouter,
@@ -53,7 +53,9 @@ class SearchViewModel(
         places.filter { it.kind != PlaceKind.RECENT || s.rememberRecents }.sortedBy { order.indexOf(it.kind) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val serverName: String? get() = graph.serverRepository.registry.value.primary?.info?.name
+    private fun target() = graph.serverRepository.registry.value.servingAt(graph.gps.lastFix)
+
+    val serverName: String? get() = target()?.info?.name
 
     private var job: Job? = null
 
@@ -72,7 +74,7 @@ class SearchViewModel(
     }
 
     private suspend fun run(q: String): SearchUi {
-        val server = graph.serverRepository.registry.value.primary ?: return SearchUi.Offline
+        val server = target() ?: return SearchUi.Offline
         return try {
             val found = PhotonClient(graph.http, server.info.services.search).search(q)
             if (found.isEmpty()) {
@@ -96,7 +98,9 @@ class SearchViewModel(
     }
 
     private fun ResultRow.toPlace(kind: PlaceKind) = Place(
-        id = String.format(Locale.US, "%.6f,%.6f", result.at.lat, result.at.lon),
+        // The kind is part of the id, so a favorite at Home's spot doesn't replace Home.
+        id = (if (kind == PlaceKind.RECENT) "" else kind.name.lowercase(Locale.ROOT) + ":") +
+            String.format(Locale.US, "%.6f,%.6f", result.at.lat, result.at.lon),
         name = result.name,
         detail = result.detail,
         at = result.at,

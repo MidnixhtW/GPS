@@ -87,6 +87,45 @@ class SettingsTest {
         compose.onNodeWithText("Choose a server run by people you trust.", substring = true).assertExists()
     }
 
+    // Audit I8 / privacy I7: What We Send says exactly what this build sends, with the decided copy.
+    @Test fun whatWeSendRouteStopsAndSegmentTiles() {
+        withPrimary()
+        showWws()
+        compose.onNodeWithText("Your start point, any stops, and where you're going. The server needs them to find the way.", substring = true).assertExists()
+        compose.onNodeWithText("To match your speed to a road, which map squares you drive through.", substring = true).assertExists()
+        compose.onNodeWithText("30 seconds to 15 minutes later", substring = true).assertExists()
+        compose.onNodeWithText("says it's set to keep no logs", substring = true).assertExists()
+    }
+
+    @Test fun whatWeSendHidesSegmentTilesWhenSharingOff() {
+        withPrimary()
+        vm.set { it.copy(shareSpeeds = false) }
+        awaitTrue { !settings().shareSpeeds }
+        showWws()
+        compose.onNodeWithText("which map squares you drive through", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun whatWeSendNamesEveryServer() {
+        withPrimary()
+        runBlocking { graph.serverRepository.add(triCounty, makePrimary = false) }
+        awaitTrue { vm.servers.value.size == 2 }
+        showWws()
+        compose.onNodeWithText(
+            "Everything goes to the servers you chose, and each one only while you're inside its area: " +
+                "Georgia Community (georgia.privatenav.example), Tri-County Nav (tri.example.org). Nothing goes to anyone else.",
+        ).assertExists()
+    }
+
+    @Test fun whatWeSendLogsOnServer() {
+        runBlocking { graph.serverRepository.add(testServer(logsOff = false), makePrimary = true) }
+        awaitTrue { vm.servers.value.isNotEmpty() }
+        showWws()
+        compose.onNodeWithText(
+            "Georgia Community doesn't say its logs are off, so it may keep your searches and route requests. Choose a server run by people you trust.",
+        ).assertExists()
+        compose.onNodeWithText("says it's set to keep no logs", substring = true).assertDoesNotExist()
+    }
+
     @Test fun recentsOffClearsThem() {
         val p = Place("r1", "Krog Street Market", null, LatLng(33.757, -84.364), PlaceKind.RECENT)
         vm.set { it.copy(rememberRecents = true) }

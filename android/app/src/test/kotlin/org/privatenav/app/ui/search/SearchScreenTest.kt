@@ -106,4 +106,28 @@ class SearchScreenTest {
         compose.onNodeWithText("Save as Home").performClick()
         awaitTrue { graph.placesStore.places.value.any { it.kind == PlaceKind.HOME && it.name == "Piedmont Park" } }
     }
+
+    // Audit I6: every saved place, Home and Work included, can be erased from the phone.
+    @Test fun homeAndWorkCanBeRemoved() {
+        runBlocking {
+            graph.placesStore.save(Place("h", "12 Oak St", "Atlanta", LatLng(33.7, -84.4), PlaceKind.HOME))
+            graph.placesStore.save(Place("w", "1 Peachtree", "Atlanta", LatLng(33.75, -84.39), PlaceKind.WORK))
+        }
+        show()
+        compose.onNodeWithContentDescription("Remove 12 Oak St").performClick()
+        compose.onNodeWithContentDescription("Remove 1 Peachtree").performClick()
+        awaitTrue { graph.placesStore.places.value.isEmpty() }
+    }
+
+    // Audit minor 14: a favorite at Home's coordinates no longer replaces Home.
+    @Test fun favoriteAtHomeKeepsHome() {
+        show()
+        type("piedmont")
+        val row = (vm.results.value as SearchUi.Results).items.first()
+        vm.save(row, PlaceKind.HOME)
+        awaitTrue { graph.placesStore.places.value.size == 1 }
+        vm.save(row, PlaceKind.FAVORITE)
+        awaitTrue { graph.placesStore.places.value.size == 2 }
+        assertEquals(setOf(PlaceKind.HOME, PlaceKind.FAVORITE), graph.placesStore.places.value.map { it.kind }.toSet())
+    }
 }

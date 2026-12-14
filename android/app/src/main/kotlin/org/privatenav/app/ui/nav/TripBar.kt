@@ -65,7 +65,7 @@ fun TripBar(
                 if (remainingM != null && remainingS != null) {
                     val arrive = Instant.ofEpochMilli(nowMs + (remainingS * 1000).toLong()).atZone(ZoneId.systemDefault())
                         .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
-                    Text(stringResource(R.string.trip_details, Distances.short(remainingM, units), arrive), style = PnType.label, color = p.onSurface2)
+                    Text(stringResource(R.string.trip_details, Distances.short(remainingM, units), arrive), style = PnType.driveM, color = p.onSurface2)
                 }
             }
             IconButton(onClick = onToggleMute, modifier = Modifier.size(64.dp)) {

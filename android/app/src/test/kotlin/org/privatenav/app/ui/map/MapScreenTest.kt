@@ -9,6 +9,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,9 +33,20 @@ class MapScreenTest {
     private val officialClosure = Report("o1", ReportType.CLOSED, 33.75, -84.39, ReportSource.OFFICIAL, 1_000, 1_000)
     private var state by mutableStateOf(base)
 
+    private var selected: Report? = null
+
     private fun show(s: MapUiState = base) {
         state = s
-        compose.setContent { PrivateNavTheme(false) { MapContent(state = state, map = { Box(it) }, nowMinute = 1_012) } }
+        compose.setContent { PrivateNavTheme(false) { MapContent(state = state, map = { Box(it.testTag("map")) }, nowMinute = 1_012, onSelect = { selected = it }) } }
+    }
+
+    @Test fun mapReportsReachableByTalkBack() {
+        show(base.copy(reports = listOf(userCrash, officialClosure)))
+        val node = compose.onNodeWithTag("map").fetchSemanticsNode()
+        val actions = node.config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+        assertEquals(listOf("Crash report. Open details.", "Road closed report. Open details."), actions.map { it.label })
+        compose.runOnIdle { actions[0].action() }
+        assertEquals(userCrash, selected)
     }
 
     @Test fun serverChipNamesServer() {

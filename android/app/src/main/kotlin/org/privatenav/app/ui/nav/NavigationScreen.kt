@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -83,7 +86,7 @@ fun NavigationScreen(
 fun pillText(pill: Pill, serverName: String): String = when (pill) {
     Pill.OUTSIDE_AREA -> stringResource(R.string.pill_outside)
     Pill.BACK_IN_AREA -> stringResource(R.string.back_in_area, serverName)
-    Pill.UNREACHABLE -> stringResource(R.string.unreachable_title, serverName)
+    Pill.UNREACHABLE -> stringResource(R.string.pill_unreachable, serverName)
     Pill.OFF_ROUTE_OUTSIDE -> stringResource(R.string.off_route_outside)
     Pill.REROUTING -> stringResource(R.string.rerouting)
 }
@@ -107,7 +110,7 @@ fun NavContent(
 ) = org.privatenav.app.ui.components.CappedFontScale {
     val p = LocalPnPalette.current
     val name = s.serverName ?: ""
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
         map(Modifier.fillMaxSize())
         if (s.arrived) {
             Surface(
@@ -122,24 +125,41 @@ fun NavContent(
                     s.destinationName?.let { Text(it, style = PnType.title, modifier = Modifier.semantics { heading() }) }
                     Text(stringResource(R.string.you_arrived), style = PnType.driveL)
                     Text(stringResource(R.string.no_record), style = PnType.body)
-                    PrimaryButton(stringResource(R.string.done), onDone)
+                    PrimaryButton(stringResource(R.string.done), onDone, Modifier.heightIn(min = 64.dp))
                 }
             }
             return@Box
         }
         onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }
-        // Bottom: speed, Report, trip bar. Drawn before the top so the turn sign stays above any sheet.
+        // Bottom: speed, Report, then the one prompt spot: a driving prompt (Still there?, Faster route, Left
+        // area) takes the trip bar's place, near the hand (design §4, §9 fix 4). Drawn before the top so the
+        // turn sign stays above any sheet. TalkBack order: turn sign, prompt, trip bar, Report, speed.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             reportOverlay()
             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Bottom) {
-                org.privatenav.app.ui.nav.SpeedCluster(s.drive.speedKmh, s.drive.limitKmh, s.units, s.overspeed)
+                Box(Modifier.semantics { traversalIndex = 4f }) {
+                    org.privatenav.app.ui.nav.SpeedCluster(s.drive.speedKmh, s.drive.limitKmh, s.units, s.overspeed)
+                }
                 Spacer(Modifier.weight(1f))
-                if (s.reportVisible && !reportHidden) ReportButton(onReport, driving = true)
+                if (s.reportVisible && !reportHidden) {
+                    Box(Modifier.semantics { traversalIndex = 3f }) { ReportButton(onReport, driving = true) }
+                }
             }
-            TripBar(s.drive.remainingS, s.drive.remainingM, s.units, nowMs, s.muted, onEnd, onOverview, onToggleMute)
+            val prompt = s.prompt
+            if (prompt != null) {
+                PromptCard(
+                    prompt, s.promptSecondsLeft, reducedMotion, name, onPromptLeft, onPromptRight,
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { traversalIndex = 1f },
+                )
+            } else {
+                TripBar(
+                    s.drive.remainingS, s.drive.remainingM, s.units, nowMs, s.muted, onEnd, onOverview, onToggleMute,
+                    Modifier.semantics { traversalIndex = 2f },
+                )
+            }
         }
         Column(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(12.dp),
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(12.dp).semantics { traversalIndex = 0f },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TurnSign(s.drive, s.units)
@@ -151,7 +171,6 @@ fun NavContent(
                     modifier = Modifier.align(Alignment.CenterHorizontally).semantics { liveRegion = LiveRegionMode.Polite },
                 ) { Text(pillText(pill, name), style = PnType.label, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
             }
-            s.prompt?.let { PromptCard(it, s.promptSecondsLeft, reducedMotion, name, onPromptLeft, onPromptRight) }
             s.toast?.let { Toast(it) }
         }
     }

@@ -137,12 +137,13 @@ fun PrivateNavMap(
             if (reports.isNotEmpty()) {
                 val byId = reports.associateBy { it.id }
                 val src = rememberGeoJsonSource(GeoJsonData.JsonString(MapGeoJson.reports(reports)))
-                val size = DpSize(30.dp, 30.dp)
-                val icons = ReportType.entries.map { t -> case(t.name.lowercase(), image(painterResource(org.privatenav.app.ui.components.badgeRes(t)), size)) }
+                // 48 dp icons (30 dp badge + transparent margin): the symbol hit test covers 48 dp.
+                val size = DpSize(48.dp, 48.dp)
+                val icons = ReportType.entries.map { t -> case(t.name.lowercase(), image(painterResource(org.privatenav.app.ui.components.mapBadgeRes(t, p.dark)), size)) }
                 SymbolLayer(
                     id = "pn-reports",
                     source = src,
-                    iconImage = switch(feature["type"].asString(), *icons.toTypedArray(), fallback = image(painterResource(R.drawable.ic_badge_hazard), size)),
+                    iconImage = switch(feature["type"].asString(), *icons.toTypedArray(), fallback = image(painterResource(org.privatenav.app.ui.components.mapBadgeRes(ReportType.HAZARD, p.dark)), size)),
                     iconAllowOverlap = const(true),
                     onClick = { features ->
                         val id = features.firstNotNullOfOrNull { f -> f.properties?.get("id")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } }

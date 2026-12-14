@@ -28,17 +28,24 @@ fun hostOf(address: String): String =
 fun WhatWeSendScreen(vm: SettingsViewModel, onBack: () -> Unit) {
     val s by vm.settings.collectAsState()
     val servers by vm.servers.collectAsState()
-    val primary = servers.firstOrNull()
-    WhatWeSendContent(primary?.info?.name, primary?.address?.let(::hostOf), s.units, s.shareSpeeds, onBack)
+    val list = servers.map { WwsServer(it.info.name, hostOf(it.address), it.logsOff) }
+    WhatWeSendContent(list, s.units, s.shareSpeeds, onBack)
 }
 
+/** One chosen server as What We Send names it; [logsOff] is what its info says about access logs. */
+data class WwsServer(val name: String, val host: String, val logsOff: Boolean)
+
 @Composable
-fun WhatWeSendContent(name: String?, host: String?, units: Units, shareSpeeds: Boolean, onBack: () -> Unit) =
+fun WhatWeSendContent(servers: List<WwsServer>, units: Units, shareSpeeds: Boolean, onBack: () -> Unit) =
     SubPage(stringResource(R.string.wws_title), onBack) {
         val p = LocalPnPalette.current
         val metric = units == Units.KILOMETERS
         Text(
-            if (name != null && host != null) stringResource(R.string.wws_intro, name, host) else stringResource(R.string.wws_intro_none),
+            when (servers.size) {
+                0 -> stringResource(R.string.wws_intro_none)
+                1 -> stringResource(R.string.wws_intro, servers[0].name, servers[0].host)
+                else -> stringResource(R.string.wws_intro_many, servers.joinToString(", ") { "${it.name} (${it.host})" })
+            },
             style = PnType.body,
         )
         Item(stringResource(R.string.wws_search_t), stringResource(R.string.wws_search))
@@ -54,6 +61,7 @@ fun WhatWeSendContent(name: String?, host: String?, units: Units, shareSpeeds: B
             stringResource(R.string.wws_drive, stringResource(if (metric) R.string.wws_edge_metric else R.string.wws_edge_imperial)),
             stringResource(if (shareSpeeds) R.string.wws_drive_on else R.string.wws_drive_off),
         )
+        if (shareSpeeds) Item(stringResource(R.string.wws_segments_t), stringResource(R.string.wws_segments))
         Item(stringResource(R.string.wws_vote_t), stringResource(R.string.wws_vote))
         Column(
             Modifier.fillMaxWidth().padding(top = 8.dp).background(p.surface2, RoundedCornerShape(12.dp)).padding(12.dp),
@@ -65,6 +73,9 @@ fun WhatWeSendContent(name: String?, host: String?, units: Units, shareSpeeds: B
             }
         }
         Item(stringResource(R.string.wws_see_t), stringResource(R.string.wws_see))
+        // Each server's own word on logs: the ones that say they're off, then any that don't.
+        servers.filter { it.logsOff }.forEach { Text(stringResource(R.string.wws_logs_off, it.name), style = PnType.body) }
+        servers.filterNot { it.logsOff }.forEach { Text(stringResource(R.string.wws_logs_on, it.name), style = PnType.body) }
     }
 
 @Composable

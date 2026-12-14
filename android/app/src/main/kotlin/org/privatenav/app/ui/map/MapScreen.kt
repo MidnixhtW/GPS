@@ -46,6 +46,7 @@ import org.privatenav.app.location.LocationPermission
 import org.privatenav.app.ui.components.Banner
 import org.privatenav.app.ui.components.ReportButton
 import org.privatenav.app.ui.components.ServerChip
+import org.privatenav.app.ui.components.reportActions
 import org.privatenav.app.ui.theme.LocalPnPalette
 import org.privatenav.app.ui.theme.PnType
 import org.privatenav.core.hub.Report
@@ -125,7 +126,7 @@ fun MapContent(
 ) {
     val p = LocalPnPalette.current
     Box(Modifier.fillMaxSize()) {
-        map(Modifier.fillMaxSize())
+        map(Modifier.fillMaxSize().reportActions(state.reports, onSelect))
 
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp),
@@ -144,18 +145,20 @@ fun MapContent(
             if (!state.hasLocation) {
                 Banner(body = stringResource(R.string.location_off), action = stringResource(R.string.open_settings), onAction = onOpenLocation)
             }
-            if (state.tripEnded) {
-                Banner(
-                    body = stringResource(R.string.trip_ended),
-                    action = stringResource(R.string.resume),
-                    onAction = onResume,
-                )
-            }
         }
 
         onScrim?.let { org.privatenav.app.ui.report.ReportScrim(it, Modifier.fillMaxSize()) }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             state.toast?.let { Toast(it) }
+            // "Trip ended [Resume]" uses the bottom prompt spot (design §6); it disappears after 8 s.
+            if (state.tripEnded) {
+                Banner(
+                    body = stringResource(R.string.trip_ended),
+                    action = stringResource(R.string.resume),
+                    onAction = onResume,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
             overlay()
             val selected = state.selected
             if (selected != null) {

@@ -143,10 +143,9 @@ private fun SavedRow(place: Place, onPick: () -> Unit, onRemove: () -> Unit) {
             Text(title, style = PnType.body.copy(fontWeight = PnType.label.fontWeight))
             sub?.let { Text(it, style = PnType.label, color = p.onSurface2, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        if (place.kind == PlaceKind.RECENT || place.kind == PlaceKind.FAVORITE) {
-            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
-                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.remove_stop, place.name))
-            }
+        // Every saved place can be erased from the phone, Home and Work included.
+        IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.remove_stop, place.name))
         }
     }
 }

@@ -16,7 +16,11 @@ import org.privatenav.core.geo.Polyline
 import org.privatenav.core.hub.Report
 import org.privatenav.core.speeds.TrafficLine
 
-/** The production map: loads the primary server's style (recolored at night) and draws [PrivateNavMap]. */
+/**
+ * The production map: loads the style of the server for the current position (the primary when outside
+ * every area or before the first fix), recolored at night, and draws [PrivateNavMap]. The area outside
+ * all saved servers is shaded.
+ */
 @Composable
 fun LiveMap(
     graph: AppGraph,
@@ -32,8 +36,9 @@ fun LiveMap(
 ) {
     graph.installMapHttp() // idempotent; must run before the first MapLibre request
     val registry by graph.serverRepository.registry.collectAsState()
+    val serving by graph.serving.collectAsState()
     val dark = LocalPnPalette.current.dark
-    val styleUrl = registry.primary?.info?.services?.tiles
+    val styleUrl = (serving ?: registry.primary)?.info?.services?.tiles
     val style by produceState<BaseStyle?>(null, styleUrl, dark) {
         value = styleUrl?.let {
             try {
@@ -49,7 +54,7 @@ fun LiveMap(
         mapState = mapState,
         reports = reports,
         traffic = traffic,
-        outside = registry.primary?.coverage,
+        outside = registry.coverage,
         route = route,
         alternatives = alternatives,
         onReportTap = onReportTap,

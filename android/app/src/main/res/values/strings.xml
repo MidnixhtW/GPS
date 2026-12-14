@@ -30,7 +30,7 @@
     <!-- Location -->
     <string name="location_title">Allow location</string>
     <string name="location_body">Private Nav uses your location on this phone to show where you are and to guide you.</string>
-    <string name="location_where">It goes to %1$s only when you plan a route or send a report. It never goes anywhere else.</string>
+    <string name="location_where">It goes to %1$s only to plan and guide your trips, load the map and reports around you, and send what you choose to share. It never goes anywhere else.</string>
     <string name="share_speeds">Share road speeds</string>
     <string name="share_speeds_onboarding">Helps everyone see traffic. Each speed is sent on its own, never tied to you or your trip.</string>
     <string name="see_what_we_send">See exactly what we send</string>
@@ -48,6 +48,7 @@
     <string name="report_button_label">Report something on the road</string>
     <string name="server_chip_label">Connected to %1$s. See what we send.</string>
     <string name="unreachable_title">Can\'t reach %1$s</string>
+    <string name="pill_unreachable">Can\'t reach %1$s. Reports and traffic paused.</string>
     <string name="unreachable_body">Map areas you\'ve already seen still show. Reports and traffic will come back when it does.</string>
     <string name="try_again">Try again</string>
     <string name="trip_ended">Trip ended</string>
@@ -62,6 +63,7 @@
     <string name="thanks_gone">Thanks. Marked gone.</string>
     <string name="thanks_still_there">Thanks. Marked still there.</string>
     <string name="report_badge_label">%1$s report. Open details.</string>
+    <string name="map_reports_label">Map. %1$d reports shown. Open one from the actions menu.</string>
 
     <!-- Report types -->
     <string name="type_crash">Crash</string>
@@ -210,13 +212,14 @@
     <!-- What we send -->
     <string name="wws_title">What We Send</string>
     <string name="wws_intro">Everything goes to one place: %1$s (%2$s). Nothing goes to anyone else.</string>
+    <string name="wws_intro_many">Everything goes to the servers you chose, and each one only while you\'re inside its area: %1$s. Nothing goes to anyone else.</string>
     <string name="wws_intro_none">No server is chosen yet, so nothing is sent.</string>
     <string name="wws_search_t">When you search</string>
     <string name="wws_search">The words you type.</string>
     <string name="wws_route_t">When you plan a route</string>
-    <string name="wws_route">Your start and end points. The server needs them to find the way.</string>
+    <string name="wws_route">Your start point, any stops, and where you\'re going. The server needs them to find the way. While you drive, it gets your spot again if you leave the route or when the app checks for a faster way.</string>
     <string name="wws_map_t">To draw the map</string>
-    <string name="wws_map">Which map squares you\'re looking at.</string>
+    <string name="wws_map">Which map squares you\'re looking at, for the map and the traffic on it.</string>
     <string name="wws_reports_t">To show reports</string>
     <string name="wws_reports">Map squares along your route plus a few random ones nearby, so the list doesn\'t trace where you\'re going.</string>
     <string name="wws_report_t">When you report</string>
@@ -224,9 +227,11 @@
     <string name="wws_round_imperial">about 30 feet</string>
     <string name="wws_round_metric">about 10 meters</string>
     <string name="wws_drive_t">While you drive</string>
-    <string name="wws_drive">A piece of road and your speed on it. Each one is sent alone, 30 seconds to 5 minutes later. Never %1$s of a trip. You can turn this off.</string>
+    <string name="wws_drive">A piece of road and your speed on it. Each one is sent alone, 30 seconds to 15 minutes later. Never %1$s of a trip. You can turn this off.</string>
     <string name="wws_edge_imperial">the first or last third of a mile</string>
     <string name="wws_edge_metric">the first or last 500 meters</string>
+    <string name="wws_segments_t">To match your speed to a road</string>
+    <string name="wws_segments">To match your speed to a road, which map squares you drive through.</string>
     <string name="wws_drive_on">Sharing road speeds is on.</string>
     <string name="wws_drive_off">Sharing road speeds is off.</string>
     <string name="wws_vote_t">When you answer \"Still there?\"</string>
@@ -237,5 +242,7 @@
     <string name="wws_never_3">Your trip history. The app doesn\'t keep one.</string>
     <string name="wws_never_4">Anything to advertisers, analytics or Google.</string>
     <string name="wws_see_t">What the server could see</string>
-    <string name="wws_see">The server sees your searches and route requests when you make them. It\'s set to keep no logs, but whoever runs it could change that. Choose a server run by people you trust.</string>
+    <string name="wws_see">The server sees your searches and route requests when you make them.</string>
+    <string name="wws_logs_off">%1$s says it\'s set to keep no logs, but whoever runs it could change that. Choose a server run by people you trust.</string>
+    <string name="wws_logs_on">%1$s doesn\'t say its logs are off, so it may keep your searches and route requests. Choose a server run by people you trust.</string>
 </resources>

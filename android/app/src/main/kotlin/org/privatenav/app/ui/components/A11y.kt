@@ -9,6 +9,10 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
@@ -36,4 +40,23 @@ fun CappedFontScale(max: Float = 1.3f, content: @Composable () -> Unit) {
     } else {
         CompositionLocalProvider(LocalDensity provides Density(d.density, max), content = content)
     }
+}
+
+/**
+ * Map report badges for TalkBack: MapLibre symbols have no accessibility nodes, so the map itself carries
+ * one custom action per report shown ("Crash report. Open details."), opening the same details sheet.
+ */
+@Composable
+fun Modifier.reportActions(reports: List<org.privatenav.core.hub.Report>, onOpen: (org.privatenav.core.hub.Report) -> Unit): Modifier {
+    if (reports.isEmpty()) return this
+    val labels = reports.map { r ->
+        androidx.compose.ui.res.stringResource(org.privatenav.app.R.string.report_badge_label, androidx.compose.ui.res.stringResource(typeLabel(r.type)))
+    }
+    val mapLabel = androidx.compose.ui.res.stringResource(org.privatenav.app.R.string.map_reports_label, reports.size)
+    return this.then(
+        Modifier.semantics {
+            contentDescription = mapLabel
+            customActions = reports.mapIndexed { i, r -> CustomAccessibilityAction(labels[i]) { onOpen(r); true } }
+        },
+    )
 }

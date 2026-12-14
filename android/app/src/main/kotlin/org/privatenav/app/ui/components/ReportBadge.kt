@@ -22,6 +22,20 @@ fun badgeRes(type: ReportType): Int = when (type) {
     ReportType.STALLED -> R.drawable.ic_badge_stalled
 }
 
+/**
+ * The map's badge for [type]: the same sign shape centered in a 48 dp transparent box (the MapLibre hit
+ * test uses the icon's box, so the tap target is 48 dp), in day or night tints.
+ */
+@DrawableRes
+fun mapBadgeRes(type: ReportType, dark: Boolean): Int = when (type) {
+    ReportType.CRASH -> if (dark) R.drawable.ic_map_badge_crash_night else R.drawable.ic_map_badge_crash
+    ReportType.POLICE -> if (dark) R.drawable.ic_map_badge_police_night else R.drawable.ic_map_badge_police
+    ReportType.HAZARD -> if (dark) R.drawable.ic_map_badge_hazard_night else R.drawable.ic_map_badge_hazard
+    ReportType.CLOSED -> if (dark) R.drawable.ic_map_badge_closed_night else R.drawable.ic_map_badge_closed
+    ReportType.CONSTRUCTION -> if (dark) R.drawable.ic_map_badge_construction_night else R.drawable.ic_map_badge_construction
+    ReportType.STALLED -> if (dark) R.drawable.ic_map_badge_stalled_night else R.drawable.ic_map_badge_stalled
+}
+
 @StringRes
 fun typeLabel(type: ReportType): Int = when (type) {
     ReportType.CRASH -> R.string.type_crash
