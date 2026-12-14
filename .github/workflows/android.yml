@@ -14,7 +14,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
+      - run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
       - name: Check and build
         working-directory: android
         # check also builds the unsigned release APK and runs tools/check-apk.sh on it (verifyReleaseApk).

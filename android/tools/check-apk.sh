@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Checks an APK against the Private Nav allowlist: permissions (all uses-permission forms), features,
 # manifest flags, exported components, and no tracker, Play Services or Mapbox code in its dex files.
+# Native code: every 64-bit .so (arm64-v8a, x86_64) has 16 KB LOAD alignment (Android 15+ 16 KB page devices),
+# and a single-ABI APK is under 60 MB.
 # Usage: tools/check-apk.sh <apk>
 set -euo pipefail
 apk="${1:?usage: check-apk.sh <apk>}"
@@ -90,6 +92,48 @@ for p in "${forbidden[@]}"; do
   hit="$(grep -m1 "^$p/" "$tmp/types.txt" || true)"
   if [ -n "$hit" ]; then echo "FAIL: forbidden code in APK: ${p//\//.} (${hit//\//.})"; fail=1; fi
 done
+
+# Native libraries: 16 KB alignment of every LOAD segment. Only 64-bit ABIs run on 16 KB page devices, so 32-bit
+# libraries (armeabi-v7a, x86, ...) are listed but not required to be aligned. Read with llvm-readelf (PATH or the
+# NDK) or Python's elftools; with neither this check fails rather than being skipped.
+readelf_bin="$(command -v llvm-readelf || true)"
+if [ -z "$readelf_bin" ]; then
+  readelf_bin="$(ls -1 "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | tail -n1 || true)"
+fi
+unzip -q -o "$apk" 'lib/*' -d "$tmp/native" 2>/dev/null || true
+abis=()
+if [ -d "$tmp/native/lib" ]; then
+  while IFS= read -r so; do
+    abi="$(basename "$(dirname "$so")")"
+    case "$abi" in arm64-v8a|x86_64|riscv64) ;; *) continue ;; esac
+    if [ -n "$readelf_bin" ]; then
+      aligns="$("$readelf_bin" -lW "$so" | awk '$1 == "LOAD" { print $NF }')"
+    elif python3 -c 'import elftools' 2>/dev/null; then
+      aligns="$(python3 -I -c 'import sys
+from elftools.elf.elffile import ELFFile
+with open(sys.argv[1], "rb") as f:
+    for s in ELFFile(f).iter_segments():
+        if s["p_type"] == "PT_LOAD": print(hex(s["p_align"]))' "$so")"
+    else
+      echo "FAIL: neither llvm-readelf nor python elftools is available to check .so alignment" >&2; exit 2
+    fi
+    [ -n "$aligns" ] || { echo "FAIL: no LOAD segments in ${so#$tmp/native/}"; fail=1; continue; }
+    while read -r a; do
+      [ -z "$a" ] && continue
+      if [ $((a)) -lt 16384 ] || [ $(( a % 16384 )) -ne 0 ]; then
+        echo "FAIL: ${so#$tmp/native/} has a LOAD segment aligned to $a, not 16 KB"; fail=1
+      fi
+    done <<< "$aligns"
+  done < <(find "$tmp/native/lib" -name '*.so' | sort)
+  while IFS= read -r d; do abis+=("$(basename "$d")"); done < <(find "$tmp/native/lib" -mindepth 1 -maxdepth 1 -type d | sort)
+fi
+
+# Size: a single-ABI APK (what a phone installs) must stay under 60 MB. The universal APK carries every ABI and is
+# not held to it.
+size=$(stat -c %s "$apk")
+if [ ${#abis[@]} -le 1 ] && [[ "$(basename "$apk")" != *universal* ]]; then
+  if [ "$size" -ge 60000000 ]; then echo "FAIL: APK is $size bytes, over the 60 MB per-ABI limit"; fail=1; fi
+fi
 
 if [ $fail -ne 0 ]; then exit 1; fi
 echo OK

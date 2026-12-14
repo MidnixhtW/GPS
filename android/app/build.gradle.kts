@@ -51,6 +51,9 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
 
+    // The NDK is used only to strip native debug symbols (valhalla-mobile ships its .so with them: 133 MB vs 7.6 MB).
+    ndkVersion = "30.0.16248370"
+
     defaultConfig {
         applicationId = "org.privatenav.app"
         minSdk = 26
@@ -104,6 +107,11 @@ android {
         unitTests {
             isIncludeAndroidResources = true
         }
+    }
+
+    packaging {
+        // Native libraries stay uncompressed and 16 KB aligned in the APK and are mapped from it, not extracted.
+        jniLibs { useLegacyPackaging = false }
     }
 
     dependenciesInfo {
@@ -164,6 +172,7 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
     implementation(libs.work.runtime.ktx)
+    implementation(libs.valhalla.mobile)
     coreLibraryDesugaring(libs.desugar)
 
     testImplementation(libs.junit)
@@ -211,17 +220,20 @@ val verifyNoTrackers by tasks.registering {
 // release APK itself is also checked: permissions, exported components and a dex package scan (tools/check-apk.sh).
 val verifyReleaseApk by tasks.registering {
     group = "verification"
-    description = "Runs tools/check-apk.sh on the universal release APK (permissions, exports, dex package scan)."
+    description = "Runs tools/check-apk.sh on every release APK (permissions, exports, dex scan, .so alignment, size)."
     dependsOn("assembleRelease")
     val script = rootProject.file("tools/check-apk.sh")
     val apkDir = layout.buildDirectory.dir("outputs/apk/release")
     doLast {
-        val apk = apkDir.get().asFile.listFiles().orEmpty().filter { it.name.startsWith("app-universal-release") && it.name.endsWith(".apk") }
-            .maxByOrNull { it.lastModified() } ?: throw GradleException("No universal release APK in ${apkDir.get().asFile}")
-        val proc = ProcessBuilder("bash", script.path, apk.path).redirectErrorStream(true).start()
-        val out = proc.inputStream.bufferedReader().readText()
-        if (proc.waitFor() != 0) throw GradleException("check-apk.sh failed for ${apk.name}:\n$out")
-        logger.lifecycle("verifyReleaseApk: ${apk.name} ${out.trim()}")
+        val apks = apkDir.get().asFile.listFiles().orEmpty().filter { it.name.startsWith("app-") && it.name.endsWith(".apk") }
+        if (apks.none { it.name.startsWith("app-universal-release") }) throw GradleException("No universal release APK in ${apkDir.get().asFile}")
+        // The universal APK for the permission, export and dex checks; each ABI APK also for its size limit.
+        for (apk in apks.sortedBy { it.name }) {
+            val proc = ProcessBuilder("bash", script.path, apk.path).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader().readText()
+            if (proc.waitFor() != 0) throw GradleException("check-apk.sh failed for ${apk.name}:\n$out")
+            logger.lifecycle("verifyReleaseApk: ${apk.name} (${apk.length()} bytes) ${out.trim()}")
+        }
     }
 }
 
