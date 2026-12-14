@@ -250,17 +250,18 @@ class NavigationViewModel(
      * can't stall prompts, overspeed or coverage.
      */
     private fun matchSpeed(fix: Fix) {
+        // The hub the item would go to; none covering this spot means nothing is sampled.
         val server = graph.serverRepository.registry.value.serverFor(fix.at) ?: return sampler.reset()
-        val base = server.info.services.segments
-        val version = server.info.mapData?.version
-        val candidates = if (base != null && version != null && graph.settings.value.shareSpeeds) {
+        // Inside a pack the segments come from its data.sqlite; elsewhere from the server's segment tiles (spec §7.3).
+        val candidates = if (graph.settings.value.shareSpeeds) {
             val tile = Tile12.of(fix.at)
-            graph.segmentTiles.cached(base, version, tile) ?: run {
-                val key = "$version/${tile.path}"
+            graph.cachedSegments(fix.at, tile) ?: run {
+                val key = tile.path
                 if (loadingTile != key) {
                     loadingTile = key
+                    val at = fix.at
                     scope.launch {
-                        try { graph.segmentTiles.segments(base, version, tile) } finally { if (loadingTile == key) loadingTile = null }
+                        try { graph.segments(at, tile) } finally { if (loadingTile == key) loadingTile = null }
                     }
                 }
                 emptyList()
@@ -282,12 +283,12 @@ class NavigationViewModel(
     }
 
     /**
-     * Cameras come from the place tiles already fetched for the trip; nothing extra is asked. Shown only when the
-     * user turned alerts on and the server covering this spot says its area allows them.
+     * Cameras come from the places already loaded for the trip (the pack's, or the server's place tiles); nothing extra
+     * is asked. Shown only when the user turned alerts on and the pack or server covering this spot allows them.
      */
     private fun checkCameras(at: LatLng) {
-        val allowed = graph.settings.value.cameraAlerts &&
-            graph.serverRepository.registry.value.serverFor(at)?.info?.features?.cameraAlerts == true
+        // Inside a pack its features.camera_alerts decides; elsewhere the server covering this spot (spec §7.3).
+        val allowed = graph.settings.value.cameraAlerts && graph.cameraOffer(at).offered
         val line = drive.routeLine.value
         val along = drive.drive.value.alongM
         if (!allowed || line == null || along == null) {

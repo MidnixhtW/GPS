@@ -10,11 +10,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.privatenav.core.geo.LatLng
+import org.privatenav.core.geo.Tile12
+import org.privatenav.core.geo.decodePolyline6
+import org.privatenav.core.speeds.SegmentKey
 import org.privatenav.core.map.LocalStyle
 import org.privatenav.core.search.LocalSearch
 import java.io.File
@@ -80,10 +82,30 @@ class PipelineFixtureTest {
         assertEquals(emptyList<Exception>(), errors)
     }
 
-    @Ignore("enable in Task 37")
     @Test fun packDataSegmentsMatchKeys() {
-        // Task 37: every key in data.sqlite recomputes with SegmentKey from its way id and shape.
+        // Every key in data.sqlite recomputes with SegmentKey from its way id and polyline6 shape (a duplicate within
+        // the build takes "|n" on the same text, packs/README.md), and PackData reads every segment back by tile and key.
+        val p = install()
+        PackDb.open(p.file("data")).use { db ->
+            val rows = db.query("SELECT key, way_id, shape FROM segments") { st -> Triple(st.getText(0), st.getLong(1), st.getText(2)) }
+            assertTrue("the fixture has segments", rows.isNotEmpty())
+            val data = PackData(db)
+            for ((key, way, shape) in rows) {
+                val text = SegmentKey.text(way, decodePolyline6(shape))
+                val ok = key == SegmentKey.of(way, decodePolyline6(shape)) ||
+                    (1..9).any { n -> key == sha16("$text|$n") }
+                assertTrue("key $key recomputes", ok)
+                assertEquals(key, data.segment(key)!!.segment.key)
+            }
+            val tiles = db.query("SELECT DISTINCT tile_x, tile_y FROM segment_tiles") { st -> Tile12(st.getLong(0).toInt(), st.getLong(1).toInt()) }
+            assertEquals(rows.map { it.first }.toSet(), tiles.flatMap { data.segmentsInTile(it) }.map { it.key }.toSet())
+            val placeTiles = db.query("SELECT DISTINCT tile_x, tile_y FROM places") { st -> Tile12(st.getLong(0).toInt(), st.getLong(1).toInt()) }
+            assertTrue("the fixture has places", placeTiles.flatMap { data.placesInTile(it) }.isNotEmpty())
+        }
     }
+
+    private fun sha16(text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
 
     @Test fun styleBuildsWithoutHttp() {
         val p = install()

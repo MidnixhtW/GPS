@@ -54,5 +54,5 @@ def test_kotlin_reads_pipeline_pack(pnpack_dir):
     assert set(ran) == {"installsPipelinePack", "localSearchFindsFixturePoi", "packDataSegmentsMatchKeys",
                         "styleBuildsWithoutHttp"}
     skipped = {n for n, c in ran.items() if c.find("skipped") is not None}
-    assert skipped == {"packDataSegmentsMatchKeys"}, f"only the Task 37 test may be skipped: {skipped}"
+    assert skipped == set(), f"nothing may be skipped: {skipped}"
     assert suite.get("failures") == "0" and suite.get("errors") == "0"

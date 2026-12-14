@@ -20,6 +20,7 @@ import org.privatenav.app.testing.awaitTrue
 import org.privatenav.app.testing.idle
 import org.privatenav.app.testing.summary
 import org.privatenav.app.testing.testGraph
+import org.privatenav.app.testing.reply
 import org.privatenav.app.testing.testServer
 import org.privatenav.app.ui.map.MapViewModel
 import org.privatenav.app.ui.nav.NavigationViewModel
@@ -230,6 +231,90 @@ class AppFlowTest {
         assertTrue(n.state.value.arrived)
         assertNull(graph.endedTrip.value)
         assertTrue(graph.tripStops.value.isEmpty())
+    }
+
+    // --- Task 37: segments, places and cameras from the pack --------------------------------------------------------
+
+    private val segShape = listOf(start, LatLng(33.745, -84.388))
+    private val segKey = org.privatenav.core.speeds.SegmentKey.of(4242, segShape)
+
+    /** A data.sqlite with one segment on the route's first tile and one fuel station there. */
+    private fun dataDb(): ByteArray = org.privatenav.core.testing.FixtureData.bytes(
+        listOf(org.privatenav.core.testing.FixtureData.Seg(segKey, 4242, 0, 99, "primary", segShape)),
+        listOf(org.privatenav.core.testing.FixtureData.Place("fuel", LatLng(33.741, -84.388), "Pack Gas")),
+    )
+
+    private fun installPack(bbox: List<Double>, cameras: Boolean = true) {
+        val fx = org.privatenav.core.testing.FixturePacks()
+        var b = fx.pack(bbox = bbox, raw = mapOf("data" to dataDb()))
+        if (!cameras) {
+            val bytes = b.manifestBytes.decodeToString().replace(""""camera_alerts":true""", """"camera_alerts":false""").encodeToByteArray()
+            b = org.privatenav.core.testing.FixturePacks.Built(
+                org.privatenav.core.pack.PackFormat.parseManifest(bytes), bytes, fx.sign(bytes), b.assets, b.entry,
+            )
+        }
+        org.privatenav.app.testing.installFixturePack(graph.packStore, fx, b)
+    }
+
+    private val atlantaPack = listOf(-84.6, 33.5, -84.2, 34.0)
+    private val savannahPack = listOf(-81.3, 31.9, -80.9, 32.2)
+
+    /** A trip and the map: route tiles (plus decoys), the speed matcher, and the viewport's traffic. */
+    private fun driveAndLook() {
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base, segments = true, places = true), makePrimary = true) }
+        hub.answer = { r ->
+            if (r.url.encodedPath == "/v1/speeds") reply(200, """[{"segment":"$segKey","speed_kmh":5}]""") else reply(200, "[]")
+        }
+        graph.gps.lastFix = start
+        runBlocking { graph.reportRepository.refreshForRoute(Polyline(listOf(start, b.at))) }
+        router.go(Screen.Navigating)
+        val n = nav()
+        n.fix(start); n.fix(LatLng(33.742, -84.388))
+        val m = map()
+        m.onViewport(org.privatenav.core.geo.BBox(-84.39, 33.739, -84.386, 33.746))
+        org.privatenav.app.testing.pass(300)
+    }
+
+    @Test fun insidePackNoSegmentOrPlaceRequests() {
+        installPack(atlantaPack)
+        driveAndLook()
+        val paths = hub.paths.toList()
+        assertTrue(paths.toString(), paths.isNotEmpty())
+        assertTrue(paths.toString(), paths.all { it.startsWith("/v1/reports?") || it.startsWith("/v1/speeds?") })
+        // The pack's own rows were used: its place along the route, and the hub's key speed on its segment.
+        assertTrue(graph.reportRepository.places.value.any { it.name == "Pack Gas" })
+        assertTrue(graph.reportRepository.traffic.value.isNotEmpty())
+        // Speed reads still go out for the route's tiles plus decoys, the same tiles as the route's report reads.
+        val reportTiles = paths.filter { it.startsWith("/v1/reports?") }.toSet()
+        val speedTiles = paths.filter { it.startsWith("/v1/speeds?") }.map { it.replace("/v1/speeds?", "/v1/reports?") }.toSet()
+        assertTrue("$reportTiles vs $speedTiles", reportTiles.size > 1 && speedTiles.containsAll(reportTiles))
+    }
+
+    @Test fun outsidePackUsesServerTiles() {
+        installPack(savannahPack)
+        driveAndLook()
+        val paths = hub.paths.toList()
+        assertTrue(paths.toString(), paths.any { it.startsWith("/segments/") })
+        assertTrue(paths.toString(), paths.any { it.startsWith("/places/") })
+        assertTrue(graph.reportRepository.places.value.none { it.name == "Pack Gas" })
+    }
+
+    @Test fun cameraAlertsOfferedByPackFeature() {
+        // The server says no; inside a pack, the pack decides.
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base, cameras = false), makePrimary = true) }
+        installPack(atlantaPack, cameras = true)
+        assertEquals(org.privatenav.app.CameraOffer(true, "Georgia"), graph.cameraOffer(start))
+        assertFalse("still off by default", graph.settings.value.cameraAlerts)
+        // Outside every pack the server's answer stands.
+        assertEquals(org.privatenav.app.CameraOffer(false, "Georgia Community"), graph.cameraOffer(LatLng(34.3, -84.9)))
+    }
+
+    @Test fun cameraAlertsNotOfferedByAPackThatSaysNo() {
+        runBlocking { graph.serverRepository.add(testServer(base = hub.base, cameras = true), makePrimary = true) }
+        installPack(atlantaPack, cameras = false)
+        assertEquals(org.privatenav.app.CameraOffer(false, "Georgia"), graph.cameraOffer(start))
+        // With no position known, the map shown in Settings decides.
+        assertEquals(org.privatenav.app.CameraOffer(false, "Georgia"), graph.cameraOffer(null))
     }
 
     @Test fun externalStopLeavesTheDrivingScreen() {

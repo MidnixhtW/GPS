@@ -60,8 +60,11 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onServers: () -> U
     val servers by vm.servers.collectAsState()
     val packs by vm.packs.collectAsState()
     val primary = servers.firstOrNull()
+    // Inside a pack its features decide (spec §7.3); the offer is read again when servers, packs or settings change.
+    val cameras = remember(servers, packs, s.lastPackId) { vm.cameraOffer() }
     SettingsContent(
-        s, primary?.info?.name, vm::set, onBack, onServers, onWhatWeSend, camerasOffered = primary?.info?.features?.cameraAlerts == true,
+        s, primary?.info?.name, vm::set, onBack, onServers, onWhatWeSend, camerasOffered = cameras.offered,
+        camerasBy = cameras.by,
         packName = packs.packs.firstOrNull { it.id == s.lastPackId }?.manifest?.name ?: packs.packs.firstOrNull()?.manifest?.name,
         onMaps = onMaps,
     )
@@ -79,6 +82,8 @@ fun SettingsContent(
     camerasOffered: Boolean = false,
     /** The installed map shown on the Maps row; null when there is none. */
     packName: String? = null,
+    /** Who decides on camera alerts here (a pack or a server), for "{name} doesn't offer camera alerts…". */
+    camerasBy: String? = primaryName,
     onMaps: () -> Unit = {},
 ) = SubPage(stringResource(R.string.settings_title), onBack) {
     NavRow(
@@ -121,7 +126,7 @@ fun SettingsContent(
         s.cameraAlerts && camerasOffered,
         { v -> set { it.copy(cameraAlerts = v) } },
         if (camerasOffered) stringResource(R.string.camera_alerts_sub)
-        else stringResource(R.string.camera_alerts_unavailable, primaryName ?: stringResource(R.string.your_server)),
+        else stringResource(R.string.camera_alerts_unavailable, camerasBy ?: stringResource(R.string.your_server)),
         enabled = camerasOffered,
     )
     SwitchRow(stringResource(R.string.junction_view), s.junctionView, { v -> set { it.copy(junctionView = v) } }, stringResource(R.string.junction_view_sub))

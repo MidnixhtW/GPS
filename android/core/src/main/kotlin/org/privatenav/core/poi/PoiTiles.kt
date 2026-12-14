@@ -46,11 +46,18 @@ private data class PoiTile(val version: String? = null, val places: List<Entry> 
 }
 
 fun parsePoiTile(json: String): List<Poi> =
-    ServerJson.decodeFromString(PoiTile.serializer(), json).places.mapNotNull { e ->
-        val kind = PoiKind.of(e.k) ?: return@mapNotNull null
-        if (e.lat !in -90.0..90.0 || e.lon !in -180.0..180.0) return@mapNotNull null
-        Poi(kind, LatLng(e.lat, e.lon), e.n?.take(MAX_NAME), e.m?.takeIf { it in 5..250 }, e.s.take(8), e.d?.takeIf { it in 0..359 })
-    }
+    ServerJson.decodeFromString(PoiTile.serializer(), json).places.mapNotNull { e -> poiOf(e.k, e.lat, e.lon, e.n, e.m, e.s, e.d) }
+
+/**
+ * One place from its place-tile fields, with the checks every source shares (server place tiles and a pack's
+ * data.sqlite, so both give the same [Poi]): an unknown kind or a position off the globe is dropped; a name is cut at
+ * 80 characters, a limit outside 5-250 km/h, a direction outside 0-359 and sockets past the 8th are left out.
+ */
+fun poiOf(k: String, lat: Double, lon: Double, n: String?, m: Int?, s: List<String>, d: Int?): Poi? {
+    val kind = PoiKind.of(k) ?: return null
+    if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+    return Poi(kind, LatLng(lat, lon), n?.take(MAX_NAME), m?.takeIf { it in 5..250 }, s.take(8), d?.takeIf { it in 0..359 })
+}
 
 private const val MAX_NAME = 80
 

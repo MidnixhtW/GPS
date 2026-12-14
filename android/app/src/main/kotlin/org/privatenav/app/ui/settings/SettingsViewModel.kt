@@ -22,6 +22,9 @@ class SettingsViewModel(private val graph: AppGraph) : ViewModel() {
     /** Installed map packs, for the Maps row and What We Send. */
     val packs: StateFlow<org.privatenav.core.pack.PackRegistry> = graph.packManager.registry
 
+    /** Camera alerts here: the pack the phone is in (or the map shown), else the server (spec §7.3). */
+    fun cameraOffer(): org.privatenav.app.CameraOffer = graph.cameraOffer(graph.gps.lastFix)
+
     /** Who serves map downloads right now ("GitHub" or a host). */
     fun packSourceLabel(): String = graph.packManager.source().label
 

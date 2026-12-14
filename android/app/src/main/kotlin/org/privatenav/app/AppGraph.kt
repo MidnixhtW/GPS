@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.maplibre.android.module.http.HttpRequestUtil
 import org.privatenav.app.data.ServerChecker
@@ -33,6 +34,7 @@ import org.privatenav.core.net.SubmitHttp
 import org.privatenav.core.net.privateNavHttpClient
 import org.privatenav.core.geo.Tile12
 import org.privatenav.core.server.Server
+import org.privatenav.core.speeds.Segment
 import org.privatenav.core.speeds.TrafficLine
 import org.privatenav.core.speeds.trafficLines
 import org.privatenav.app.routing.cueForUtterance
@@ -161,24 +163,125 @@ class AppGraph(
 
     val placeTiles = PoiTileFetcher(http)
 
+    /** One open data.sqlite per installed pack version; replaced or deleted versions are closed as they go. */
+    private val dataDbs by lazy {
+        org.privatenav.core.pack.PackDbCache("data").also { cache ->
+            scope.launch { packManager.registry.collect { reg -> cache.retain(reg.packs) } }
+        }
+    }
+
+    /** The installed pack whose coverage holds [tile]'s center (spec §7.3: segments, places and cameras). */
+    private fun packFor(tile: Tile12): org.privatenav.core.pack.InstalledPack? = packManager.registry.value.packAt(tile.bbox().center)
+
     /**
-     * Places for one planned tile from the server covering [at]: none when it publishes no place tiles; skipped (and
-     * asked again next refresh) while no server covers where we are.
+     * True when [tile] is in no pack but [at] is inside one: its segments and places are then empty, and no server is
+     * asked. A decoy tile past the pack's edge must not be the only kind of tile asked of a server, or the server could
+     * tell the decoys from the route (privacy rule 3). A server is asked again once the phone is outside every pack.
+     */
+    private fun offPackFromInside(at: LatLng?, tile: Tile12): Boolean =
+        packFor(tile) == null && at != null && packManager.registry.value.packAt(at) != null
+
+    /** [p]'s data.sqlite reader; null when the file can't be opened (then nothing is read and nothing is asked). */
+    fun packData(p: org.privatenav.core.pack.InstalledPack): org.privatenav.core.pack.PackData? =
+        dataDbs.of(p)?.let { org.privatenav.core.pack.PackData(it) }
+
+    /** Pack segments by "id@version/tile", so a fix never waits on SQLite (64 tiles). */
+    private val localSegments = object : LinkedHashMap<String, List<Segment>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Segment>>?) = size > 64
+    }
+
+    /**
+     * The segments of [tile] if already in memory, never touching disk or network; null when they must be loaded with
+     * [segments]. Inside a pack they come from the pack; elsewhere from the segment tiles of the server covering [at].
+     */
+    fun cachedSegments(at: LatLng?, tile: Tile12): List<Segment>? {
+        val pack = packFor(tile)
+        if (pack != null) return synchronized(localSegments) { localSegments["${pack.id}@${pack.version}/${tile.path}"] }
+        if (offPackFromInside(at, tile)) return emptyList()
+        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val base = server.info.services.segments ?: return emptyList()
+        val version = server.info.mapData?.version ?: return emptyList()
+        return segmentTiles.cached(base, version, tile)
+    }
+
+    /**
+     * The segments of [tile] (spec §7.3): from the pack's data.sqlite when a pack covers the tile, so no segment tile
+     * is asked for; none when [at] is inside a pack and the tile is not; else the v1 segment tiles of the server
+     * covering [at] (none when it publishes none).
+     */
+    suspend fun segments(at: LatLng?, tile: Tile12): List<Segment> {
+        val pack = packFor(tile)
+        if (pack != null) {
+            val key = "${pack.id}@${pack.version}/${tile.path}"
+            synchronized(localSegments) { localSegments[key] }?.let { return it }
+            val segs = withContext(Dispatchers.IO) {
+                try {
+                    packData(pack)?.segmentsInTile(tile)
+                } catch (_: org.privatenav.core.pack.PackDbException) {
+                    null
+                } catch (_: IllegalStateException) {
+                    null // closed under us: the pack was replaced or deleted
+                }
+            } ?: return emptyList()
+            synchronized(localSegments) { localSegments[key] = segs }
+            return segs
+        }
+        if (offPackFromInside(at, tile)) return emptyList()
+        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val base = server.info.services.segments ?: return emptyList()
+        val version = server.info.mapData?.version ?: return emptyList()
+        return segmentTiles.segments(base, version, tile)
+    }
+
+    /**
+     * Places for one planned tile: from the pack covering it (spec §7.3; none when [at] is in a pack and the tile is
+     * not), else from the server covering [at] (none when
+     * it publishes no place tiles; skipped, and asked again next refresh, while no server covers where we are).
      */
     private suspend fun placesFor(at: LatLng?, tile: Tile12): PoiFetch {
+        val pack = packFor(tile)
+        if (pack != null) {
+            return withContext(Dispatchers.IO) {
+                try {
+                    packData(pack)?.placesInTile(tile)?.let { PoiFetch.Found(it) } ?: PoiFetch.Bad
+                } catch (_: org.privatenav.core.pack.PackDbException) {
+                    PoiFetch.Bad
+                } catch (_: IllegalStateException) {
+                    PoiFetch.Bad
+                }
+            }
+        }
+        if (offPackFromInside(at, tile)) return PoiFetch.Found(emptyList())
         val server = serverRepository.registry.value.serverFor(at) ?: return PoiFetch.Bad
         val base = server.info.services.places ?: return PoiFetch.Found(emptyList())
         return placeTiles.places(base, tile)
     }
 
-    /** Traffic for one planned tile from the server covering [at]: its segment tile plus its speeds. */
+    /**
+     * Traffic for one planned tile: its segments ([segments]) plus the speeds the hub covering [at] publishes for it.
+     * Every planned tile's speeds are read, route tiles and decoys alike, even one with no segments: inside a pack the
+     * hub sees no segment tile requests, so the speed reads alone must keep the decoy pattern (privacy rule 3). Only
+     * with no pack and a server that publishes no segments is there no traffic to read.
+     */
     private suspend fun trafficFor(at: LatLng?, tile: Tile12): List<TrafficLine> {
         val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
-        val segBase = server.info.services.segments ?: return emptyList()
-        val version = server.info.mapData?.version ?: return emptyList()
-        val segs = segmentTiles.segments(segBase, version, tile)
-        if (segs.isEmpty()) return emptyList()
-        return trafficLines(segs, HubClient(http, server.address).speedsInTile(tile))
+        val local = packFor(tile) != null || offPackFromInside(at, tile)
+        if (!local && (server.info.services.segments == null || server.info.mapData?.version == null)) return emptyList()
+        val segs = segments(at, tile)
+        val speeds = HubClient(http, server.address).speedsInTile(tile)
+        return if (segs.isEmpty()) emptyList() else trafficLines(segs, speeds)
+    }
+
+    /**
+     * Whether camera alerts are offered at [at], and by whom (spec §7.3): inside a pack its `features.camera_alerts`
+     * decides; elsewhere the server covering [at] (v1). With no position, the map Settings shows decides, else the primary.
+     */
+    fun cameraOffer(at: LatLng?): CameraOffer {
+        val reg = packManager.registry.value
+        val pack = if (at != null) reg.packAt(at) else reg.packs.firstOrNull { it.id == settings.value.lastPackId } ?: reg.packs.firstOrNull()
+        if (pack != null) return CameraOffer(pack.manifest.features.cameraAlerts, pack.manifest.name)
+        val server = serverRepository.registry.value.serverFor(at)
+        return CameraOffer(server?.info?.features?.cameraAlerts == true, server?.info?.name)
     }
 
     /**
@@ -391,3 +494,6 @@ class AppGraph(
         const val SHORTCUT_WAIT_MS = 10_000L
     }
 }
+
+/** Camera alerts are allowed here ([offered]); [by] names who says so (a pack or a server), for the Settings copy. */
+data class CameraOffer(val offered: Boolean, val by: String?)

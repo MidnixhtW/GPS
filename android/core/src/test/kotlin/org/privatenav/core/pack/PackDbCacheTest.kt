@@ -67,6 +67,20 @@ class PackDbCacheTest {
         cache.close()
     }
 
+    @Test fun ofOpensOnePackAndClosesNoOther() {
+        var opens = 0
+        val cache = PackDbCache("search") { f -> opens++; PackDb.open(f) }
+        val v1 = pack("2027-01-02")
+        val v2 = pack("2027-02-02")
+        val a = cache.of(v1)!!
+        assertSame(a, cache.of(v1))
+        cache.of(v2)!!
+        assertEquals(listOf(1L), a.query("SELECT 1") { it.getLong(0) })
+        assertEquals(2, opens)
+        assertEquals(null, cache.of(pack("2027-03-03", withDb = false)))
+        cache.close()
+    }
+
     @Test fun aMissingFileIsLeftOut() {
         val cache = PackDbCache("search")
         assertTrue(cache.current(listOf(pack("2027-01-02", withDb = false))).isEmpty())

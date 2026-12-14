@@ -206,14 +206,13 @@ class MapViewModel(
     private suspend fun refreshTraffic(b: BBox) {
         val tiles = Tile12.covering(b)
         if (tiles.size > MAX_TRAFFIC_TILES) return
-        val server = graph.serverRepository.registry.value.serverFor(local.value.position) ?: return
-        val segBase = server.info.services.segments ?: return
-        val version = server.info.mapData?.version ?: return
-        val hub = graph.hubFor(local.value.position) ?: return
+        val at = local.value.position
+        val hub = graph.hubFor(at) ?: return
         val lines = mutableListOf<TrafficLine>()
         for (t in tiles) {
             try {
-                val segs = graph.segmentTiles.segments(segBase, version, t)
+                // From the pack covering the tile, else the server's segment tiles (spec §7.3).
+                val segs = graph.segments(at, t)
                 if (segs.isEmpty()) continue
                 lines += trafficLines(segs, hub.speedsInTile(t))
             } catch (e: HubException) {

@@ -25,6 +25,14 @@ class PackDbCache(private val role: String, private val opener: (File) -> PackDb
         }
     }
 
+    /** [p]'s database, opened if need be, without closing any other; null when it can't be opened (tried again next call). */
+    @Synchronized
+    fun of(p: InstalledPack): PackDb? = open[key(p)] ?: try {
+        opener(p.file(role)).also { open[key(p)] = it }
+    } catch (_: Exception) {
+        null
+    }
+
     /** Closes the databases of versions not in [packs] (deleted or replaced), opening nothing. */
     @Synchronized
     fun retain(packs: List<InstalledPack>) {
