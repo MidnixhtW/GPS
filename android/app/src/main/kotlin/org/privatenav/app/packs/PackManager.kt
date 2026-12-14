@@ -386,14 +386,19 @@ class SettingsCatalogSeen(
     }
 }
 
-/** P1's checks before a new pack is confirmed. Opening the databases with the bundled SQLite comes in P3. */
+/**
+ * The checks before a new pack is confirmed (spec §7.2): every database opens and reads ([PackDbCheck]: the header,
+ * every page, the tables and the FTS index), and the style parses. The probe route runs after these ([PackProbe]).
+ */
 object PackChecks {
     private val SQLITE_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
 
     fun basic(p: InstalledPack): Boolean {
-        for (role in listOf("search", "data")) {
+        for (role in org.privatenav.core.pack.PackDbCheck.ROLES) {
             if (p.manifest.file(role) == null) continue
+            // The header first: it costs a 16-byte read and rules out anything that isn't SQLite at all.
             if (!startsWith(p.file(role), SQLITE_HEADER)) return false
+            if (!org.privatenav.core.pack.PackDbCheck.ok(p.file(role), role)) return false
         }
         val style = File(p.styleDir, "style.json")
         if (!style.isFile) return false

@@ -105,8 +105,8 @@ class FixturePacks(val keyId: String = "fixture") {
             val raw = raw[role] ?: when (role) {
                 "style" -> style
                 "license" -> "© OpenStreetMap contributors (ODbL)\n".encodeToByteArray()
-                // The databases start with SQLite's header, as the app's pre-install check looks for it.
-                "search", "data" -> "SQLite format 3\u0000".encodeToByteArray() + Random((seeds[role] ?: 0) * 31 + role.hashCode()).nextBytes(size)
+                // Real, empty databases from the shared schema (the install check opens them); the seed is in meta.
+                "search", "data" -> database(role, seeds[role] ?: 0)
                 else -> Random((seeds[role] ?: 0) * 31 + role.hashCode()).nextBytes(size)
             }
             val url = "$id-${file.replace('/', '-')}" + if (gz) ".gz" else ""
@@ -126,6 +126,21 @@ class FixturePacks(val keyId: String = "fixture") {
         val entry = CatalogEntry(id, name, version, "../pack-$id-$version/manifest.json", download,
             manifest.phoneFiles.sumOf { it.bytes + it.installedBytes } * 11 / 10, bbox)
         return Built(manifest, manifestBytes, sign(manifestBytes), assets, entry)
+    }
+
+    /** An empty `<role>.sql` database whose meta holds [seed], so different seeds give different bytes. */
+    private fun database(role: String, seed: Int): ByteArray {
+        val schema = FixturePacks::class.java.getResourceAsStream("/pack-fixtures/$role.sql")!!.use { it.readBytes().decodeToString() }
+        val f = java.io.File.createTempFile("fixture-$role", ".sqlite")
+        try {
+            f.delete()
+            org.privatenav.core.pack.PackDb.createForTest(f, schema).use { db ->
+                db.exec("INSERT INTO meta(k, v) VALUES ('format', '1'), ('seed', ?)", listOf(seed.toString()))
+            }
+            return f.readBytes()
+        } finally {
+            f.delete()
+        }
     }
 
     fun catalog(packs: List<Built>, updated: String = "2027-01-02T05:00:00Z"): ByteArray {

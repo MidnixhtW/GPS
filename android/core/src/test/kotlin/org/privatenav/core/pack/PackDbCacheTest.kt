@@ -41,6 +41,32 @@ class PackDbCacheTest {
         cache.close()
     }
 
+    // P3 review: a failed open is tried again (a re-import of the same version fixes it without a restart).
+    @Test fun aFailedOpenIsTriedAgain() {
+        val cache = PackDbCache("search")
+        val p = pack("2027-04-04", withDb = false)
+        assertTrue(cache.current(listOf(p)).isEmpty())
+        SearchFixtures.write(p.file("search"), SearchFixtures.GEORGIA.take(3))
+        assertEquals(1, cache.current(listOf(p)).size)
+        cache.close()
+    }
+
+    @Test fun retainClosesWhatIsGoneWithoutOpening() {
+        var opens = 0
+        val cache = PackDbCache("search") { f -> opens++; PackDb.open(f) }
+        val v1 = pack("2027-01-02")
+        val db = cache.current(listOf(v1)).single()
+        cache.retain(emptyList())
+        try {
+            db.query("SELECT 1") { it.getLong(0) }
+            fail("deleting the last pack closes its database")
+        } catch (_: IllegalStateException) {
+        }
+        cache.retain(listOf(pack("2027-02-02")))
+        assertEquals(1, opens)
+        cache.close()
+    }
+
     @Test fun aMissingFileIsLeftOut() {
         val cache = PackDbCache("search")
         assertTrue(cache.current(listOf(pack("2027-01-02", withDb = false))).isEmpty())

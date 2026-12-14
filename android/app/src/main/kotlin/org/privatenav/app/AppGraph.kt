@@ -321,8 +321,12 @@ class AppGraph(
         )
     }
 
-    /** One open search.sqlite per installed pack version; replaced or deleted versions are closed. */
-    private val searchDbs = org.privatenav.core.pack.PackDbCache("search")
+    /** One open search.sqlite per installed pack version; replaced or deleted versions are closed as they go. */
+    private val searchDbs by lazy {
+        org.privatenav.core.pack.PackDbCache("search").also { cache ->
+            scope.launch { packManager.registry.collect { reg -> cache.retain(reg.packs) } }
+        }
+    }
 
     /** On-device search over every installed pack (spec §7.6). Never touches the network. */
     val localSearch = org.privatenav.core.search.LocalSearch { searchDbs.current(packManager.registry.value.packs) }

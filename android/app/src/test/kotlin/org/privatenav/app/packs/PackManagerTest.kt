@@ -112,7 +112,8 @@ class PackManagerTest {
         WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(workInfo("georgia").id)
         withTimeout(20_000) { manager.registry.first { !it.isEmpty } }
         assertEquals("georgia", manager.registry.value.packAt(atlanta)?.id)
-        assertEquals(PackJob.Idle, manager.job.value)
+        // The registry is refreshed just before the job goes back to Idle.
+        withTimeout(5_000) { manager.job.first { it == PackJob.Idle } }
         withTimeout(5_000) { while (!workInfo("georgia").state.isFinished) delay(20) }
         assertEquals(WorkInfo.State.SUCCEEDED, workInfo("georgia").state)
         withTimeout(5_000) { settings.first { it.lastPackId == "georgia" } }
@@ -166,6 +167,30 @@ class PackManagerTest {
         val p = manager.store.current("georgia")!!
         assertTrue(PackChecks.basic(p))
         p.file("search").writeBytes(ByteArray(64))
+        assertFalse(PackChecks.basic(p))
+    }
+
+    // P3 review I1, spec §7.2: the check opens every database, so a sound header over a damaged body is caught.
+    @Test fun anUpdateWhoseDatabaseOnlyLooksRightRollsBack() = runBlocking {
+        server.publish(fx, listOf(fx.pack(version = "2027-01-02")))
+        accept()
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        val headerOnly = "SQLite format 3\u0000".encodeToByteArray() + ByteArray(8192) { 7 }
+        for ((i, role) in listOf("search", "data").withIndex()) {
+            val version = "2027-0${i + 2}-02"
+            server.publish(fx, listOf(fx.pack(version = version, raw = mapOf(role to headerOnly))), updated = "${version}T05:00:00Z")
+            assertFalse(role, manager.runInstall(manager.availablePacks().single()) {})
+            assertEquals(PackJob.RolledBack("georgia", "2027-01-02"), manager.job.value)
+            assertEquals("2027-01-02", manager.store.current("georgia")!!.version)
+        }
+    }
+
+    @Test fun aDatabaseWithTheWrongSchemaFailsTheBasicCheck() = runBlocking {
+        server.publish(fx, listOf(fx.pack()))
+        accept()
+        assertTrue(manager.runInstall(manager.availablePacks().single()) {})
+        val p = manager.store.current("georgia")!!
+        p.file("data").copyTo(p.file("search"), overwrite = true)
         assertFalse(PackChecks.basic(p))
     }
 

@@ -5,30 +5,36 @@ import java.io.File
 
 /**
  * One open [PackDb] per installed pack version for one file role ("search", "data"). Asked with the packs installed
- * now, it opens new versions and closes those no longer installed. A file that can't be opened is left out (and not
- * tried again for that version: an installed version's files never change).
+ * now, it opens new versions and closes those no longer installed. A file that can't be opened is left out and tried
+ * again on the next call, so a re-import of the same version is picked up without a restart.
  */
 class PackDbCache(private val role: String, private val opener: (File) -> PackDb = PackDb::open) : Closeable {
-    private val open = HashMap<String, PackDb?>()
+    private val open = HashMap<String, PackDb>()
+
+    private fun key(p: InstalledPack) = "${p.id}@${p.version}"
 
     @Synchronized
     fun current(packs: List<InstalledPack>): List<PackDb> {
-        val keys = packs.associateBy { "${it.id}@${it.version}" }
-        (open.keys - keys.keys).forEach { k -> open.remove(k)?.close() }
-        return keys.mapNotNull { (k, p) ->
-            open.getOrPut(k) {
-                try {
-                    opener(p.file(role))
-                } catch (_: Exception) {
-                    null
-                }
+        retain(packs)
+        return packs.mapNotNull { p ->
+            open[key(p)] ?: try {
+                opener(p.file(role)).also { open[key(p)] = it }
+            } catch (_: Exception) {
+                null
             }
         }
     }
 
+    /** Closes the databases of versions not in [packs] (deleted or replaced), opening nothing. */
+    @Synchronized
+    fun retain(packs: List<InstalledPack>) {
+        val live = packs.map(::key).toSet()
+        (open.keys - live).forEach { k -> open.remove(k)?.close() }
+    }
+
     @Synchronized
     override fun close() {
-        open.values.forEach { it?.close() }
+        open.values.forEach { it.close() }
         open.clear()
     }
 }
