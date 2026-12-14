@@ -239,6 +239,23 @@ impl ReportStore {
             .collect())
     }
 
+    /// Counts for the status page: (visible unexpired user reports, official
+    /// incidents).
+    pub fn counts(&self, now: i64) -> rusqlite::Result<(usize, usize)> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM reports"))?;
+        let mut counts = (0, 0);
+        for r in stmt.query_map([], row_to_report)? {
+            let r = r?;
+            if matches!(r.source, Source::Official(_)) {
+                counts.1 += 1;
+            } else if is_visible(&r) && !is_expired(&r, now) && !is_removed(&r) {
+                counts.0 += 1;
+            }
+        }
+        Ok(counts)
+    }
+
     /// Delete expired user reports in one statement; returns how many were removed.
     pub fn purge_expired(&self, now: i64) -> rusqlite::Result<usize> {
         // TTL per kind, taken from the rules so the two cannot drift apart.
@@ -659,5 +676,22 @@ mod tests {
         let left = s.in_tile(t, 1).unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].source, Source::Official("b".into()));
+    }
+
+    #[test]
+    fn counts_visible_and_official() {
+        let s = store();
+        assert_eq!(s.counts(100).unwrap(), (0, 0));
+        // uncorroborated: not visible
+        s.submit(ReportType::Crash, 40.7128, -74.006, 100).unwrap();
+        assert_eq!(s.counts(100).unwrap(), (0, 0));
+        s.submit(ReportType::Crash, 40.7129, -74.006, 101).unwrap();
+        s.submit(ReportType::Police, 40.80, -74.006, 101).unwrap();
+        let inc = |lat| official(ReportType::Closed, lat, -74.006);
+        s.replace_official("wzdx", &[inc(40.7), inc(40.71)], 101)
+            .unwrap();
+        assert_eq!(s.counts(101).unwrap(), (1, 2));
+        // expired user reports no longer count; official ones do not expire
+        assert_eq!(s.counts(101 + 121).unwrap(), (0, 2));
     }
 }

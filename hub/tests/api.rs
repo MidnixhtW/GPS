@@ -9,6 +9,7 @@ use hub::config::{self, Config, Services};
 use hub::ratelimit::RateLimiter;
 use hub::reports::store::ReportStore;
 use hub::speeds::SpeedAggregator;
+use hub::status::{BuildInfo, StatusState};
 use hub::traffic::SegmentIndex;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -44,7 +45,7 @@ pub fn test_app() -> (Router, Arc<FixedClock>) {
 }
 
 pub fn test_app_with(config: Config) -> (Router, Arc<FixedClock>) {
-    test_app_full(config, None)
+    test_app_full(config, None, None)
 }
 
 /// Segment index used by the speed tests: all three segments in tile 12/1087/1639.
@@ -52,11 +53,16 @@ const CSV: &str = "# version=sample-202612140600\nway_id,index,edge_id,road_clas
 
 pub fn test_app_with_index(csv: &str) -> (Router, Arc<FixedClock>) {
     let index = SegmentIndex::parse(csv).unwrap();
-    test_app_full(sample_config(), Some(Arc::new(index)))
+    test_app_full(sample_config(), Some(Arc::new(index)), None)
 }
 
-fn test_app_full(config: Config, segments: Option<Arc<SegmentIndex>>) -> (Router, Arc<FixedClock>) {
+fn test_app_full(
+    config: Config,
+    segments: Option<Arc<SegmentIndex>>,
+    build: Option<BuildInfo>,
+) -> (Router, Arc<FixedClock>) {
     let clock = Arc::new(FixedClock::new(1_000_000));
+    let status = Arc::new(StatusState::new(build, 1_000_000, Vec::new()));
     let state = AppState {
         config: Arc::new(config),
         reports: Arc::new(ReportStore::open(":memory:").unwrap()),
@@ -64,6 +70,7 @@ fn test_app_full(config: Config, segments: Option<Arc<SegmentIndex>>) -> (Router
         limiter: Arc::new(RateLimiter::new()),
         clock: clock.clone(),
         segments,
+        status,
     };
     let peer: SocketAddr = "203.0.113.7:4000".parse().unwrap();
     (hub::build_app(state).layer(MockConnectInfo(peer)), clock)
@@ -606,4 +613,97 @@ async fn traffic_by_tile_without_index_is_empty() {
     let res = get(&app, "/v1/speeds?tile=12/1087/1639").await;
     assert_eq!(res.status(), 200);
     assert_eq!(body_json(res).await, serde_json::json!([]));
+}
+
+fn sample_build() -> BuildInfo {
+    BuildInfo {
+        version: "sample-1".into(),
+        state: "sample".into(),
+        osm_timestamp: Some("2026-12-13T21:00:00Z".into()),
+        built_at: "2026-12-14T06:00:00Z".into(),
+    }
+}
+
+#[tokio::test]
+async fn info_has_map_data_when_built() {
+    let (app, _) = test_app();
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert!(v.get("map_data").is_none());
+    assert!(v["services"].get("segments").is_none());
+
+    let mut config = sample_config();
+    config.services.segments = Some("https://nav.test/segments/sample-1".into());
+    let (app, _) = test_app_full(config, None, Some(sample_build()));
+    let v = body_json(app.oneshot(info_request()).await.unwrap()).await;
+    assert_eq!(v["map_data"]["version"], "sample-1");
+    assert_eq!(v["map_data"]["state"], "sample");
+    assert_eq!(v["map_data"]["osm_timestamp"], "2026-12-13T21:00:00Z");
+    assert_eq!(v["map_data"]["built_at"], "2026-12-14T06:00:00Z");
+    assert_eq!(
+        v["services"]["segments"],
+        "https://nav.test/segments/sample-1"
+    );
+}
+
+#[tokio::test]
+async fn status_json_counts_and_no_personal_data() {
+    let (app, _) = test_app_with_index(CSV);
+    for lat in [40.7128, 40.7129] {
+        let res = send(
+            &app,
+            "POST",
+            "/v1/reports",
+            &report_body("crash", lat, -74.006),
+        )
+        .await;
+        assert_eq!(res.status(), 201);
+    }
+    for v in [30.0, 40.0, 50.0] {
+        assert_eq!(
+            send(&app, "POST", "/v1/speeds", &speed(100, 0, v))
+                .await
+                .status(),
+            204
+        );
+    }
+    let res = get(&app, "/status.json").await;
+    assert_eq!(res.status(), 200);
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let text = String::from_utf8(bytes.to_vec()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["name"], "Test Hub");
+    assert_eq!(v["counts"]["user_reports"], 1);
+    assert_eq!(v["counts"]["official_incidents"], 0);
+    assert_eq!(v["counts"]["speed_segments"], 1);
+    assert_eq!(v["feeds"], serde_json::json!([]));
+    assert_eq!(v["traffic"]["enabled"], false);
+    assert!(v["map_data"].is_null());
+    for needle in ["203.0.113.7", "40.71", "-74.00"] {
+        assert!(!text.contains(needle), "{needle} in {text}");
+    }
+}
+
+#[tokio::test]
+async fn status_html() {
+    let mut config = sample_config();
+    config.name = "Test <Hub>".into();
+    let (app, _) = test_app_full(config, None, Some(sample_build()));
+    let res = get(&app, "/status").await;
+    assert_eq!(res.status(), 200);
+    let ct = res.headers()["content-type"].to_str().unwrap().to_string();
+    assert!(ct.starts_with("text/html"), "{ct}");
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let body = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(body.contains("Test &lt;Hub&gt;"), "name is escaped");
+    assert!(body.contains("Map data"));
+    assert!(body.contains("sample-1"));
+    assert!(!body.contains("<script"));
+    assert!(
+        !body.contains("http://") && !body.contains("https://"),
+        "no external resources"
+    );
 }

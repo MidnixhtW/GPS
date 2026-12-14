@@ -28,5 +28,16 @@ pub async fn info(State(state): State<AppState>) -> Json<Value> {
     if let Some(source) = &c.source {
         info["source"] = json!(source);
     }
+    if let Some(segments) = &c.services.segments {
+        info["services"]["segments"] = json!(segments);
+    }
+    if let Some(b) = &state.status.build {
+        info["map_data"] = json!({
+            "version": b.version,
+            "state": b.state,
+            "osm_timestamp": b.osm_timestamp,
+            "built_at": b.built_at,
+        });
+    }
     Json(info)
 }

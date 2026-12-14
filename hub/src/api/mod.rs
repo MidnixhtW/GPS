@@ -1,12 +1,14 @@
 pub mod info;
 pub mod reports;
 pub mod speeds;
+pub mod status;
 
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::ratelimit::RateLimiter;
 use crate::reports::store::ReportStore;
 use crate::speeds::SpeedAggregator;
+use crate::status::StatusState;
 use crate::traffic::SegmentIndex;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -24,6 +26,7 @@ pub struct AppState {
     pub clock: Arc<dyn Clock>,
     /// Segment index from setup; enables road-class limits and traffic by tile.
     pub segments: Option<Arc<SegmentIndex>>,
+    pub status: Arc<StatusState>,
 }
 
 #[derive(Debug)]

@@ -24,7 +24,21 @@ Copy `hub.example.toml` and edit it. Fields:
 - `[coverage]`: GeoJSON Polygon or MultiPolygon (`[lon, lat]` order) for the
   area this hub covers.
 - `[services]`: `routing`, `tiles` and `search` URLs that apps should use with
-  this hub.
+  this hub, and optionally `segments`, the base URL of the segment tiles for
+  the running map build (the server bundle sets it).
+- `[traffic]` (optional): live traffic for a Valhalla router. `segments` is the
+  segment index (`segments.csv`) and `file` the router's `traffic.tar`, both
+  written by the server bundle's setup; `interval_secs` (default 120) is how
+  often published speeds are written. A missing or unreadable index stops
+  startup. If the traffic file does not match the index (built separately,
+  wrong Valhalla version), the hub logs one line, `traffic data does not
+  match segment index; traffic writing disabled`, and keeps running: speeds
+  are still accepted and limited by road class, just not written. At startup
+  every speed in the file is reset, so the router never uses speeds left from
+  a previous run. The file is only changed in place, never replaced.
+- `[map]` (optional): `build_info`, the path of the `build.json` the server
+  bundle writes. Server info and the status page then show the map data's
+  state, OpenStreetMap date, build time and version.
 - `[[feeds]]` (optional, repeatable): official WZDx v4 feeds with `kind =
   "wzdx"`, `name`, `url` and an optional `api_key`. Feed names must be
   unique. Feeds are polled every 5 minutes; if a feed fails, its last good
@@ -60,6 +74,16 @@ loopback only, so that only the proxy on the same host can reach it:
 Otherwise clients could connect directly and forge `X-Forwarded-For` to dodge
 rate limits.
 
+## Status page
+
+`GET /status` (plain HTML, no scripts) and `GET /status.json` show the server
+name, hub version, map data, whether live traffic is being written (last write
+time, number of road segments with a live speed), counts of visible user
+reports, official incidents and published speed segments, and for each
+official feed its last attempt, result, last success and incident count. Feed
+health is kept in memory and starts empty after a restart. The page holds
+totals only: nothing about any user, no locations, no IP addresses.
+
 ## API notes
 
 - `POST /v1/reports` returns `201` with `{"id": ...}`. If the report is
@@ -89,7 +113,8 @@ rate limits.
 
 Version 1 trusts the operator to run the hub as shipped, with logging off.
 The hub keeps no access log, issues no cookies, tokens or accounts, and its
-own logs contain only startup lines, config errors and feed fetch failures.
+own logs contain only startup lines, config errors, feed fetch failures and
+the one traffic-mismatch line.
 
 Even so, the server necessarily sees:
 
@@ -102,7 +127,11 @@ What the hub stores: reports (type, location rounded to about 10 m, time
 rounded to the minute) in SQLite until they expire (SQLite's `secure_delete`
 is on, so deleted reports are overwritten in the file rather than left
 recoverable), and per-minute speed
-counts per road segment in memory only. Rate-limit counters are keyed by a
+counts per road segment in memory only. With live traffic on, the hub also
+reads the segment index (a list of road segments, nothing about users) and
+writes the current published average speed of each road segment into the
+router's traffic file; when a segment stops being published its speed is
+cleared. Rate-limit counters are keyed by a
 hash of the client IP and an hourly random salt, held in memory only.
 
 An operator who modified the code could log any of the above. Nothing in v1
