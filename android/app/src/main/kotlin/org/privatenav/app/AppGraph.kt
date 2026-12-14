@@ -195,18 +195,72 @@ class AppGraph(
     /** Points of closures on the current route; the router avoids them. Set by route preview and navigation. */
     val closures = MutableStateFlow<List<LatLng>>(emptyList())
 
+    /** Route options for every request, local or server: read per call, so reroutes carry current closures. */
+    private val optionsJson = { n: Int -> ValhallaOptions.build(settings.value.routeOptions, closures.value, settings.value.units, n).toString() }
+
+    /** Engine configs and traffic working copies (spec §15.4). Not backed up; rebuilt from the pack when missing. */
+    private val engineDir = File(app.noBackupFilesDir, if (settingsName == "settings") "valhalla" else "$settingsName-valhalla")
+    private val valhallaBase by lazy {
+        kotlinx.serialization.json.Json.parseToJsonElement(app.assets.open("valhalla-base.json").use { it.readBytes().decodeToString() })
+            as kotlinx.serialization.json.JsonObject
+    }
+    private val trafficFresh = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * On-device Valhalla (spec §7.1): one engine per installed pack version. Each engine's traffic file is a working
+     * copy of the pack's pristine one, made fresh the first time the engine opens in this process (so live speeds
+     * written later never outlive the process). Engines of deleted or replaced packs are closed, and their files go.
+     */
+    val engineCache: org.privatenav.app.routing.EngineCache by lazy {
+        org.privatenav.app.routing.EngineCache(::openEngine).also { cache ->
+            scope.launch {
+                packManager.registry.collect { reg ->
+                    cache.retain(reg.packs)
+                    val live = reg.packs.map { "${it.id}@${it.version}" }.toSet()
+                    engineDir.listFiles().orEmpty().filter { it.isFile && it.name.removeSuffix(".json") !in live }.forEach { it.delete() }
+                    File(engineDir, "traffic").listFiles().orEmpty().filter { it.name.removeSuffix(".tar") !in live }.forEach { it.delete() }
+                }
+            }
+        }
+    }
+
+    private fun openEngine(p: org.privatenav.core.pack.InstalledPack): org.privatenav.app.routing.ValhallaEngine {
+        val key = "${p.id}@${p.version}"
+        val traffic = File(engineDir, "traffic/$key.tar")
+        if (trafficFresh.add(key) && p.trafficPristine.isFile) {
+            traffic.parentFile?.mkdirs()
+            val tmp = File(traffic.path + ".tmp")
+            p.trafficPristine.copyTo(tmp, overwrite = true)
+            java.nio.file.Files.move(tmp.toPath(), traffic.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        val config = org.privatenav.core.routing.LocalValhallaConfig.write(valhallaBase, p, traffic, engineDir)
+        return org.privatenav.app.routing.MobileValhallaEngine(config)
+    }
+
+    /**
+     * Where each route request goes (spec §7.3): the pack's engine when one pack holds the whole trip, else the full
+     * server covering the start (v1 rules), else nowhere ("outside your maps"). Hub-only servers never route.
+     */
+    val routeProvider = org.privatenav.app.routing.SwitchingRouteProvider(
+        choose = { points ->
+            org.privatenav.core.services.chooseRoute(packManager.registry.value, serverRepository.registry.value, points)
+        },
+        local = { p -> org.privatenav.app.routing.LocalRouteProvider(engineCache, { p }, optionsJson) },
+        server = { s ->
+            org.privatenav.app.routing.PrivateNavRouteProvider(http, { s.info.services.routing?.trimEnd('/')?.plus("/route") }, optionsJson)
+        },
+    )
+
     private val engineLazy = lazy {
         NavigationEngine(
             context = app,
             http = http,
             location = gps,
-            routerEndpoint = {
-                serverRepository.registry.value.servingAt(gps.lastFix)?.info?.services?.routing?.trimEnd('/')?.plus("/route")
-            },
-            optionsJson = { n -> ValhallaOptions.build(settings.value.routeOptions, closures.value, settings.value.units, n).toString() },
+            routes = routeProvider,
+            // Navigation features follow the maps on the phone and the servers' areas together (spec §7.3).
             insideCoverage = {
                 val here = gps.lastFix
-                here == null || serverRepository.registry.value.covers(here)
+                here == null || packManager.registry.value.covers(here) || serverRepository.registry.value.covers(here)
             },
         ).also { engine ->
             // Installed before any trip starts, so the first instruction of the first trip is spoken too.

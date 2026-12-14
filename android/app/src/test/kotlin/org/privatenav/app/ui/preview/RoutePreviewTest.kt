@@ -186,6 +186,24 @@ class RoutePreviewTest {
         assertEquals(PreviewError.NO_ROUTE, vm.state.value.error)
     }
 
+    @Test fun outsideMapsMessage() {
+        org.privatenav.app.testing.installFixturePack(graph.packStore, org.privatenav.core.testing.FixturePacks(), org.privatenav.core.testing.FixturePacks().pack())
+        val vm = vm()
+        fake.fail = org.privatenav.app.routing.OutsideMapsException()
+        vm.loadAndWait()
+        assertEquals(PreviewError.OUTSIDE_MAPS, vm.state.value.error)
+        assertEquals("Georgia", vm.state.value.outsideMapsName)
+        runBlocking { graph.settingsStore.update { it.copy(units = org.privatenav.core.settings.Units.MILES) } }
+        awaitTrue { graph.settings.value.units == org.privatenav.core.settings.Units.MILES }
+        compose.setContent { PrivateNavTheme(false) { RoutePreviewScreen(vm, { Box(it) }, {}, {}, {}) } }
+        compose.onNodeWithText("This trip goes outside your maps. Directions work within Georgia and up to about 15 miles past its border.").assertIsDisplayed()
+        compose.onNodeWithText("Couldn't find a route", substring = true).assertDoesNotExist()
+        runBlocking { graph.settingsStore.update { it.copy(units = org.privatenav.core.settings.Units.KILOMETERS) } }
+        awaitTrue { graph.settings.value.units == org.privatenav.core.settings.Units.KILOMETERS }
+        compose.waitForIdle()
+        compose.onNodeWithText("This trip goes outside your maps. Directions work within Georgia and up to about 25 km past its border.").assertIsDisplayed()
+    }
+
     @Test fun stopsCappedAtFive() {
         val vm = vm()
         fake.routes = listOf(summary(lineA, 600.0))

@@ -53,6 +53,7 @@ import org.privatenav.app.ui.map.MapSlot
 import org.privatenav.app.ui.theme.LocalPnPalette
 import org.privatenav.app.ui.theme.PnType
 import org.privatenav.core.routing.ValhallaOptions
+import org.privatenav.core.settings.Units
 
 @Composable
 fun RoutePreviewScreen(
@@ -65,6 +66,7 @@ fun RoutePreviewScreen(
     val p = LocalPnPalette.current
     val s by vm.state.collectAsState()
     val name = vm.serverName ?: ""
+    val units by vm.units.collectAsState()
     var optionsOpen by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.start() }
 
@@ -117,6 +119,11 @@ fun RoutePreviewScreen(
                         val text = when (e) {
                             PreviewError.SERVER_DIDNT_ANSWER -> stringResource(R.string.route_error_server, name)
                             PreviewError.NO_ROUTE -> stringResource(R.string.route_error_none)
+                            PreviewError.OUTSIDE_MAPS -> when {
+                                s.outsideMapsName == null -> stringResource(R.string.route_outside_maps_unnamed)
+                                units == Units.KILOMETERS -> stringResource(R.string.route_outside_maps_km, s.outsideMapsName!!)
+                                else -> stringResource(R.string.route_outside_maps_mi, s.outsideMapsName!!)
+                            }
                             PreviewError.NO_LOCATION ->
                                 if (LocationPermission.access(LocalContext.current) == LocationAccess.APPROXIMATE) {
                                     stringResource(R.string.route_error_approximate)
@@ -124,7 +131,8 @@ fun RoutePreviewScreen(
                                     stringResource(R.string.route_error_location)
                                 }
                         }
-                        Banner(body = text, action = if (e == PreviewError.NO_ROUTE) null else stringResource(R.string.try_again), onAction = vm::load)
+                        val retry = e != PreviewError.NO_ROUTE && e != PreviewError.OUTSIDE_MAPS
+                        Banner(body = text, action = if (retry) stringResource(R.string.try_again) else null, onAction = vm::load)
                     }
                     if (s.outside) {
                         Banner(

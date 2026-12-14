@@ -85,6 +85,17 @@ class EngineCacheTest {
         assertEquals("a new engine after close", 2, made.size)
     }
 
+    @Test fun retainClosesDeletedAndReplacedPacks() = runBlocking {
+        cache.use(pack("2027-01-02")) { it.route("{}") }
+        cache.use(pack("2027-01-02", id = "florida")) { it.route("{}") }
+        cache.retain(listOf(pack("2027-02-02"))) // georgia replaced, florida deleted
+        assertTrue(made[0].closed)
+        assertTrue(made[1].closed)
+        cache.use(pack("2027-02-02")) { it.route("{}") }
+        cache.retain(listOf(pack("2027-02-02")))
+        assertFalse(made[2].closed)
+    }
+
     @Test fun closeDuringACallClosesWhenTheCallEnds() = runBlocking {
         val v1 = pack("2027-01-02")
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()

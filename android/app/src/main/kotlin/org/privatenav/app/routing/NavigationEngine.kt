@@ -24,22 +24,21 @@ import uniffi.ferrostar.TripState
 import uniffi.ferrostar.WaypointAdvanceMode
 import uniffi.ferrostar.stepAdvanceDistanceEntryAndExit
 import uniffi.ferrostar.stepAdvanceDistanceToEndOfStep
-import kotlin.time.Duration.Companion.seconds
 
 /**
- * Ferrostar wired to the user's server. Rerouting after a deviation happens only inside coverage
- * ([insideCoverage]); faster routes are never switched to silently (they're offered by the trip logic).
+ * Ferrostar wired to [routes]: on the phone inside a pack, else the user's full server (spec §7.3). Rerouting after a
+ * deviation happens only inside coverage ([insideCoverage]) and where [routes] allows it; faster routes are never
+ * switched to silently (they're offered by the trip logic).
  */
 class NavigationEngine(
     context: Context,
     http: OkHttpClient,
     private val location: GpsLocationProvider,
-    routerEndpoint: () -> String?,
-    optionsJson: (stopCount: Int) -> String,
+    private val routes: SwitchingRouteProvider,
     private val insideCoverage: () -> Boolean,
 ) {
     val core: FerrostarCore = FerrostarCore(
-        customRouteProvider = PrivateNavRouteProvider(http, routerEndpoint, optionsJson),
+        customRouteProvider = routes,
         httpClient = http.toOkHttpClientProvider(),
         locationProvider = location,
         navigationControllerConfig = NavigationControllerConfig(
@@ -54,10 +53,20 @@ class NavigationEngine(
             DefaultForegroundNotificationBuilder(context.applicationContext),
         ),
     ).also { core ->
-        // Privacy M4: an off-route driver sends a position to the router at most every 15 s.
-        core.minimumTimeBeforeRecalculation = 15.seconds
-        core.deviationHandler = RouteDeviationHandler { _, _, remaining ->
-            if (insideCoverage()) CorrectiveAction.GetNewRoutes(remaining) else CorrectiveAction.DoNothing
+        // Privacy M4: an off-route driver sends a position to a server at most every 15 s. On the phone the floor is
+        // 5 s (spec §7.3). Ferrostar checks its floor before asking the handler, so the handler sets the floor for the
+        // request a reroute from here would make, and [SwitchingRouteProvider.allowReroute] enforces it as well.
+        core.minimumTimeBeforeRecalculation = SwitchingRouteProvider.LOCAL_FLOOR
+        core.deviationHandler = RouteDeviationHandler { c, _, remaining ->
+            val here = location.lastFix
+            val stops = remaining.map { LatLng(it.coordinate.lat, it.coordinate.lng) }
+            if (here == null) {
+                c.minimumTimeBeforeRecalculation = SwitchingRouteProvider.SERVER_FLOOR
+                CorrectiveAction.DoNothing
+            } else {
+                c.minimumTimeBeforeRecalculation = routes.floorFor(here, stops)
+                if (insideCoverage() && routes.allowReroute(here, stops)) CorrectiveAction.GetNewRoutes(remaining) else CorrectiveAction.DoNothing
+            }
         }
         core.alternativeRouteProcessor = AlternativeRouteProcessor { c, routes ->
             val trip = c.state.value.tripState

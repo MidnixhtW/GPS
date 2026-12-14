@@ -117,6 +117,10 @@
     <string name="route_error_none">No route found to this place by car.</string>
     <string name="route_error_approximate">Precise location is off. Turn it on in settings to get directions.</string>
     <string name="route_error_location">Location is off. Turn it on to get directions.</string>
+    <!-- Spec §7.3. %1$s is the map pack's name, e.g. Georgia. The distance is the pack's border buffer (25 km). -->
+    <string name="route_outside_maps_mi">This trip goes outside your maps. Directions work within %1$s and up to about 15 miles past its border.</string>
+    <string name="route_outside_maps_km">This trip goes outside your maps. Directions work within %1$s and up to about 25 km past its border.</string>
+    <string name="route_outside_maps_unnamed">This trip goes outside your maps.</string>
     <string name="route_options">Route options</string>
     <string name="avoid_tolls">Avoid tolls</string>
     <string name="avoid_highways">Avoid highways</string>

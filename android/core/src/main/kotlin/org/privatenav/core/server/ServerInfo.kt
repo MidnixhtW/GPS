@@ -27,7 +27,8 @@ data class Features(@SerialName("camera_alerts") val cameraAlerts: Boolean = fal
 
 @Serializable
 data class Services(
-    val routing: String,
+    /** Null on a hub-only server (spec §7.1): it never routes. */
+    val routing: String? = null,
     val tiles: String,
     val search: String,
     val segments: String? = null,
@@ -57,6 +58,9 @@ data class Server(val address: String, val info: ServerInfo, val coverage: Cover
     val logsOff: Boolean get() = !info.privacy.accessLogs
 
     val host: String get() = address.toHttpUrlOrNull()?.host ?: address
+
+    /** A full server routes (and serves tiles and search); a hub-only one only takes reports and speeds (spec §7.3). */
+    val isFull: Boolean get() = info.services.routing != null
 
     /** True when the server publishes segment tiles for its running map data (traffic + speed sharing). */
     val hasSegments: Boolean get() = info.services.segments != null && info.mapData != null

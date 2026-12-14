@@ -50,6 +50,13 @@ class EngineCache(private val factory: (InstalledPack) -> ValhallaEngine) {
         }
     }
 
+    /** Closes the engines of packs no longer installed, or installed at another version (see [close]). */
+    fun retain(installed: List<InstalledPack>) {
+        val current = installed.associate { it.id to it.version }
+        val stale = synchronized(lock) { engines.filter { (id, e) -> current[id] != e.first }.keys.toList() }
+        stale.forEach(::close)
+    }
+
     /** Called with the mutex held. */
     private fun engineFor(pack: InstalledPack): ValhallaEngine {
         synchronized(lock) {

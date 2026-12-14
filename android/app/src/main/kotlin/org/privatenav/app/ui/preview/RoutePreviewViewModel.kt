@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.privatenav.app.AppGraph
 import org.privatenav.app.routing.RouteHttpException
@@ -24,7 +26,7 @@ import org.privatenav.core.routing.reportsOn
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-enum class PreviewError { SERVER_DIDNT_ANSWER, NO_ROUTE, NO_LOCATION }
+enum class PreviewError { SERVER_DIDNT_ANSWER, NO_ROUTE, NO_LOCATION, OUTSIDE_MAPS }
 
 data class RouteCardUi(
     val minutes: Int,
@@ -46,6 +48,7 @@ data class PreviewUi(
     /** The server whose area the selected route leaves (for "Part of this trip is outside <name>'s area"). */
     val outsideOf: String? = null,
     val error: PreviewError? = null,
+    val outsideMapsName: String? = null,
     val options: RouteOptions = RouteOptions(),
 )
 
@@ -65,6 +68,11 @@ class RoutePreviewViewModel(
     val state: StateFlow<PreviewUi> = _state.asStateFlow()
 
     val serverName: String? get() = graph.serverRepository.registry.value.primary?.info?.name
+
+    /** The Units setting, for copy that names a distance. */
+    val units: StateFlow<org.privatenav.core.settings.Units> = graph.settings
+        .map { it.units }
+        .stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, graph.settings.value.units)
 
     init {
         // A new trip: report-tile decoys are drawn afresh and then kept for the whole trip (privacy rule 3).
@@ -117,6 +125,14 @@ class RoutePreviewViewModel(
             _state.value = _state.value.copy(refreshing = false)
         } catch (e: CancellationException) {
             throw e
+        } catch (_: org.privatenav.app.routing.OutsideMapsException) {
+            // Spec §7.3: no pack holds the whole trip and no full server covers it. Nothing was sent.
+            val packs = graph.packManager.registry.value
+            val name = (packs.packAt(from) ?: packs.packs.firstOrNull())?.manifest?.name
+            _state.value = _state.value.copy(loading = false, refreshing = false, cards = emptyList(), error = PreviewError.OUTSIDE_MAPS, outsideMapsName = name)
+        } catch (_: org.privatenav.app.routing.EngineRouteException) {
+            // The on-device engine answered: there is no route (for instance Valhalla's 442).
+            fail(PreviewError.NO_ROUTE)
         } catch (e: RouteHttpException) {
             // Only "bad request" / "not found" mean there is no route; 429 and 5xx mean the server didn't answer.
             fail(if (e.code == 400 || e.code == 404) PreviewError.NO_ROUTE else PreviewError.SERVER_DIDNT_ANSWER)
