@@ -4,10 +4,12 @@
 pub mod file;
 pub mod writer;
 
+use crate::config::TrafficConfig;
 use crate::speeds::SegmentId;
 use anyhow::{bail, Context};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Valhalla road classes, as the segment index names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,10 +175,66 @@ impl SegmentIndex {
         self.by_segment.iter()
     }
 
-    /// Segments whose midpoint lies in zoom-12 tile `x/y`.
-    pub fn in_tile(&self, x: u32, y: u32) -> Vec<SegmentId> {
-        self.by_tile.get(&(x, y)).cloned().unwrap_or_default()
+    /// Segments whose midpoint lies in zoom-12 tile `x/y` (borrowed from the
+    /// per-tile index, never copied).
+    pub fn in_tile(&self, x: u32, y: u32) -> &[SegmentId] {
+        self.by_tile.get(&(x, y)).map_or(&[], Vec::as_slice)
     }
+}
+
+/// Why live-traffic writing is off although `[traffic]` is configured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriterOff {
+    /// The traffic file is missing, unreadable or not writable.
+    CannotOpen,
+    /// The traffic file is not the one built with this segment index.
+    Mismatch,
+}
+
+impl WriterOff {
+    /// The one line the hub logs (no path: nothing in hub logs needs one).
+    pub fn log_line(self) -> &'static str {
+        match self {
+            Self::CannotOpen => {
+                "cannot open traffic file (missing, or not readable and writable by the hub); traffic writing disabled"
+            }
+            Self::Mismatch => {
+                "traffic data does not match segment index; traffic writing disabled"
+            }
+        }
+    }
+}
+
+/// The segment index and, when the traffic file matches it, the writer.
+pub struct Loaded {
+    pub index: Arc<SegmentIndex>,
+    pub writer: Option<writer::TrafficWriter>,
+    pub off: Option<WriterOff>,
+}
+
+/// Load the segment index (an error here stops startup: the operator asked
+/// for it) and open the traffic file. A traffic file that cannot be opened
+/// or does not match the index disables only the writer, is left untouched,
+/// and is reported in one log line; the index still sets speed limits.
+pub fn load(t: &TrafficConfig) -> anyhow::Result<Loaded> {
+    let index = Arc::new(SegmentIndex::load(Path::new(&t.segments))?);
+    let opened = file::TrafficFile::open(Path::new(&t.file));
+    let result = match opened {
+        Err(e) if e.downcast_ref::<std::io::Error>().is_some() => Err(WriterOff::CannotOpen),
+        Err(_) => Err(WriterOff::Mismatch),
+        Ok(f) => match f.validate(&index) {
+            Ok(()) => Ok(f),
+            Err(_) => Err(WriterOff::Mismatch),
+        },
+    };
+    let (writer, off) = match result {
+        Ok(f) => (Some(writer::TrafficWriter::new(f, index.clone())), None),
+        Err(off) => {
+            eprintln!("{}", off.log_line());
+            (None, Some(off))
+        }
+    };
+    Ok(Loaded { index, writer, off })
 }
 
 #[cfg(test)]
@@ -184,6 +242,7 @@ pub(crate) const TEST_CSV: &str = "# version=sample-202612140600\nway_id,index,e
 
 #[cfg(test)]
 mod tests {
+    use super::file::testing::synthetic_tar_bytes;
     use super::*;
     const CSV: &str = TEST_CSV;
 
@@ -226,6 +285,8 @@ mod tests {
         assert_eq!(s.class, RoadClass::Motorway);
         assert_eq!(s.edge.local, 11);
         assert_eq!(ix.in_tile(1087, 1639).len(), 3);
+        let tile: &[SegmentId] = ix.in_tile(1087, 1639); // borrowed, not copied
+        assert_eq!(tile.len(), 3);
         assert!(ix.in_tile(0, 0).is_empty());
     }
 
@@ -239,6 +300,89 @@ mod tests {
         ] {
             assert!(SegmentIndex::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    fn traffic_config(dir: &Path, tar: &[u8]) -> TrafficConfig {
+        let segments = dir.join("segments.csv");
+        let file = dir.join("traffic.tar");
+        std::fs::write(&segments, CSV).unwrap();
+        if !tar.is_empty() {
+            std::fs::write(&file, tar).unwrap();
+        }
+        TrafficConfig {
+            segments: segments.to_string_lossy().into_owned(),
+            file: file.to_string_lossy().into_owned(),
+            interval_secs: 120,
+        }
+    }
+
+    const EDGE: EdgeRef = EdgeRef {
+        tile_id: 21784,
+        local: 2,
+    };
+
+    #[test]
+    fn load_keeps_index_when_file_does_not_match() {
+        let dir = tempfile::tempdir().unwrap();
+        // 4 edges: segment 102/0 (local 11) is out of range.
+        let cfg = traffic_config(dir.path(), &synthetic_tar_bytes(&[(21784, 4)]));
+        {
+            let mut f = file::TrafficFile::open(Path::new(&cfg.file)).unwrap();
+            f.set(EDGE, 77);
+            f.flush_sync().unwrap();
+        }
+        let before = std::fs::read(&cfg.file).unwrap();
+        let loaded = load(&cfg).unwrap();
+        assert_eq!(loaded.index.len(), 3, "the index still sets class limits");
+        assert!(loaded.writer.is_none());
+        assert_eq!(loaded.off, Some(WriterOff::Mismatch));
+        assert_eq!(
+            std::fs::read(&cfg.file).unwrap(),
+            before,
+            "a file that does not match is never written"
+        );
+    }
+
+    #[test]
+    fn load_tells_a_missing_file_from_a_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = traffic_config(dir.path(), &[]);
+        let loaded = load(&cfg).unwrap();
+        assert_eq!(loaded.index.len(), 3);
+        assert!(loaded.writer.is_none());
+        assert_eq!(loaded.off, Some(WriterOff::CannotOpen));
+    }
+
+    #[test]
+    fn load_matching_file_starts_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = traffic_config(dir.path(), &synthetic_tar_bytes(&[(21784, 12)]));
+        let loaded = load(&cfg).unwrap();
+        assert!(loaded.writer.is_some() && loaded.off.is_none());
+    }
+
+    #[test]
+    fn load_without_index_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = traffic_config(dir.path(), &synthetic_tar_bytes(&[(21784, 12)]));
+        cfg.segments = dir.path().join("nope.csv").to_string_lossy().into_owned();
+        assert!(load(&cfg).is_err());
+    }
+
+    #[test]
+    fn writer_off_lines_are_distinct_and_name_no_path() {
+        let (a, b) = (
+            WriterOff::CannotOpen.log_line(),
+            WriterOff::Mismatch.log_line(),
+        );
+        assert_ne!(a, b);
+        for l in [a, b] {
+            assert!(
+                l.ends_with("traffic writing disabled") && !l.contains('/'),
+                "{l}"
+            );
+        }
+        assert!(b.contains("does not match"));
     }
 
     #[test]

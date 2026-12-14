@@ -1,42 +1,52 @@
 use hub::api::AppState;
 use hub::clock::{Clock, SystemClock};
-use hub::config::Config;
 use hub::feeds::{adapters_from_config, poll_feed, FeedHealth};
 use hub::ratelimit::RateLimiter;
 use hub::reports::store::ReportStore;
 use hub::speeds::SpeedAggregator;
 use hub::status::{load_build_info, StatusState};
-use hub::traffic::file::TrafficFile;
-use hub::traffic::writer::TrafficWriter;
-use hub::traffic::SegmentIndex;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const DEFAULT_CONFIG: &str = "/etc/private-nav/hub.toml";
 const FEED_POLL_INTERVAL: Duration = Duration::from_secs(300);
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60);
 
-fn config_path() -> Result<PathBuf, String> {
+struct Args {
+    config: PathBuf,
+    /// Zero every live speed in this traffic file and exit.
+    clear_traffic: Option<PathBuf>,
+}
+
+const USAGE: &str = "usage: hub [--config <path>] [--clear-traffic <traffic.tar>]";
+
+fn parse_args() -> Result<Args, String> {
     let mut args = std::env::args().skip(1);
-    let mut path = PathBuf::from(DEFAULT_CONFIG);
+    let mut parsed = Args {
+        config: PathBuf::from(DEFAULT_CONFIG),
+        clear_traffic: None,
+    };
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--config" => {
-                path = args
+                parsed.config = args
                     .next()
                     .map(PathBuf::from)
                     .ok_or("--config needs a path")?;
             }
-            other => {
-                return Err(format!(
-                    "unknown argument {other:?}; usage: hub [--config <path>]"
-                ))
+            "--clear-traffic" => {
+                parsed.clear_traffic = Some(
+                    args.next()
+                        .map(PathBuf::from)
+                        .ok_or("--clear-traffic needs a path")?,
+                );
             }
+            other => return Err(format!("unknown argument {other:?}; {USAGE}")),
         }
     }
-    Ok(path)
+    Ok(parsed)
 }
 
 async fn shutdown_signal() {
@@ -60,36 +70,16 @@ async fn shutdown_signal() {
     }
 }
 
-/// Load the segment index (an error here stops startup: the operator asked
-/// for it) and open the traffic file. A traffic file that does not match the
-/// index disables only the writer; the index still sets speed limits.
-fn load_traffic(
-    config: &Config,
-) -> anyhow::Result<(Option<Arc<SegmentIndex>>, Option<TrafficWriter>)> {
-    let Some(t) = &config.traffic else {
-        return Ok((None, None));
-    };
-    let index = Arc::new(SegmentIndex::load(Path::new(&t.segments))?);
-    let file = TrafficFile::open(Path::new(&t.file)).and_then(|f| f.validate(&index).map(|()| f));
-    let writer = match file {
-        Ok(f) => Some(TrafficWriter::new(f, index.clone())),
-        Err(_) => {
-            eprintln!("traffic data does not match segment index; traffic writing disabled");
-            None
-        }
-    };
-    Ok((Some(index), writer))
-}
-
-fn unix_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
 async fn run() -> anyhow::Result<()> {
-    let path = config_path().map_err(anyhow::Error::msg)?;
-    let config = hub::config::load(&path)?;
+    let args = parse_args().map_err(anyhow::Error::msg)?;
+    if let Some(file) = &args.clear_traffic {
+        // For a hub that cannot start (e.g. a broken hub.toml): the router
+        // would otherwise keep routing on the last speeds written.
+        hub::traffic::file::clear_file(file)?;
+        println!("live speeds cleared");
+        return Ok(());
+    }
+    let config = hub::config::load(&args.config)?;
     let adapters = adapters_from_config(&config.feeds)?;
     let reports = Arc::new(ReportStore::open(&config.database)?);
     // Drop official rows left by feeds that are no longer configured.
@@ -102,7 +92,13 @@ async fn run() -> anyhow::Result<()> {
         .as_ref()
         .map(|m| load_build_info(Path::new(&m.build_info)))
         .transpose()?;
-    let (segments, writer) = load_traffic(&config)?;
+    let (segments, writer) = match &config.traffic {
+        Some(t) => {
+            let loaded = hub::traffic::load(t)?;
+            (Some(loaded.index), loaded.writer)
+        }
+        None => (None, None),
+    };
     let started = clock.now_minute();
     let feed_health = config
         .feeds
@@ -139,45 +135,21 @@ async fn run() -> anyhow::Result<()> {
         });
     }
 
-    // Write published speeds into Valhalla's traffic file.
-    if let (Some(mut writer), Some(t)) = (writer, &config.traffic) {
-        status
-            .traffic
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .enabled = true;
-        let speeds = speeds.clone();
-        let clock = clock.clone();
-        let status = status.clone();
-        let interval = Duration::from_secs(t.interval_secs);
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(interval);
-            loop {
-                tick.tick().await;
-                let now = clock.now_minute();
-                let published = speeds.published(now);
-                let secs = unix_secs();
-                let done = tokio::task::spawn_blocking(move || {
-                    let n = writer.apply(&published, secs);
-                    (writer, n)
-                })
-                .await;
-                let Ok((w, edges_set)) = done else {
-                    eprintln!("traffic writer stopped");
-                    status
-                        .traffic
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .enabled = false;
-                    return;
-                };
-                writer = w;
-                let mut t = status.traffic.lock().unwrap_or_else(|e| e.into_inner());
-                t.last_write_minute = Some(now);
-                t.edges_set = edges_set;
-            }
-        });
-    }
+    // Write published speeds into Valhalla's traffic file. On shutdown the
+    // writer zeroes every speed before the hub exits (see `writer::run`).
+    let (stop_writer, writer_stopped) = tokio::sync::oneshot::channel();
+    let writer_task = match (writer, &config.traffic) {
+        (Some(writer), Some(t)) => Some(tokio::spawn(hub::traffic::writer::run(
+            writer,
+            PathBuf::from(&t.file),
+            speeds.clone(),
+            clock.clone(),
+            status.clone(),
+            Duration::from_secs(t.interval_secs),
+            writer_stopped,
+        ))),
+        _ => None,
+    };
 
     // Drop expired reports and old speed buckets every minute.
     {
@@ -209,12 +181,18 @@ async fn run() -> anyhow::Result<()> {
         status,
     };
     let app = hub::build_app(state);
-    axum::serve(
+    let served = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .await;
+    // Clear live speeds before exiting, whether serving ended cleanly or not.
+    let _ = stop_writer.send(());
+    if let Some(task) = writer_task {
+        let _ = task.await;
+    }
+    served?;
     Ok(())
 }
 

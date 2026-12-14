@@ -87,7 +87,7 @@ pub fn feed_is_stale(last_success: i64, now: i64) -> bool {
 }
 
 /// Fetch one feed and replace its rows; returns the number of incidents
-/// fetched when both steps succeeded. On failure the last good rows are kept.
+/// stored (after duplicates are merged) when both steps succeeded. On failure the last good rows are kept.
 /// Only the feed name is logged: URLs may contain API keys.
 pub async fn poll_once(
     adapter: &dyn FeedAdapter,
@@ -101,11 +101,10 @@ pub async fn poll_once(
             return None;
         }
     };
-    let count = incidents.len();
     let name = adapter.name().to_string();
     match tokio::task::spawn_blocking(move || store.replace_official(&name, &incidents, now)).await
     {
-        Ok(Ok(())) => Some(count),
+        Ok(Ok(stored)) => Some(stored),
         _ => {
             eprintln!("feed {} store failed", adapter.name());
             None
@@ -204,6 +203,16 @@ mod tests {
         assert_eq!(h.last_ok, Some(false));
         assert_eq!(h.incidents, 2);
         assert_eq!(h.last_success_minute, Some(10));
+    }
+
+    #[tokio::test]
+    async fn health_counts_incidents_after_dedup() {
+        // Two incidents that round to the same place are stored once.
+        let feed = fake(vec![Ok(vec![inc(-122.33), inc(-122.330001)])]);
+        let store = Arc::new(ReportStore::open(":memory:").unwrap());
+        let mut h = FeedHealth::new("fake", "wzdx", 0);
+        poll_feed(&feed, store.clone(), 10, &mut h).await;
+        assert_eq!(h.incidents, 1);
     }
 
     #[test]

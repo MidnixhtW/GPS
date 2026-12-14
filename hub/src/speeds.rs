@@ -74,15 +74,31 @@ impl SpeedAggregator {
             .collect()
     }
 
-    /// `published`, restricted to the given segments.
-    pub fn published_for(&self, segs: &[SegmentId], now: i64) -> Vec<(SegmentId, f64)> {
+    /// `published`, restricted to `candidates`; `is_candidate` must answer
+    /// membership in `candidates` cheaply. Walks whichever side is smaller:
+    /// the candidates (a dense tile) or the segments that have reports
+    /// (usually few), so the cost under the lock stays small.
+    pub fn published_among(
+        &self,
+        candidates: &[SegmentId],
+        is_candidate: impl Fn(&SegmentId) -> bool,
+        now: i64,
+    ) -> Vec<(SegmentId, f64)> {
         let map = self.segments.lock().unwrap();
-        segs.iter()
-            .filter_map(|seg| {
-                let buckets = map.get(seg)?;
-                mean_if_published(buckets, now).map(|v| (*seg, v))
-            })
-            .collect()
+        if map.len() < candidates.len() {
+            map.iter()
+                .filter(|(seg, _)| is_candidate(seg))
+                .filter_map(|(seg, buckets)| mean_if_published(buckets, now).map(|v| (*seg, v)))
+                .collect()
+        } else {
+            candidates
+                .iter()
+                .filter_map(|seg| {
+                    let buckets = map.get(seg)?;
+                    mean_if_published(buckets, now).map(|v| (*seg, v))
+                })
+                .collect()
+        }
     }
 
     /// Drop buckets older than the window, and segments left empty.
@@ -183,16 +199,24 @@ mod tests {
             a.add_capped(S, v, 80.0, 0).unwrap();
             a.add(t, v, 0).unwrap();
         }
-        assert_eq!(a.published_for(&[S], 0), vec![(S, 40.0)]);
-        assert!(a
-            .published_for(
-                &[SegmentId {
-                    way_id: 9,
-                    index: 0
-                }],
-                0
-            )
-            .is_empty());
-        assert!(a.published_for(&[S], 16).is_empty());
+        let nine = SegmentId {
+            way_id: 9,
+            index: 0,
+        };
+        let only_s = |x: &SegmentId| *x == S;
+        assert_eq!(a.published_among(&[S], only_s, 0), vec![(S, 40.0)]);
+        assert!(a.published_among(&[nine], |x| *x == nine, 0).is_empty());
+        assert!(a.published_among(&[S], only_s, 16).is_empty());
+        // More candidates than stored segments: the stored side is walked
+        // and filtered by membership instead.
+        let many: Vec<SegmentId> = (0..50)
+            .map(|i| SegmentId {
+                way_id: 1000 + i,
+                index: 0,
+            })
+            .chain([S])
+            .collect();
+        let in_many = |x: &SegmentId| many.contains(x);
+        assert_eq!(a.published_among(&many, in_many, 0), vec![(S, 40.0)]);
     }
 }

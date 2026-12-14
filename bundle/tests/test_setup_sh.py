@@ -20,6 +20,9 @@ from pathlib import Path
 args = sys.argv[1:]
 with open(os.environ["FAKE_DOCKER_LOG"], "a") as f:
     f.write(json.dumps(args) + "\n")
+with open(os.environ["FAKE_DOCKER_LOG"] + ".env", "a") as f:
+    f.write(json.dumps({k: os.environ.get(k) for k in
+                        ("SETUP_DATA", "TILES_HEAP", "PHOTON_IMPORT_HEAP")}) + "\n")
 data = Path(os.environ.get("SETUP_DATA", "./data"))
 def touch(rel, text="x"):
     p = data / rel
@@ -33,7 +36,8 @@ if "builder" in args:
             sys.exit(2)
         touch("urls.json", "{}")
         state = os.environ.get("FAKE_STATE", "georgia")
-        touch("bundle.env", f"SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE={state}\n")
+        heaps = os.environ.get("FAKE_HEAPS", "")
+        touch("bundle.env", f"SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE={state}\n{heaps}")
     elif stage == "download":
         touch("extract.osm.pbf"); touch("extract.poly")
     elif stage == "routing":
@@ -43,6 +47,30 @@ if "builder" in args:
     elif stage == "finalize":
         touch("build.json", "{}"); touch("hub/hub.toml")
         touch("bundle.env", "SITE_ADDRESS=nav.example.org\nACME_EMAIL=\nSTATE=georgia\n")
+    elif stage == "swap":
+        # The real swap, as the builder container runs it (as root).
+        from privatenav_setup import swap as swap_mod
+        crash_after = int(os.environ.get("FAKE_SWAP_CRASH_AFTER", "0"))
+        if crash_after:
+            real, n = swap_mod._rename, [0]
+            def flaky(src, dst):
+                real(src, dst)
+                n[0] += 1
+                if n[0] == crash_after:
+                    print("killed mid-swap", file=sys.stderr)
+                    os._exit(137)
+            swap_mod._rename = flaky
+        try:
+            swap_mod.swap(data)
+        except swap_mod.SwapError as e:
+            print(f"swap: {e}", file=sys.stderr)
+            sys.exit(1)
+elif "exec" in args and "nominatim" in args:
+    if os.environ.get("FAKE_NOMINATIM") in ("never-ready", "dies"):
+        sys.exit(1)
+elif "ps" in args and "nominatim" in args:
+    if os.environ.get("FAKE_NOMINATIM") == "never-ready":
+        print("0123abcd")
 elif "tiles" in args and "run" in args:
     touch("www/tiles/georgia.pmtiles")
 elif "photon-import" in args:
@@ -74,6 +102,11 @@ def run_setup(b, *args, check=True, extra_env=None):
                           capture_output=True, text=True, check=check)
 
 
+def docker_envs(b):
+    log = b / "docker.log.env"
+    return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+
+
 def docker_calls(b):
     log = b / "docker.log"
     return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
@@ -84,6 +117,8 @@ def stages_run(b):
     for c in docker_calls(b):
         if "builder" in c:
             s = c[c.index("builder") + 1]
+            if s == "swap":  # not a build stage; see test_refresh_swap_runs_in_root_builder
+                continue
         elif "run" in c and "tiles" in c:
             s = "tiles"
         elif "up" in c and "nominatim" in c:
@@ -97,6 +132,7 @@ def stages_run(b):
 
 def clear_log(b):
     (b / "docker.log").unlink(missing_ok=True)
+    (b / "docker.log.env").unlink(missing_ok=True)
 
 
 def test_stage_order(tmp_bundle):
@@ -154,6 +190,136 @@ def test_refresh_swaps_atomically(tmp_bundle):
     clear_log(tmp_bundle)
     run_setup(tmp_bundle, "--refresh")
     assert not (tmp_bundle / "data/previous/previous").exists()
+
+
+def test_refresh_swap_runs_in_root_builder(tmp_bundle):
+    """The swap and the cleanup of data/previous run in the builder container
+    (root), against ./data, after every stage has finished."""
+    run_setup(tmp_bundle)
+    clear_log(tmp_bundle)
+    run_setup(tmp_bundle, "--refresh")
+    calls, envs = docker_calls(tmp_bundle), docker_envs(tmp_bundle)
+    swaps = [i for i, c in enumerate(calls) if "builder" in c and c[c.index("builder") + 1] == "swap"]
+    assert len(swaps) == 1
+    assert calls[swaps[0]][:5] == ["compose", "--profile", "setup", "run", "--rm"]
+    assert envs[swaps[0]]["SETUP_DATA"] == "./data"
+    fin = max(i for i, c in enumerate(calls) if "finalize" in c)
+    assert fin < swaps[0]
+
+
+def host_tool_guards(b):
+    """mv and rm that refuse to touch anything under data/ except setup's
+    own stage markers: setup.sh must leave build directories to the builder."""
+    guard = r'''#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in
+    *data/*.done-*|*data/next/.done-*|*data/.config-sha256|*data/next/.config-sha256) ;;
+    *data/*|data|./data) echo "host $(basename "$0") touched $a" >&2; exit 99 ;;
+  esac
+done
+exec /bin/$(basename "$0") "$@"
+'''
+    for tool in ("mv", "rm"):
+        (b.parent / "bin" / tool).write_text(guard)
+        (b.parent / "bin" / tool).chmod(0o755)
+
+
+def test_refresh_moves_nothing_on_the_host(tmp_bundle):
+    """A docker-group user cannot rename or delete root-owned build
+    directories; setup.sh must not try."""
+    run_setup(tmp_bundle)
+    host_tool_guards(tmp_bundle)
+    run_setup(tmp_bundle, "--refresh")
+    r = run_setup(tmp_bundle, "--refresh")
+    assert "touched" not in r.stderr
+    assert (tmp_bundle / "data/previous/segments.csv").exists()
+
+
+def test_interrupted_swap_resumes_and_keeps_the_old_build(tmp_bundle):
+    run_setup(tmp_bundle)
+    (tmp_bundle / "data/segments.csv").write_text("old build")
+    r = run_setup(tmp_bundle, "--refresh", check=False, extra_env={"FAKE_SWAP_CRASH_AFTER": "3"})
+    assert r.returncode != 0
+    assert (tmp_bundle / "data/.swap-in-progress").exists()
+    # A plain run does not build on top of a half-done swap.
+    r = run_setup(tmp_bundle, check=False)
+    assert r.returncode != 0 and "--refresh" in r.stderr
+    clear_log(tmp_bundle)
+    r = run_setup(tmp_bundle, "--refresh")
+    assert stages_run(tmp_bundle) == []  # nothing rebuilt: the swap is finished
+    assert "interrupted" in r.stdout
+    assert (tmp_bundle / "data/previous/segments.csv").read_text() == "old build"
+    assert (tmp_bundle / "data/segments.csv").read_text() == "x"
+    assert not (tmp_bundle / "data/next").exists()
+    assert not (tmp_bundle / "data/.swap-in-progress").exists()
+    assert "SITE_ADDRESS=nav.example.org" in (tmp_bundle / ".env").read_text()
+
+
+def test_env_belongs_to_the_invoking_user(tmp_bundle):
+    """`sudo ./setup.sh` must not leave a root-only .env that the host's
+    docker-group user then cannot read with `docker compose up`."""
+    if os.geteuid() != 0:
+        pytest.skip("needs root to chown")
+    run_setup(tmp_bundle, extra_env={"SUDO_UID": "12345", "SUDO_GID": "12346"})
+    st = (tmp_bundle / ".env").stat()
+    assert (st.st_uid, st.st_gid) == (12345, 12346)
+    assert st.st_mode & 0o777 == 0o600
+
+
+def test_heap_sizes_reach_setup_stages(tmp_bundle):
+    run_setup(tmp_bundle, extra_env={"FAKE_HEAPS": "TILES_HEAP=7g\nPHOTON_HEAP=2g\nPHOTON_IMPORT_HEAP=5g\n"})
+    calls, envs = docker_calls(tmp_bundle), docker_envs(tmp_bundle)
+    tiles = next(i for i, c in enumerate(calls) if "run" in c and "tiles" in c)
+    imp = next(i for i, c in enumerate(calls) if "photon-import" in c)
+    assert envs[tiles]["TILES_HEAP"] == "7g"
+    assert envs[imp]["PHOTON_IMPORT_HEAP"] == "5g"
+
+
+def test_warns_when_config_with_key_is_readable_by_others(tmp_bundle):
+    cfg = tmp_bundle / "private-nav.toml"
+    cfg.chmod(0o644)
+    r = run_setup(tmp_bundle)
+    assert "chmod 600" in r.stderr
+    cfg.chmod(0o600)
+    clear_log(tmp_bundle)
+    r = run_setup(tmp_bundle)
+    assert "chmod 600" not in r.stderr
+
+
+def test_nominatim_failure_message_and_cleanup(tmp_bundle):
+    r = run_setup(tmp_bundle, check=False, extra_env={"FAKE_NOMINATIM": "dies"})
+    assert r.returncode != 0
+    assert "docker compose --profile setup up nominatim" in r.stderr
+    assert "logs nominatim" not in r.stderr
+    calls = docker_calls(tmp_bundle)
+    up = max(i for i, c in enumerate(calls) if "up" in c and "nominatim" in c)
+    assert any("rm" in c and "nominatim" in c for c in calls[up:])
+
+
+def test_ctrl_c_during_search_stops_nominatim(tmp_bundle):
+    import signal
+    import time
+
+    env = dict(os.environ, PATH=f"{tmp_bundle.parent / 'bin'}:{os.environ['PATH']}",
+               FAKE_DOCKER_LOG=str(tmp_bundle / "docker.log"), SETUP_POLL_SECONDS="1",
+               FAKE_NOMINATIM="never-ready")
+    env.pop("SETUP_DATA", None)
+    p = subprocess.Popen(["bash", str(tmp_bundle / "setup.sh")], cwd=tmp_bundle, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    end = time.time() + 30
+    while not any("up" in c and "nominatim" in c for c in docker_calls(tmp_bundle)):
+        assert time.time() < end and p.poll() is None, "search stage never started"
+        time.sleep(0.1)
+    time.sleep(0.5)
+    p.send_signal(signal.SIGINT)
+    p.communicate(timeout=30)
+    assert p.returncode != 0
+    calls = docker_calls(tmp_bundle)
+    up = max(i for i, c in enumerate(calls) if "up" in c and "nominatim" in c)
+    after = calls[up + 1:]
+    assert any("rm" in c and "nominatim" in c for c in after), after
+    assert any(c[:2] == ["volume", "rm"] for c in after), after
+    assert not (tmp_bundle / "data/.done-search").exists()
 
 
 def test_config_change_rebuilds_style_and_server_config(tmp_bundle):

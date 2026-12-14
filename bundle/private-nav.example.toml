@@ -18,9 +18,19 @@ name = "Georgia Private Nav"
 # (an .osm.pbf URL with a matching .md5 next to it). Rarely needed.
 # extract_url = "https://example.org/georgia-latest.osm.pbf"
 
+# Optional: Java heap sizes, if a setup stage or Photon runs out of memory.
+# Defaults: tiles_heap "3g" (map tile build), photon_heap "1500m" (search
+# server), photon_import_heap "3g" (search index build during setup).
+# [memory]
+# tiles_heap = "6g"
+# photon_heap = "2g"
+# photon_import_heap = "4g"
+
 # Official incident feeds. Georgia's 511GA needs a free developer key from
 # https://511ga.org (you accept their developer terms when you register).
-# Remove this block to run without official incidents.
+# Replace the api_key text with your key (setup refuses the example text),
+# or remove this block to run without official incidents. This file holds
+# the key: keep it readable by you only (chmod 600 private-nav.toml).
 [[feeds]]
 kind = "ibi511"
 name = "511GA"

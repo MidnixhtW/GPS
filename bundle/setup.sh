@@ -3,6 +3,9 @@
 #   ./setup.sh                 first build (re-running skips finished stages)
 #   ./setup.sh --refresh       rebuild into data/next, then swap it in
 #   ./setup.sh --config FILE   use another config file (default private-nav.toml)
+# Run it as the user who runs `docker compose` (a docker-group user, or root
+# through sudo). Everything that moves or deletes build files runs as root
+# inside the setup containers, so either works.
 set -euo pipefail
 
 usage() { sed -n '2,5s/^# \{0,1\}//p' "$0"; }
@@ -28,6 +31,10 @@ command -v docker >/dev/null 2>&1 || die "docker is not installed (see README.md
 
 CONFIG_FILE=$(cd "$(dirname "$config")" && pwd)/$(basename "$config")
 export CONFIG_FILE
+
+if grep -q '^[[:space:]]*api_key' "$CONFIG_FILE" && [ -n "$(find "$CONFIG_FILE" -perm /044)" ]; then
+    echo "setup.sh: warning: $config holds your feed api_key and other users on this server can read it. Run: chmod 600 $config" >&2
+fi
 
 if [ "$refresh" = 1 ]; then
     # An interrupted refresh resumes in data/next.
@@ -77,24 +84,36 @@ stage_finalize() { builder finalize; }
 
 stage_tiles() {
     STATE=$(bundle_value STATE)
-    export STATE
+    TILES_HEAP=$(bundle_value TILES_HEAP)
+    export STATE TILES_HEAP
     compose run --rm tiles
 }
 
 nominatim_volume() { echo "private-nav_nominatim_db"; }
 
+stop_nominatim() {
+    compose rm -sfv nominatim >/dev/null 2>&1 || true
+    docker volume rm -f "$(nominatim_volume)" >/dev/null 2>&1 || true
+}
+
 stage_search() {
     local waited=0 limit=$((6 * 3600)) poll=${SETUP_POLL_SECONDS:-60}
+    PHOTON_IMPORT_HEAP=$(bundle_value PHOTON_IMPORT_HEAP)
+    export PHOTON_IMPORT_HEAP
     # Start from an empty database every time.
     compose rm -sfv nominatim >/dev/null
     docker volume rm -f "$(nominatim_volume)" >/dev/null
+    # Nominatim holds gigabytes of RAM and disk: never leave it running when
+    # this stage stops early (an error, Ctrl-C, a closed terminal).
+    trap stop_nominatim EXIT
+    trap 'echo; echo "setup.sh: interrupted; stopping Nominatim" >&2; exit 130' INT TERM HUP
     compose up -d nominatim
     printf '    waiting for the Nominatim import (this takes a while)'
     until compose exec -T nominatim sudo -u nominatim \
             nominatim admin --check-database --project-dir /nominatim >/dev/null 2>&1; do
         if [ -z "$(compose ps -q --status running nominatim)" ]; then
             echo
-            die "Nominatim stopped during its import. Run: docker compose --profile setup logs nominatim (logging is off by default; see README.md)"
+            die "Nominatim stopped during its import. Its logs are off; to see why, run the import in the foreground: docker compose --profile setup up nominatim (Ctrl-C to stop it), then run ./setup.sh again."
         fi
         if [ "$waited" -ge "$limit" ]; then
             echo
@@ -106,35 +125,54 @@ stage_search() {
     done
     echo
     compose run --rm photon-import
-    compose rm -sfv nominatim >/dev/null
-    docker volume rm -f "$(nominatim_volume)" >/dev/null
+    trap - EXIT INT TERM HUP
+    stop_nominatim
 }
 
 write_env() {
-    # .env for `docker compose up -d`: Caddy settings plus the setup password.
+    # .env for `docker compose up -d`: Caddy settings, heap sizes and the setup
+    # password. It belongs to whoever ran setup, also through sudo, so the
+    # same user can then run `docker compose`.
     local tmp=.env.tmp
     (umask 077; { cat data/bundle.env; echo "NOMINATIM_PASSWORD=$NOMINATIM_PASSWORD"; } >"$tmp")
+    if [ "$(id -u)" = 0 ] && [ -n "${SUDO_UID:-}" ]; then
+        chown "$SUDO_UID:${SUDO_GID:-$SUDO_UID}" "$tmp"
+    fi
     mv "$tmp" .env
 }
 
 swap_in_next() {
     # data/next becomes data; the old build is kept in data/previous until
-    # the next refresh. Each step is a rename inside data/.
-    rm -rf data/previous
-    mkdir data/previous
-    local item name
-    for item in data/* data/.[!.]*; do
-        [ -e "$item" ] || continue
-        name=$(basename "$item")
-        case "$name" in next|previous) continue ;; esac
-        mv "$item" data/previous/
-    done
-    for item in data/next/* data/next/.[!.]*; do
-        [ -e "$item" ] || continue
-        mv "$item" data/
-    done
-    rmdir data/next
+    # the next refresh. Runs as root in the builder container (build files
+    # are root-owned), renames only, and resumes if interrupted.
+    env SETUP_DATA=./data docker compose --profile setup run --rm builder swap --config /config.toml --data /data
 }
+
+finish() {
+    domain=$(sed -n 's/^SITE_ADDRESS=//p' data/bundle.env | tail -n 1)
+    echo
+    echo "Setup done in $((SECONDS - total)) s."
+    if [ "$refresh" = 1 ]; then
+        echo "Load the new build with: docker compose up -d --force-recreate"
+        echo "(the previous build is kept in data/previous until the next refresh)"
+    else
+        echo "Start the server with: docker compose up -d"
+    fi
+    echo "Then check https://$domain/status"
+}
+
+total=$SECONDS
+
+# A refresh that stopped while swapping builds is finished before anything
+# else; nothing is built on top of a half-swapped data/.
+if [ -e data/.swap-in-progress ]; then
+    [ "$refresh" = 1 ] || die "a refresh was interrupted while swapping in the new build. Finish it with: ./setup.sh --refresh"
+    echo "==> swap (finishing an interrupted refresh)"
+    swap_in_next
+    write_env
+    finish
+    exit 0
+fi
 
 # A config edited since the last run is checked again, and the stages that
 # depend on it (style, server config) are rebuilt. A new state needs a full
@@ -146,7 +184,6 @@ if [ -f "$sum_file" ] && [ "$(cat "$sum_file")" != "$config_sum" ]; then
     rm -f "$SETUP_DATA/.done-prepare" "$SETUP_DATA/.done-www" "$SETUP_DATA/.done-finalize"
 fi
 
-total=$SECONDS
 for stage in prepare download routing tiles www search finalize; do
     run_stage "$stage"
     if [ "$stage" = prepare ]; then
@@ -163,18 +200,9 @@ done
 echo "$config_sum" >"$sum_file"
 
 if [ "$refresh" = 1 ]; then
+    echo "==> swap"
     swap_in_next
     SETUP_DATA=./data
 fi
 write_env
-
-domain=$(bundle_value SITE_ADDRESS)
-echo
-echo "Setup done in $((SECONDS - total)) s."
-if [ "$refresh" = 1 ]; then
-    echo "Load the new build with: docker compose up -d --force-recreate"
-    echo "(the previous build is kept in data/previous until the next refresh)"
-else
-    echo "Start the server with: docker compose up -d"
-fi
-echo "Then check https://$domain/status"
+finish

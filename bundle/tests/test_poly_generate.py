@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import tomllib
 from datetime import UTC, datetime
@@ -60,6 +61,26 @@ def test_hub_toml_escapes_strings(tmp_path):
     assert tomllib.loads(hub_toml(cfg, coverage(), "v"))["name"] == cfg.name
 
 
+def test_hub_toml_takes_any_unicode_name():
+    """json.dumps would write an emoji as a surrogate pair, which TOML rejects."""
+    cfg = load_bundle_config(FIX / "private-nav.toml")
+    for name in ("Nav \U0001F697 Atlanta", "Café — ünïcode", "tab\there", "del\x7fhere", "nl\nhere"):
+        cfg.name = name
+        cfg.feeds[0]["name"] = name
+        t = tomllib.loads(hub_toml(cfg, coverage(), "v"))
+        assert t["name"] == name and t["feeds"][0]["name"] == name
+
+
+def test_hub_toml_with_emoji_loads_in_hub(tmp_path):
+    cfg = load_bundle_config(FIX / "private-nav.toml")
+    cfg.name = "Nav \U0001F697"
+    (tmp_path / "hub.toml").write_text(hub_toml(cfg, coverage(), "v"))
+    subprocess.run(
+        ["cargo", "run", "-q", "--manifest-path", str(HUB / "Cargo.toml"), "--example", "check_config", "--", str(tmp_path / "hub.toml")],
+        check=True,
+    )
+
+
 def test_hub_toml_loads_in_hub(tmp_path):
     cfg = load_bundle_config(FIX / "private-nav.toml")
     (tmp_path / "hub.toml").write_text(hub_toml(cfg, coverage(), "georgia-202612140600"))
@@ -84,6 +105,12 @@ def test_caddy_env():
     env = caddy_env(cfg)
     assert "SITE_ADDRESS=nav.example.org\n" in env and "ACME_EMAIL=ops@example.org\n" in env
     assert "STATE=georgia\n" in env
+    # Heap sizes: defaults unless private-nav.toml sets them.
+    assert "TILES_HEAP=3g\n" in env and "PHOTON_HEAP=1500m\n" in env and "PHOTON_IMPORT_HEAP=3g\n" in env
+    cfg.memory = {"tiles_heap": "6g", "photon_heap": "2g", "photon_import_heap": "5g"}
+    env = caddy_env(cfg)
+    assert "TILES_HEAP=6g\n" in env and "PHOTON_HEAP=2g\n" in env and "PHOTON_IMPORT_HEAP=5g\n" in env
+    assert all(line.count("=") == 1 for line in env.splitlines())
 
 
 def test_build_info_reads_pbf_header(sample_pbf):
@@ -106,6 +133,12 @@ def test_cli_prepare_and_finalize(tmp_path, sample_pbf):
     assert bi["version"].startswith("georgia-")
     hub = tomllib.loads((data / "hub" / "hub.toml").read_text())
     assert hub["services"]["segments"].endswith(bi["version"])
+    # hub.toml holds the feed key: readable by root and the hub's group only.
+    st = (data / "hub" / "hub.toml").stat()
+    assert st.st_mode & 0o777 == 0o640
+    if os.geteuid() == 0:
+        assert (st.st_uid, st.st_gid) == (0, 10001)
+    assert not list((data / "hub").glob("*.tmp"))
     assert "SITE_ADDRESS=nav.example.org" in (data / "bundle.env").read_text()
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,14 +29,29 @@ def build_info(state: str, pbf: Path, now: datetime) -> dict:
     }
 
 
+def _string(s: str) -> str:
+    """A TOML basic string. Any Unicode is written as is (json.dumps would
+    write non-BMP characters such as emoji as surrogate pairs, which TOML
+    rejects); quote, backslash and control characters are escaped."""
+    out = []
+    for c in s:
+        if c in '"\\':
+            out.append("\\" + c)
+        elif ord(c) < 0x20 or ord(c) == 0x7F:
+            out.append(f"\\u{ord(c):04X}")
+        else:
+            out.append(c)
+    return '"' + "".join(out) + '"'
+
+
 def _value(v) -> str:
-    """A TOML value. JSON string escapes are valid TOML basic-string escapes."""
+    """A TOML value."""
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return repr(v)
     if isinstance(v, str):
-        return json.dumps(v)
+        return _string(v)
     if isinstance(v, list):
         return "[" + ", ".join(_value(x) for x in v) + "]"
     raise TypeError(f"cannot write {type(v).__name__} to TOML")
@@ -74,10 +88,18 @@ def hub_toml(cfg: BundleConfig, coverage: dict, version: str) -> str:
     return "".join(out)
 
 
+HEAP_DEFAULTS = {"tiles_heap": "3g", "photon_heap": "1500m", "photon_import_heap": "3g"}
+
+
 def caddy_env(cfg: BundleConfig) -> str:
-    """Variables docker compose reads from .env."""
+    """Variables docker compose reads from .env. Every value here was checked
+    by config.py (no whitespace, no control characters)."""
+    heap = HEAP_DEFAULTS | cfg.memory
     return (
         f"SITE_ADDRESS={cfg.domain}\n"
         f"ACME_EMAIL={cfg.acme_email or ''}\n"
         f"STATE={cfg.state}\n"
+        f"TILES_HEAP={heap['tiles_heap']}\n"
+        f"PHOTON_HEAP={heap['photon_heap']}\n"
+        f"PHOTON_IMPORT_HEAP={heap['photon_import_heap']}\n"
     )

@@ -1,5 +1,6 @@
 """End to end: speed reports sent to the hub slow a route served by a
-running Valhalla, without restarting it; a hub restart clears the speeds."""
+running Valhalla, without restarting it; stopping the hub clears the speeds,
+and so does a hub start after a crash."""
 
 import ctypes
 import json
@@ -65,7 +66,8 @@ def wait_for(url, seconds=20):
     raise AssertionError(f"{url} did not come up")
 
 
-def traffic_word(tar: Path, graph_id: int) -> int:
+def traffic_slot(tar: Path, graph_id: int) -> int:
+    """Byte offset of an edge's speed word in traffic.tar."""
     level, tile, local = graph_id & 7, (graph_id >> 3) & 0x3FFFFF, (graph_id >> 25) & 0x1FFFFF
     tile_id = tile << 3 | level
     b = tar.read_bytes()
@@ -73,8 +75,20 @@ def traffic_word(tar: Path, graph_id: int) -> int:
     for i in range(512, 512 + size, 16):
         offset, tid, _ = struct.unpack_from("<QLL", b, i)
         if tid == tile_id:
-            return struct.unpack_from("<Q", b, offset + 32 + 8 * local)[0]
+            return offset + 32 + 8 * local
     raise KeyError(tile_id)
+
+
+def traffic_word(tar: Path, graph_id: int) -> int:
+    return struct.unpack_from("<Q", tar.read_bytes(), traffic_slot(tar, graph_id))[0]
+
+
+def set_traffic_word(tar: Path, graph_id: int, word: int) -> None:
+    """Write a speed word in place, as a hub that crashed would leave it."""
+    at = traffic_slot(tar, graph_id)
+    with open(tar, "r+b") as f:
+        f.seek(at)
+        f.write(struct.pack("<Q", word))
 
 
 @pytest.fixture(scope="module")
@@ -180,12 +194,23 @@ interval_secs = 1
         assert w.overall_encoded_speed == 3  # 5 km/h -> round(2.5) = 3
         assert w.encoded_speed1 == 3 and w.breakpoint1 == 255 and w.congestion1 == 0
 
-        out = hub.stop()
+        tar = data / "valhalla/traffic.tar"
+        stale = traffic_word(tar, eastbound[0].edge_id)
+        out = hub.stop()  # SIGTERM: a graceful shutdown clears every speed
         assert "203.0.113" not in out and "33.75" not in out and "/v1/" not in out
-        hub.start(f"{base}/status.json")  # startup clears the file
+        assert hub.proc.returncode == 0, out
+        assert traffic_word(tar, eastbound[0].edge_id) == 0
+        eta1, _ = poll(lambda eta, names: abs(eta - eta0) <= 1, vport)
+        assert abs(eta1 - eta0) <= 1, "the router must not keep the speeds of a stopped hub"
+
+        # A hub that crashed leaves its last speeds behind; its next start clears them.
+        for s in eastbound:
+            set_traffic_word(tar, s.edge_id, stale)
+        poll(lambda eta, names: eta > eta0 * 2 or "South Ave" not in names, vport)
+        hub.start(f"{base}/status.json")
         eta2, _ = poll(lambda eta, names: abs(eta - eta0) <= 1, vport)
         assert abs(eta2 - eta0) <= 1
-        assert traffic_word(data / "valhalla/traffic.tar", eastbound[0].edge_id) == 0
+        assert traffic_word(tar, eastbound[0].edge_id) == 0
         assert valhalla.poll() is None
     finally:
         if hub and hub.proc and hub.proc.poll() is None:

@@ -9,6 +9,7 @@ use memmap2::MmapMut;
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// `traffic_tile_version` Valhalla 3.x requires in every tile header.
 pub const TRAFFIC_TILE_VERSION: u32 = 3;
@@ -62,7 +63,7 @@ impl TrafficFile {
             .open(path)
             .with_context(|| format!("opening traffic file {}", path.display()))?;
         // SAFETY: the file is shared with Valhalla, which only reads it; all
-        // our accesses to tile data go through volatile, aligned operations.
+        // our stores to tile data are aligned 8-byte atomic stores.
         let map = unsafe { MmapMut::map_mut(&file) }
             .with_context(|| format!("mapping traffic file {}", path.display()))?;
         let tiles = Self::parse_index(&map)?;
@@ -143,17 +144,27 @@ impl TrafficFile {
         (e.local < tile.edges).then(|| tile.offset + TILE_HEADER + 8 * e.local as usize)
     }
 
-    fn store(&mut self, at: usize, word: u64) {
+    fn check(&self, at: usize) {
         assert!(at.is_multiple_of(8) && at + 8 <= self.map.len());
+    }
+
+    /// Store one 8-byte word as an atomic: unlike a volatile write, an atomic
+    /// store is guaranteed untorn, which Valhalla relies on when it reads a
+    /// speed word while we write it.
+    fn store(&mut self, at: usize, word: u64) {
+        self.check(at);
         // SAFETY: in bounds and 8-byte aligned (checked above; the mapping
-        // itself is page-aligned), so the store is a single untorn write.
-        unsafe { std::ptr::write_volatile(self.map.as_mut_ptr().add(at) as *mut u64, word.to_le()) }
+        // itself is page-aligned), derived from the mutable mapping, and the
+        // atomic does not outlive this call. The other process (Valhalla)
+        // only reads the shared memory.
+        let slot = unsafe { AtomicU64::from_ptr(self.map.as_mut_ptr().add(at).cast::<u64>()) };
+        slot.store(word.to_le(), Ordering::Relaxed);
     }
 
     fn load(&self, at: usize) -> u64 {
-        assert!(at.is_multiple_of(8) && at + 8 <= self.map.len());
-        // SAFETY: as in `store`.
-        u64::from_le(unsafe { std::ptr::read_volatile(self.map.as_ptr().add(at) as *const u64) })
+        self.check(at);
+        // SAFETY: as in `store`; a read only (used by tests and diagnostics).
+        u64::from_le(unsafe { std::ptr::read_volatile(self.map.as_ptr().add(at).cast::<u64>()) })
     }
 
     /// Zero every speed slot (unknown speed) in every tile.
@@ -181,8 +192,15 @@ impl TrafficFile {
         }
     }
 
+    /// Start writing dirty pages back to the file (Valhalla sees the
+    /// mapping straight away; this only bounds what a crash can lose).
     pub fn flush(&self) -> std::io::Result<()> {
         self.map.flush_async()
+    }
+
+    /// Write dirty pages back and wait for it (used when stopping).
+    pub fn flush_sync(&self) -> std::io::Result<()> {
+        self.map.flush()
     }
 
     /// Current word for an edge (0 when unset or not in the file).
@@ -191,11 +209,18 @@ impl TrafficFile {
     }
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use super::*;
-    use crate::traffic::TEST_CSV as CSV;
-    use std::io::Write;
+/// Reopen a traffic file and zero every speed slot, so Valhalla stops
+/// routing on speeds nobody is updating any more.
+pub fn clear_file(path: &Path) -> anyhow::Result<()> {
+    let mut f = TrafficFile::open(path)?;
+    f.clear_all();
+    f.flush_sync().context("flushing traffic file")
+}
+
+/// Test support: synthetic traffic files (used by unit and API tests).
+#[doc(hidden)]
+pub mod testing {
+    use super::{BLOCK, INDEX_ENTRY, TILE_HEADER, TRAFFIC_TILE_VERSION};
 
     fn tar_header(name: &str, size: usize) -> [u8; BLOCK] {
         let mut h = [0u8; BLOCK];
@@ -218,8 +243,9 @@ pub(crate) mod tests {
         buf.resize(buf.len().div_ceil(BLOCK) * BLOCK, 0);
     }
 
-    /// A ustar archive laid out like `valhalla_build_extract --with-traffic`.
-    pub(crate) fn synthetic_tar(tiles: &[(u32, u32)]) -> tempfile::NamedTempFile {
+    /// A ustar archive laid out like `valhalla_build_extract --with-traffic`,
+    /// with `edges` empty speed slots in each `(tile_id, edges)` tile.
+    pub fn synthetic_tar_bytes(tiles: &[(u32, u32)]) -> Vec<u8> {
         let index_size = INDEX_ENTRY * tiles.len();
         let mut offset = BLOCK + index_size.div_ceil(BLOCK) * BLOCK;
         let mut index = Vec::new();
@@ -254,8 +280,20 @@ pub(crate) mod tests {
             buf.extend_from_slice(&m);
         }
         buf.extend_from_slice(&[0u8; 2 * BLOCK]);
+        buf
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::testing::synthetic_tar_bytes;
+    use super::*;
+    use crate::traffic::TEST_CSV as CSV;
+    use std::io::Write;
+
+    pub(crate) fn synthetic_tar(tiles: &[(u32, u32)]) -> tempfile::NamedTempFile {
         let mut f = tempfile::NamedTempFile::new().unwrap();
-        f.write_all(&buf).unwrap();
+        f.write_all(&synthetic_tar_bytes(tiles)).unwrap();
         f.flush().unwrap();
         f
     }
@@ -306,6 +344,23 @@ pub(crate) mod tests {
         let bytes = std::fs::read(f.path()).unwrap();
         std::fs::write(f.path(), &bytes[..BLOCK * 2 + 40]).unwrap();
         assert!(TrafficFile::open(f.path()).is_err());
+    }
+
+    #[test]
+    fn clear_file_zeroes_every_slot() {
+        let f = synthetic_tar(&[(21784, 12), (99, 3)]);
+        let e = EdgeRef {
+            tile_id: 99,
+            local: 2,
+        };
+        {
+            let mut t = TrafficFile::open(f.path()).unwrap();
+            t.set(e, 7);
+            t.flush_sync().unwrap();
+        }
+        clear_file(f.path()).unwrap();
+        assert_eq!(TrafficFile::open(f.path()).unwrap().get(e), 0);
+        assert!(clear_file(Path::new("/nonexistent/traffic.tar")).is_err());
     }
 
     #[test]
