@@ -17,11 +17,12 @@ class SpeedUploadQueueTest {
     private val sent = mutableListOf<Pair<Long, SpeedItem>>()
     private var canSend = true
     private var fail = false
+    private var failKind: HubException.Kind? = null
     private var attempts = 0
 
     private fun TestScope.queue(seed: Int = 1) = SpeedUploadQueue(
         backgroundScope, Random(seed), { testScheduler.currentTime }, { canSend },
-    ) { item, server -> attempts++; servers += server; if (fail) throw HubException(HubException.Kind.UNREACHABLE); sent += testScheduler.currentTime to item }
+    ) { item, server -> attempts++; servers += server; if (fail) throw HubException(HubException.Kind.UNREACHABLE); failKind?.let { throw HubException(it) }; sent += testScheduler.currentTime to item }
 
     private val servers = mutableListOf<String?>()
 
@@ -105,5 +106,56 @@ class SpeedUploadQueueTest {
         val q = queue(); q.onOdometer(100_000.0); q.onCompleted(done(odo = 1_000.0))
         advanceTimeBy(301_000); assertEquals(1, attempts); assertEquals(0, q.pendingCount)
         advanceTimeBy(600_000); assertEquals(1, attempts)
+    }
+
+    /** Drives [n] segments of one trip, each passed 1 km apart, and lets every item fall due. */
+    private fun TestScope.drive(q: SpeedUploadQueue, n: Int, from: Double = 1_000.0, server: String? = "https://old.example") {
+        repeat(n) { i ->
+            val odo = from + i * 1_000.0
+            q.onOdometer(odo)
+            q.onCompleted(done(odo = odo, at = testScheduler.currentTime, way = 10L + i, server = server))
+            q.onOdometer(odo + 600.0)
+            advanceTimeBy(301_000)
+        }
+    }
+
+    @Test fun firstRejectionStopsTrip() = runTest {
+        // A v1 hub answers a key item with 400 (spec §10): nothing more is sent to it this trip.
+        failKind = HubException.Kind.REJECTED
+        val q = queue(); q.tripStarted()
+        drive(q, 4)
+        assertEquals(1, attempts)
+        assertTrue(q.stoppedForTrip("https://old.example"))
+        assertEquals(0, q.pendingCount)
+        // Another hub on the same trip is not affected.
+        failKind = null
+        drive(q, 1, from = 10_000.0, server = "https://new.example")
+        assertEquals(2, attempts)
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun newTripResumes() = runTest {
+        failKind = HubException.Kind.REJECTED
+        val q = queue(); q.tripStarted()
+        drive(q, 2)
+        assertEquals(1, attempts)
+        failKind = null
+        q.tripStarted()
+        assertTrue(!q.stoppedForTrip("https://old.example"))
+        drive(q, 2)
+        assertEquals(3, attempts)
+        assertEquals(2, sent.size)
+    }
+
+    @Test fun rateLimitDoesNotStop() = runTest {
+        // 429 and an unreachable hub drop that one item only.
+        for (kind in listOf(HubException.Kind.RATE_LIMITED, HubException.Kind.UNREACHABLE, HubException.Kind.BAD_RESPONSE)) {
+            failKind = kind
+            attempts = 0
+            val q = queue(); q.tripStarted()
+            drive(q, 3)
+            assertEquals(kind.name, 3, attempts)
+            assertTrue(kind.name, !q.stoppedForTrip("https://old.example"))
+        }
     }
 }

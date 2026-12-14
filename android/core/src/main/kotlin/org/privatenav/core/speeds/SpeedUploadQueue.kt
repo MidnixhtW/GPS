@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.privatenav.core.hub.HubException
 import org.privatenav.core.hub.SpeedItem
 import kotlin.random.Random
 
@@ -17,6 +18,10 @@ import kotlin.random.Random
  * (an item waits until 500 m more have been driven, so it can leave up to 15 min later), dropped (never queued for later) when it can't be
  * sent: sharing off, outside coverage, not navigating, send failure, or older than the hub's 15 min window. An item
  * is the segment's stable key and the speed; a segment without a key is never sent.
+ *
+ * A hub from before v2 answers a key item with 400 ([HubException.Kind.REJECTED], spec §10): from then on nothing more
+ * is sent to that hub until the next trip, so an old hub costs one refused request per trip. Rate limits and
+ * unreachable hubs drop only the one item.
  */
 class SpeedUploadQueue(
     private val scope: CoroutineScope,
@@ -28,11 +33,17 @@ class SpeedUploadQueue(
 ) {
     private val odometer = MutableStateFlow(0.0)
     private val jobs = LinkedHashSet<Job>()
+    private val stopped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val pendingFor = HashMap<Job, String>() // guarded by jobs
+
+    /** True once the hub at [server] refused a key item this trip (see the class comment). */
+    fun stoppedForTrip(server: String?): Boolean = stopped.contains(server ?: NO_SERVER)
 
     val pendingCount: Int get() = synchronized(jobs) { jobs.count { it.isActive } }
 
     fun tripStarted() {
         dropAll()
+        stopped.clear()
         odometer.value = 0.0
     }
 
@@ -44,17 +55,21 @@ class SpeedUploadQueue(
         if (c.enteredAtOdometerM < TRIP_TRIM_M) return
         // Only keys go on the wire (spec §6.4). A segment without one (an old full server's tiles) is never sent.
         val key = c.key?.takeIf(SegmentKey::isValid) ?: return
+        if (stoppedForTrip(c.server)) return
         val dueMs = c.passedAtMs + random.nextLong(MIN_DELAY_MS, MAX_DELAY_MS + 1)
         val job = scope.launch {
             delay((dueMs - nowMs()).coerceAtLeast(0))
             val remaining = c.passedAtMs + MAX_AGE_MS - nowMs()
             if (remaining <= 0) return@launch
             withTimeoutOrNull(remaining) { odometer.first { it - c.passedAtOdometerM >= TRIP_TRIM_M } } ?: return@launch
-            if (nowMs() - c.passedAtMs > MAX_AGE_MS || !canSend()) return@launch
+            if (nowMs() - c.passedAtMs > MAX_AGE_MS || !canSend() || stoppedForTrip(c.server)) return@launch
             try {
                 send(SpeedItem(key, c.speedKmh), c.server)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: HubException) {
+                // Dropped: never retried, never queued. A refused key item means an old hub: stop for this trip.
+                if (e.kind == HubException.Kind.REJECTED) stopForTrip(c.server)
             } catch (_: Exception) {
                 // Dropped: never retried, never queued.
             }
@@ -62,14 +77,23 @@ class SpeedUploadQueue(
         synchronized(jobs) {
             jobs.removeAll { !it.isActive }
             jobs += job
+            pendingFor[job] = c.server ?: NO_SERVER
         }
-        job.invokeOnCompletion { synchronized(jobs) { jobs.remove(job) } }
+        job.invokeOnCompletion { synchronized(jobs) { jobs.remove(job); pendingFor.remove(job) } }
     }
 
     fun tripEnded() = dropAll()
 
+    private fun stopForTrip(server: String?) {
+        val name = server ?: NO_SERVER
+        stopped += name
+        // Items already waiting for that hub are dropped now.
+        val waiting = synchronized(jobs) { pendingFor.filterValues { it == name }.keys.toList() }
+        waiting.forEach { it.cancel() }
+    }
+
     private fun dropAll() {
-        val all = synchronized(jobs) { jobs.toList().also { jobs.clear() } }
+        val all = synchronized(jobs) { jobs.toList().also { jobs.clear(); pendingFor.clear() } }
         all.forEach { it.cancel() }
     }
 
@@ -78,5 +102,6 @@ class SpeedUploadQueue(
         const val MIN_DELAY_MS = 30_000L
         const val MAX_DELAY_MS = 300_000L
         const val MAX_AGE_MS = 900_000L
+        private const val NO_SERVER = ""
     }
 }
