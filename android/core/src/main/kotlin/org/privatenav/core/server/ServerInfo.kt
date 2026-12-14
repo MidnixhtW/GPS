@@ -1,0 +1,54 @@
+package org.privatenav.core.server
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.privatenav.core.geo.Coverage
+
+/** Response of `GET /.well-known/private-nav`. Unknown keys are ignored. */
+@Serializable
+data class ServerInfo(
+    val name: String,
+    val version: String,
+    val coverage: JsonObject,
+    val services: Services,
+    val privacy: Privacy,
+    val source: String? = null,
+    @SerialName("map_data") val mapData: MapData? = null,
+)
+
+@Serializable
+data class Services(val routing: String, val tiles: String, val search: String, val segments: String? = null)
+
+@Serializable
+data class Privacy(@SerialName("access_logs") val accessLogs: Boolean, val accounts: Boolean)
+
+@Serializable
+data class MapData(val version: String, val state: String? = null)
+
+/** Shared JSON settings for everything the server sends. */
+val ServerJson: Json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+/** A checked server: its normalized address ("https://host[:port]"), info and parsed coverage. */
+data class Server(val address: String, val info: ServerInfo, val coverage: Coverage) {
+    /**
+     * The only host the app may contact for this server: its own. Service URLs on any other host are refused
+     * when the server is checked, and are never allowlisted even if saved info names one.
+     */
+    val hosts: Set<String> = setOfNotNull(address.toHttpUrlOrNull()?.host)
+
+    val logsOff: Boolean get() = !info.privacy.accessLogs
+
+    val host: String get() = address.toHttpUrlOrNull()?.host ?: address
+
+    /** True when the server publishes segment tiles for its running map data (traffic + speed sharing). */
+    val hasSegments: Boolean get() = info.services.segments != null && info.mapData != null
+
+    companion object {
+        /** Builds a [Server] from info, or null when its coverage does not parse. */
+        fun from(address: String, info: ServerInfo): Server? =
+            Coverage.parse(info.coverage)?.let { Server(address, info, it) }
+    }
+}

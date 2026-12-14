@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release-only manifest changes. A library pulls in the Compose tooling PreviewActivity (exported); it does
+     nothing on a non-debuggable build, so it is removed from what ships. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <activity android:name="androidx.compose.ui.tooling.PreviewActivity" tools:node="remove" />
+    </application>
+</manifest>

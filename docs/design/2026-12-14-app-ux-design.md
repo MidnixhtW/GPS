@@ -147,6 +147,7 @@ Each screen is in the mockup (left rail) in Day and Night.
 ```
 
 Rules:
+- Resume (from "Trip ended") opens route preview for the stops still ahead, with fresh routes from where you are now; it does not restart guidance directly. Starting a new trip, or arriving, drops the ended trip.
 - Only one prompt at a time. Priority: left area > Still there? > faster route. A lower one waits; a Still there? that waits past the report is dropped.
 - No prompt during the last 300 m before a maneuver; it waits until after the turn.
 - Prompts never take focus from the turn sign; the sign stays above every sheet and scrim.
@@ -187,6 +188,7 @@ Voice: plain, calm, specific, never cute. Sentence case. Name the server, not "t
 | Choose a server | **Choose a server** / Your server gives you maps, search, routes and reports. Pick one that covers where you drive. You can change it later. / Use another server: Type its address / This list comes with the app. Choosing a server contacts only that server. / [Use Georgia Community] (disabled: [Choose a server]) |
 | Location | **Allow location** / Private Nav uses your location on this phone to show where you are and to guide you. / It goes to Georgia Community only when you plan a route or send a report. It never goes anywhere else. / Share road speeds: Helps everyone see traffic. Each speed is sent on its own, never tied to you or your trip. / See exactly what we send / [Allow location] [Not now] |
 | Location denied later | Location is off. Turn it on to see where you are and get directions. [Open settings] |
+| Approximate location only (Android 12+) | Precise location is off. Private Nav needs it to show where you are and guide you. Turn it on in settings. [Open settings] (opens the app's settings page). Route preview: Precise location is off. Turn it on in settings to get directions. [Try again] |
 | Map | Where to? / Report / © OpenStreetMap contributors |
 | Server unreachable | **Can't reach Georgia Community** / Map areas you've already seen still show. Reports and traffic will come back when it does. [Try again] |
 | Search empty | Search for an address or place. Nothing you search is saved. |

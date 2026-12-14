@@ -1,0 +1,220 @@
+package org.privatenav.app
+
+import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import org.maplibre.android.module.http.HttpRequestUtil
+import org.privatenav.app.data.ServerChecker
+import org.privatenav.app.data.ServerRepository
+import org.privatenav.app.data.SettingsStore
+import org.privatenav.app.data.asChecker
+import org.privatenav.app.location.GpsLocationProvider
+import org.privatenav.app.map.MapStyleLoader
+import org.privatenav.core.places.Place
+import org.privatenav.app.routing.DriveSource
+import org.privatenav.app.routing.EngineDriveSource
+import org.privatenav.app.routing.NavigationEngine
+import org.privatenav.app.voice.AssetClipPlayer
+import org.privatenav.app.voice.SpeechArbiter
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.hub.HubClient
+import org.privatenav.core.net.HostAllowlist
+import org.privatenav.core.net.SubmitHttp
+import org.privatenav.core.net.privateNavHttpClient
+import org.privatenav.core.geo.Tile12
+import org.privatenav.core.server.Server
+import org.privatenav.core.speeds.TrafficLine
+import org.privatenav.core.speeds.trafficLines
+import org.privatenav.app.routing.cueForUtterance
+import org.privatenav.app.voice.ClipInstructionObserver
+import org.privatenav.core.places.PlacesStore
+import org.privatenav.core.reports.ReportRepository
+import org.privatenav.core.routing.ValhallaOptions
+import org.privatenav.core.server.CommunityEntry
+import org.privatenav.core.server.Discovery
+import org.privatenav.core.server.parseCommunityList
+import org.privatenav.core.server.ServerHealth
+import org.privatenav.core.settings.Settings
+import org.privatenav.core.speeds.SegmentTileCache
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlin.random.Random
+
+/** The single owner of the app's long-lived objects. Everything that touches the network uses [http]. */
+class AppGraph(
+    val app: Application,
+    settingsName: String = "settings",
+    checker: ServerChecker? = null,
+    val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Hosts of the user's saved servers; nothing else can be contacted. */
+    val allowlist = HostAllowlist()
+
+    private val base: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    val http: OkHttpClient = privateNavHttpClient(allowlist, base)
+
+    /** Fresh, never-reused clients for speed items, votes and reports (privacy rule 5). Same allowlist. */
+    val submitHttp = SubmitHttp(allowlist, base)
+
+    val discovery = Discovery(base, allowCleartextLocal = BuildConfig.DEBUG)
+
+    /** Checks one server address, contacting only that address. */
+    val checker: ServerChecker = checker ?: discovery.asChecker()
+
+    val settingsStore = SettingsStore(app, settingsName)
+    val settings: StateFlow<Settings> =
+        settingsStore.settings.stateIn(scope, SharingStarted.Eagerly, settingsStore.defaultSettings)
+
+    val placesStore = PlacesStore(File(app.filesDir, if (settingsName == "settings") "places.json" else "$settingsName-places.json"))
+
+    /** The community server list bundled with the app. Reading it contacts no one. */
+    val community: List<CommunityEntry> by lazy {
+        try {
+            parseCommunityList(app.assets.open("community.json").bufferedReader().use { it.readText() })
+        } catch (_: java.io.IOException) {
+            emptyList()
+        }
+    }
+    val serverRepository = ServerRepository(settingsStore, this.checker, allowlist)
+    val serverHealth = ServerHealth()
+
+    val gps = GpsLocationProvider(app)
+
+    val segmentTiles = SegmentTileCache(http, nowMs = nowMs)
+
+    val reportRepository = ReportRepository(
+        hub = { hubFor(gps.lastFix) },
+        health = serverHealth,
+        nowMs = nowMs,
+        random = Random.Default,
+        routeTraffic = { tile -> trafficFor(gps.lastFix, tile) },
+    )
+
+    /** Traffic for one planned tile from the server covering [at]: its segment tile plus its speeds. */
+    private suspend fun trafficFor(at: LatLng?, tile: Tile12): List<TrafficLine> {
+        val server = serverRepository.registry.value.serverFor(at) ?: return emptyList()
+        val segBase = server.info.services.segments ?: return emptyList()
+        val version = server.info.mapData?.version ?: return emptyList()
+        val segs = segmentTiles.segments(segBase, version, tile)
+        if (segs.isEmpty()) return emptyList()
+        return trafficLines(segs, HubClient(http, server.address).speedsInTile(tile))
+    }
+
+    /**
+     * The server for position-bearing requests the app makes anyway (routes, reroutes, map style and tiles):
+     * the one whose area contains the last fix, else the primary.
+     */
+    val serving: StateFlow<Server?> = combine(serverRepository.registry, gps.fixes) { reg, at -> reg.servingAt(at) }
+        .distinctUntilChanged { a, b -> a?.address == b?.address && a?.info == b?.info }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** One event per maneuver cue (voice on or off): the driving screen turns it into a short vibration. */
+    val maneuverCues = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+    /** Points of closures on the current route; the router avoids them. Set by route preview and navigation. */
+    val closures = MutableStateFlow<List<LatLng>>(emptyList())
+
+    private val engineLazy = lazy {
+        NavigationEngine(
+            context = app,
+            http = http,
+            location = gps,
+            routerEndpoint = {
+                serverRepository.registry.value.servingAt(gps.lastFix)?.info?.services?.routing?.trimEnd('/')?.plus("/route")
+            },
+            optionsJson = { n -> ValhallaOptions.build(settings.value.routeOptions, closures.value, settings.value.units, n).toString() },
+            insideCoverage = {
+                val here = gps.lastFix
+                here == null || serverRepository.registry.value.covers(here)
+            },
+        ).also { engine ->
+            // Installed before any trip starts, so the first instruction of the first trip is spoken too.
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            engine.setSpokenObserver(
+                ClipInstructionObserver(
+                    clipPlayer,
+                    cueFor = { id -> cueForUtterance(engine.core.state.value.tripState, id) },
+                    units = { settings.value.units },
+                    mode = { settings.value.voiceMode },
+                    onManeuver = { maneuverCues.tryEmit(Unit) },
+                    post = { r -> main.post(r) },
+                ),
+            )
+        }
+    }
+    val navigationEngine: NavigationEngine by engineLazy
+
+    /** True while Ferrostar is guiding a trip (only checked if the engine was ever created). */
+    fun tripRunning(): Boolean =
+        engineLazy.isInitialized() && engineLazy.value.core.state.value.tripState is uniffi.ferrostar.TripState.Navigating
+
+    /**
+     * The hub of the server whose area contains [p] (the primary when the position is unknown); null
+     * outside every saved server's area, so nothing is sent there.
+     */
+    fun hubFor(p: LatLng?): HubClient? = serverRepository.registry.value.serverFor(p)?.let(::hubOf)
+
+    /** The hub of the saved server at [address]; null when that server is no longer saved (nothing is sent). */
+    fun hubAt(address: String?): HubClient? =
+        serverRepository.registry.value.servers.firstOrNull { it.address == address }?.let(::hubOf)
+
+    private fun hubOf(s: Server) = HubClient(http, s.address, submitHttp::newClient)
+
+    val mapStyles = MapStyleLoader(http)
+
+    /** Set when a trip is ended early: the stops left, for "Trip ended [Resume]" on the map. Memory only. */
+    val endedTrip = MutableStateFlow<List<Place>?>(null)
+
+    /** Stops of the trip being previewed or driven. Memory only; cleared when the trip ends or arrives. */
+    val tripStops = MutableStateFlow<List<Place>>(emptyList())
+
+    /** Set while route preview waits for search to pick an extra stop. */
+    val stopPicker = MutableStateFlow<((Place) -> Unit)?>(null)
+
+    /** All speech goes through the arbiter, so alerts never cut off a turn instruction (audit R6). */
+    val clipPlayer = SpeechArbiter(AssetClipPlayer(app))
+
+    /** The Ferrostar trip as the navigation screen sees it (one for the app's lifetime). */
+    val driveSource: DriveSource by lazy { EngineDriveSource(this, scope) }
+
+    private var mapHttpInstalled = false
+
+    /**
+     * Must run before the first map is shown: MapLibre then fetches tiles, styles and glyphs through the
+     * same guarded client, with its request logging off. (Separate from init because MapLibre's classes
+     * load native code, which unit tests cannot.)
+     */
+    @Synchronized
+    fun installMapHttp() {
+        if (mapHttpInstalled) return
+        HttpRequestUtil.setOkHttpClient(http)
+        HttpRequestUtil.setLogEnabled(false)
+        HttpRequestUtil.setPrintRequestUrlOnFailure(false)
+        // Native errors can carry tile URLs (coordinates): keep MapLibre's own logging off outside debug builds.
+        org.maplibre.android.log.Logger.setVerbosity(
+            if (BuildConfig.DEBUG) org.maplibre.android.log.Logger.WARN else org.maplibre.android.log.Logger.NONE,
+        )
+        mapHttpInstalled = true
+    }
+
+    init {
+        scope.launch { serverRepository.load() }
+    }
+}

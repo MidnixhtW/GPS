@@ -1,0 +1,238 @@
+package org.privatenav.app.ui.map
+
+import android.location.Location
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.privatenav.app.AppGraph
+import org.privatenav.app.R
+import org.privatenav.app.location.LocationAccess
+import org.privatenav.app.location.LocationPermission
+import org.privatenav.core.geo.BBox
+import org.privatenav.core.geo.LatLng
+import org.privatenav.core.geo.Tile12
+import org.privatenav.core.hub.HubException
+import org.privatenav.core.hub.Report
+import org.privatenav.core.speeds.TrafficLine
+import org.privatenav.core.speeds.trafficLines
+
+data class MapUiState(
+    val serverName: String?,
+    val reachable: Boolean,
+    val hasLocation: Boolean,
+    val gpsOn: Boolean,
+    val reports: List<Report>,
+    val traffic: List<TrafficLine>,
+    val selected: Report?,
+    val ownIds: Set<String>,
+    val insideCoverage: Boolean,
+    val tripEnded: Boolean,
+    val toast: String?,
+    /** Only approximate location is granted: say precise location is needed (audit R5). */
+    val approximateOnly: Boolean = false,
+)
+
+class MapViewModel(
+    private val graph: AppGraph,
+    private val debounceMs: Long = 1_000,
+    private val toastMs: Long = 3_000,
+    private val player: org.privatenav.app.voice.ClipPlayer = graph.clipPlayer,
+) : ViewModel() {
+    /** One-tap reporting at the last fix; the tone is skipped when voice is off. */
+    val report = org.privatenav.app.ui.report.ReportController(
+        graph, viewModelScope,
+        position = { graph.gps.lastFix },
+        tone = {
+            if (graph.settings.value.voiceMode != org.privatenav.core.voice.VoiceMode.OFF) player.play(listOf("report_sent_tone"))
+        },
+    )
+
+    private val local = MutableStateFlow(Local())
+
+    private data class Local(
+        val traffic: List<TrafficLine> = emptyList(),
+        val selected: Report? = null,
+        val toast: String? = null,
+        val permission: Boolean = false,
+        val approximate: Boolean = false,
+        val position: LatLng? = null,
+    )
+
+    /** The phone's GPS position while the map is shown; never sent anywhere by this screen. */
+    private val _location = MutableStateFlow<Location?>(null)
+    val location: StateFlow<Location?> = _location.asStateFlow()
+
+    private val infra = combine(
+        graph.serverRepository.registry,
+        graph.serverHealth.reachable,
+        graph.gps.gpsEnabled,
+        graph.endedTrip,
+    ) { reg, reachable, gps, ended -> Infra(reg.primary?.info?.name, reg, reachable, gps, ended != null) }
+
+    private data class Infra(
+        val name: String?,
+        val registry: org.privatenav.core.server.ServerRegistry,
+        val reachable: Boolean,
+        val gps: Boolean,
+        val ended: Boolean,
+    )
+
+    val state: StateFlow<MapUiState> = combine(
+        infra,
+        graph.reportRepository.reports,
+        graph.reportRepository.ownIds,
+        local,
+    ) { i, reports, own, l ->
+        MapUiState(
+            serverName = i.name,
+            reachable = i.reachable,
+            hasLocation = l.permission && i.gps,
+            gpsOn = i.gps,
+            reports = reports,
+            traffic = l.traffic,
+            selected = l.selected,
+            ownIds = own,
+            insideCoverage = l.position?.let { i.registry.covers(it) } ?: (i.registry.primary != null),
+            tripEnded = i.ended,
+            toast = l.toast,
+            approximateOnly = l.approximate,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, initial())
+
+    private fun initial() = MapUiState(
+        serverName = graph.serverRepository.registry.value.primary?.info?.name,
+        reachable = true, hasLocation = false, gpsOn = false, reports = emptyList(), traffic = emptyList(),
+        selected = null, ownIds = emptySet(), insideCoverage = true, tripEnded = false, toast = null,
+    )
+
+    private var viewportJob: Job? = null
+    private var lastViewport: BBox? = null
+    private var toastJob: Job? = null
+
+    /** Records whether location permission is granted. Called by the screen. */
+    fun onPermission(access: LocationAccess = LocationPermission.access(graph.app)) {
+        graph.gps.refreshEnabled()
+        local.value = local.value.copy(permission = access == LocationAccess.PRECISE, approximate = access == LocationAccess.APPROXIMATE)
+    }
+
+    /**
+     * Follows the GPS while the caller runs: the screen calls this only while the map is on top and the app
+     * is started, so the GPS listener is gone in the background and while another screen (search, preview,
+     * navigation with its own listener) is shown.
+     */
+    suspend fun followGps() {
+        local.first { it.permission }
+        graph.gps.locationUpdates(1_000).collect { loc ->
+            _location.value = loc
+            local.value = local.value.copy(position = LatLng(loc.latitude, loc.longitude))
+        }
+    }
+
+    init {
+        // "Trip ended [Resume]" lasts 8 s; after that the trip's stops are dropped from memory too.
+        viewModelScope.launch {
+            graph.endedTrip.collectLatest { ended ->
+                if (ended != null) {
+                    delay(RESUME_MS)
+                    graph.endedTrip.value = null
+                    graph.tripStops.value = emptyList()
+                }
+            }
+        }
+    }
+
+    /** "Resume": the stops still ahead of the ended trip, for route preview. Null when it has expired. */
+    fun resume(): org.privatenav.core.places.Place? {
+        val stops = graph.endedTrip.value ?: return null
+        graph.tripStops.value = stops
+        graph.endedTrip.value = null
+        return stops.lastOrNull()
+    }
+
+    /** Debounced: reports for the viewport and, when the server publishes segments, traffic for it. */
+    fun onViewport(b: BBox) {
+        lastViewport = b
+        viewportJob?.cancel()
+        viewportJob = viewModelScope.launch {
+            delay(debounceMs)
+            graph.reportRepository.refreshForViewport(b)
+            refreshTraffic(b)
+        }
+    }
+
+    private suspend fun refreshTraffic(b: BBox) {
+        val tiles = Tile12.covering(b)
+        if (tiles.size > MAX_TRAFFIC_TILES) return
+        val server = graph.serverRepository.registry.value.serverFor(local.value.position) ?: return
+        val segBase = server.info.services.segments ?: return
+        val version = server.info.mapData?.version ?: return
+        val hub = graph.hubFor(local.value.position) ?: return
+        val lines = mutableListOf<TrafficLine>()
+        for (t in tiles) {
+            try {
+                val segs = graph.segmentTiles.segments(segBase, version, t)
+                if (segs.isEmpty()) continue
+                lines += trafficLines(segs, hub.speedsInTile(t))
+            } catch (e: HubException) {
+                if (e.kind == HubException.Kind.UNREACHABLE || e.kind == HubException.Kind.RATE_LIMITED) break
+            }
+        }
+        local.value = local.value.copy(traffic = lines)
+    }
+
+    fun select(r: Report?) {
+        local.value = local.value.copy(selected = r)
+    }
+
+    /** Answers "Still there?" for the selected report, once. */
+    fun vote(stillThere: Boolean) {
+        val r = local.value.selected ?: return
+        local.value = local.value.copy(selected = null)
+        viewModelScope.launch {
+            val hub = graph.hubFor(r.at) ?: return@launch
+            try {
+                hub.vote(r.id, stillThere)
+                toast(graph.app.getString(if (stillThere) R.string.thanks_still_there else R.string.thanks_gone))
+            } catch (e: HubException) {
+                // NOT_FOUND: the report is already gone; close silently. Other failures are not retried.
+            }
+        }
+    }
+
+    private fun toast(text: String) {
+        toastJob?.cancel()
+        local.value = local.value.copy(toast = text)
+        toastJob = viewModelScope.launch {
+            delay(toastMs)
+            local.value = local.value.copy(toast = null)
+        }
+    }
+
+    /** "Try again": re-checks the servers, then asks for reports again (success marks the server reachable). */
+    fun retry() {
+        viewModelScope.launch {
+            graph.serverRepository.refresh()
+            lastViewport?.let { graph.reportRepository.refreshForViewport(it) }
+        }
+    }
+
+    fun dismissTripEnded() {
+        graph.endedTrip.value = null
+        graph.tripStops.value = emptyList()
+    }
+
+    companion object {
+        const val MAX_TRAFFIC_TILES = 16
+        const val RESUME_MS = 8_000L
+    }
+}

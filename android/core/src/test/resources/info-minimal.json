@@ -1,0 +1,11 @@
+{
+  "name": "Example Hub",
+  "version": "0.1.0",
+  "coverage": {"type": "Polygon", "coordinates": [[[-74.02, 40.70], [-73.97, 40.70], [-73.97, 40.74], [-74.02, 40.74], [-74.02, 40.70]]]},
+  "services": {
+    "routing": "https://routing.example.org",
+    "tiles": "https://tiles.example.org",
+    "search": "https://search.example.org"
+  },
+  "privacy": {"access_logs": false, "report_ttl_minutes": 120, "closure_ttl_minutes": 240, "speed_min_reports": 3, "accounts": false}
+}

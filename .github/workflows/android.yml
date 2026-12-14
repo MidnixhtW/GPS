@@ -1,0 +1,26 @@
+name: android
+on:
+  push:
+    paths: ["android/**", "servers/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", "servers/**", ".github/workflows/android.yml"]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Check and build
+        working-directory: android
+        # check also builds the unsigned release APK and runs tools/check-apk.sh on it (verifyReleaseApk).
+        run: ./gradlew check assembleDebug assembleRelease
+      - name: Check APKs
+        working-directory: android
+        run: |
+          tools/check-apk.sh app/build/outputs/apk/debug/app-universal-debug.apk
+          tools/check-apk.sh app/build/outputs/apk/release/app-universal-release-unsigned.apk

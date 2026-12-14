@@ -14,3 +14,10 @@ __pycache__/
 .pytest_cache/
 bundle/www-template/node_modules/
 bundle/www-template/package*.json
+android/**/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore

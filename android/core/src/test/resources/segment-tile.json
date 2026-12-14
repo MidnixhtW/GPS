@@ -1,0 +1,23 @@
+{
+ "version": "georgia-202612140000",
+ "segments": [
+  {
+   "w": 100,
+   "i": 0,
+   "c": "residential",
+   "g": "o_{j_A~hs}_D?_|B"
+  },
+  {
+   "w": 100,
+   "i": 1,
+   "c": "residential",
+   "g": "o_{j_A~ko}_D?_|B"
+  },
+  {
+   "w": 200,
+   "i": 0,
+   "c": "primary",
+   "g": "_~|j_A~hs}_D_|B?"
+  }
+ ]
+}
