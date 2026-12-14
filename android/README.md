@@ -6,7 +6,7 @@ server the user chooses. No Google Play Services, no analytics or crash reportin
 ## Prerequisites
 
 - JDK 21
-- Android SDK with platform 37 and build-tools 37.0.0; set `ANDROID_HOME` or write `sdk.dir=...` in
+- Android SDK with platform 37.2 (`platforms;android-37.2`) and build-tools 37.0.0; set `ANDROID_HOME` or write `sdk.dir=...` in
   `android/local.properties` (gitignored)
 - Optional: a Maven Central mirror, if your network can't reach `repo.maven.apache.org`. Put it in
   `~/.gradle/gradle.properties`:
