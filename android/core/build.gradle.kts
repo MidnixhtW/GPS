@@ -22,3 +22,16 @@ dependencies {
     testImplementation(libs.mockwebserver3)
     testImplementation(libs.coroutines.test)
 }
+
+// The shared pack schema files live at the repo root (packs/schema) and are the single source for both languages:
+// tests read them from the classpath under /pack/, copied here rather than duplicated in the module.
+tasks.named<ProcessResources>("processTestResources") {
+    from(rootProject.file("../packs/schema")) {
+        include("signature-vector.json", "segment-key-vectors.json", "data.sql", "search.sql")
+        into("pack")
+    }
+    from(rootProject.file("../packs/schema/examples")) {
+        include("manifest.json", "catalog.json")
+        into("pack")
+    }
+}
